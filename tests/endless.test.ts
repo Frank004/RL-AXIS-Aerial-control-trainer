@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { generateSession, nextWave, TIMER_SECONDS } from '../src/core/rounds.ts';
+import { LEVEL_CONFIG, thresholdDeg } from '../src/core/scoring.ts';
+import { makeState, TICK_RATE } from '../src/core/physics.ts';
+import { simulateGuided } from '../src/core/guide.ts';
+import { DEFAULT_TUNING } from '../src/core/input.ts';
+import { Rng } from '../src/core/rng.ts';
 import { ENDLESS_STAGE_WAVES, endlessLevel, insertScore, type BoardEntry } from '../src/core/endless.ts';
 
 const run = (score: number): BoardEntry => ({ score, waves: 1, level: 'easy', bestStreak: 0, date: `d${score}` });
@@ -18,6 +24,27 @@ describe('endless run', () => {
     expect(endlessLevel(0, 'hard')).toBe('hard');
     expect(endlessLevel(5 * n, 'hard')).toBe('hard');
   });
+
+  it('a chosen timer sets every pose and stays solvable, in a match and in a run', () => {
+    for (const level of ['easy', 'medium', 'hard'] as const) for (const seconds of TIMER_SECONDS) {
+      const thr = thresholdDeg(LEVEL_CONFIG[level].thresholdPct);
+      const sess = generateSession(77, level, 6, undefined, seconds);
+      expect(sess.seconds).toBe(seconds);
+      let fallbacks = 0;
+      for (const rd of sess.rounds) {
+        expect(rd.durationTicks).toBe(Math.round(seconds * TICK_RATE));
+        if (rd.separationDeg === 50) fallbacks++;
+        const run = simulateGuided(makeState(rd.start), rd.target, rd.durationTicks, { tuning: DEFAULT_TUNING, rolls: { left: true, right: true, mod: true }, clocked: true });
+        expect(run.finalErrDeg, `${level} ${seconds} s round ${rd.index}`).toBeLessThan(thr);
+      }
+      expect(fallbacks, `${level} ${seconds} s fallbacks`).toBeLessThanOrEqual(1);
+      const w = nextWave(new Rng(5), level, makeState(), 0, undefined, DEFAULT_TUNING, seconds);
+      expect(w.durationTicks).toBe(Math.round(seconds * TICK_RATE));
+    }
+    // no timer picked: the difficulty's own time, and the same rounds as before
+    expect(generateSession(77, 'hard', 3).rounds).toEqual(generateSession(77, 'hard', 3, undefined, 0).rounds);
+    expect(generateSession(77, 'hard', 3).rounds[0].durationTicks).toBe(Math.round(LEVEL_CONFIG.hard.arrivalSec * TICK_RATE));
+  }, 60000);
 
   it('keeps the board sorted, capped, and reports the rank', () => {
     let board: BoardEntry[] = [];

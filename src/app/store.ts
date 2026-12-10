@@ -37,8 +37,8 @@ export interface Prefs {
   zoneBox: boolean;
   /** Ball touches: show the ghost car (full pose) or only the ball with its painted contact zone. */
   touchGhost: boolean;
-  /** Ball touches: seconds per touch; 0 keeps each difficulty's own time. */
-  touchSec: number;
+  /** Every mode: seconds per pose; 0 keeps each difficulty's own time. */
+  timerSec: number;
 }
 /** Runs that keep a top-score board. Touches without the ghost are judged by another rule, so they have their own. */
 export type RunKind = 'endless' | 'touch' | 'touchFree';
@@ -46,7 +46,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, touchSec: 0,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }

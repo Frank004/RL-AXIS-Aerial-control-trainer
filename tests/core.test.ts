@@ -223,6 +223,18 @@ describe('milestone 3: guide', () => {
     const run = simulateGuided(s, target, 360, { tuning: DEFAULT_TUNING, rolls: ROLLS, clocked: false });
     expect(run.finalErrDeg).toBeLessThan(4); expect(before).toBeGreaterThan(60);
   });
+  it('never suggests an air roll the player does not use', () => {
+    const rng = new Rng(7);
+    const ang = () => (rng.u32() / 0xffffffff) * 360 - 180;
+    for (let m = 0; m < 8; m++) {
+      const rolls = { left: !!(m & 1), right: !!(m & 2), mod: !!(m & 4) };
+      for (let i = 0; i < 6; i++) {
+        const run = simulateGuided(makeState(), qFromPYR(ang() / 2, ang(), ang()), 240, { tuning: DEFAULT_TUNING, rolls, clocked: i % 2 === 0, fast: true });
+        const used = new Set(run.actions.map((a) => a.roll));
+        for (const k of ['left', 'right', 'mod'] as const) if (!rolls[k]) expect(used.has(k), `${k} with ${JSON.stringify(rolls)}`).toBe(false);
+      }
+    }
+  }, 60000);
   it('every air roll combination gets rounds its own hints can solve', () => {
     for (let m = 0; m < 8; m++) {
       const rolls = { left: !!(m & 1), right: !!(m & 2), mod: !!(m & 4) };

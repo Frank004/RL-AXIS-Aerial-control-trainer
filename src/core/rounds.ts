@@ -8,6 +8,8 @@ import { DEFAULT_TUNING } from './input.ts';
 /** Bump when anything that changes generated rounds changes. Stored with every result. */
 export const GENERATOR_VERSION = 'gen-3';
 export const GHOST_DISTANCE = 46;
+/** Timer lengths the player can pick, seconds per pose. Without one, the difficulty's own time is used. */
+export const TIMER_SECONDS = [2, 2.5, 3, 4, 5, 6];
 /** Margin left for the human to read the pose before the validated manoeuvre must start. */
 export const REACTION_SEC = 0.7;
 
@@ -34,7 +36,11 @@ export interface Round {
   ball?: BallSetup;
 }
 
-export interface SessionSpec { seed: number; level: Level; generator: string; rounds: Round[] }
+export interface SessionSpec {
+  seed: number; level: Level; generator: string; rounds: Round[];
+  /** Timer the player picked, seconds per pose; 0 or missing means the difficulty's own time. */
+  seconds?: number;
+}
 
 function ghostStart(r: Rng): Vec3 {
   // Arc in front of the fixed camera so the incoming pose is always readable.
@@ -68,10 +74,10 @@ function pickStart(r: Rng, level: Level): Quat {
  * `rolls` is the set of roll inputs the player uses: every round is validated as reachable
  * with only those, so the hint never leads to a pose that cannot be made in time.
  */
-export function generateSession(seed: number, level: Level, count = ROUNDS_PER_MATCH, rolls: RollSet = ALL_ROLLS): SessionSpec {
+export function generateSession(seed: number, level: Level, count = ROUNDS_PER_MATCH, rolls: RollSet = ALL_ROLLS, seconds = 0): SessionSpec {
   const master = new Rng(seed ^ (level === 'easy' ? 0x1111 : level === 'medium' ? 0x2222 : 0x3333));
   const cfg = LEVEL_CONFIG[level];
-  const durationTicks = Math.round(cfg.arrivalSec * TICK_RATE);
+  const durationTicks = Math.round((seconds || cfg.arrivalSec) * TICK_RATE);
   const budget = durationTicks - Math.round(REACTION_SEC * TICK_RATE);
   const tol = thresholdDeg(cfg.thresholdPct) * 0.6;
   const rounds: Round[] = [];
@@ -101,16 +107,16 @@ export function generateSession(seed: number, level: Level, count = ROUNDS_PER_M
     prevTarget = chosen.target;
     rounds.push(chosen);
   }
-  return { seed, level, generator: GENERATOR_VERSION, rounds };
+  return { seed, level, generator: GENERATOR_VERSION, rounds, seconds };
 }
 
 /**
  * Endless run: the next wave starts from wherever the car is right now, spin included.
  * The pose is checked as reachable from that exact state with the player's roll inputs.
  */
-export function nextWave(r: Rng, level: Level, state: RotState, index: number, rolls: RollSet = ALL_ROLLS, tuning = DEFAULT_TUNING): Round {
+export function nextWave(r: Rng, level: Level, state: RotState, index: number, rolls: RollSet = ALL_ROLLS, tuning = DEFAULT_TUNING, seconds = 0): Round {
   const cfg = LEVEL_CONFIG[level];
-  const durationTicks = Math.round(cfg.arrivalSec * TICK_RATE);
+  const durationTicks = Math.round((seconds || cfg.arrivalSec) * TICK_RATE);
   const budget = durationTicks - Math.round(REACTION_SEC * TICK_RATE);
   const tol = thresholdDeg(cfg.thresholdPct) * 0.6;
   const start = qNormalize([state[0], state[1], state[2], state[3]]);

@@ -4,14 +4,14 @@ import { LEVEL_CONFIG, thresholdDeg, hintLimits, type Level } from './scoring.ts
 import { makeState, TICK_RATE, type RotState } from './physics.ts';
 import { simulateGuided, ALL_ROLLS, type RollSet } from './guide.ts';
 import { DEFAULT_TUNING } from './input.ts';
-import { GHOST_DISTANCE, REACTION_SEC, type Round, type TouchPart } from './rounds.ts';
+import { GHOST_DISTANCE, REACTION_SEC, TIMER_SECONDS, type Round, type TouchPart } from './rounds.ts';
 
 /** Body axis that meets the ball for each kind of touch (nose = +Z, roof = +Y). */
 export const PART_AXIS: Record<TouchPart, Vec3> = { nose: [0, 0, 1], roof: [0, 1, 0], wheels: [0, -1, 0] };
 /** Touches a level can ask for. */
 export const TOUCH_PARTS: Record<Level, TouchPart[]> = { easy: ['nose'], medium: ['nose', 'roof'], hard: ['nose', 'roof', 'wheels'] };
 /** Timer lengths the player can pick, seconds per touch. Without one, the difficulty's own time is used. */
-export const TOUCH_SECONDS = [2, 2.5, 3, 4, 5, 6];
+export const TOUCH_SECONDS = TIMER_SECONDS;
 /** Largest extra turn about the contact line, degrees: 0 keeps the shortest way to the touch. */
 const TWIST: Record<Level, number> = { easy: 0, medium: 40, hard: 90 };
 /** Turn needed per wave. The lower bound stays above the safe zone so holding still never scores. */

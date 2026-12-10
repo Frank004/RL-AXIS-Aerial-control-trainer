@@ -85,8 +85,10 @@ docs/         asset inventory, calibration report
   orientation angle against the ghost, so the ball is a reading aid, not a physics check.
   On a hit the ball is knocked away along the contact line; on a miss it drops away in
   red. It has its own top-10 board per guide mode.
-- Ball touches opens on a setup screen: difficulty, ghost car on or off, and the timer
-  (seconds per touch, 2 to 6, or each difficulty's own time). With the ghost off only the
+- The Difficulty menu sets the difficulty and the timer (seconds per pose, 2 to 6, or
+  each difficulty's own time) once, for every mode.
+- Ball touches opens on a setup screen with one choice, ghost car on or off, and shows
+  the difficulty and timer in use. With the ghost off only the
   ball comes in, with the contact zone painted on it and a label above it naming the part
   of the car to use (both amber, green once that part is lined up), and the pass rule is the angle between that part and the ball, so any roll
   about the contact line counts. Those runs go on a separate board.
