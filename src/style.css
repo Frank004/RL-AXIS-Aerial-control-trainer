@@ -107,7 +107,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .pad { display: flex; gap: 16px; align-items: center; background: rgba(19, 26, 51, .88); border: 1px solid var(--line); border-radius: 6px; padding: 10px 16px 10px 10px; pointer-events: auto; }
 .pad canvas { width: 150px; height: 150px; flex: none; }
 .pad .info { display: grid; gap: 8px; min-width: 300px; }
-.pad .phase { font: 700 14px var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--amber); min-height: 16px; }
+.pad .phase { font: 700 14px var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--amber); min-height: 22px; line-height: 22px; }
 .pad .text { font: 600 17px var(--body); min-height: 24px; }
 .pad .legend { font-size: 12px; color: var(--dim); display: flex; gap: 14px; }
 .pad .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
@@ -118,6 +118,22 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .chip.rec { border-color: var(--amber); color: var(--amber); box-shadow: 0 0 0 2px rgba(255, 178, 56, .25); }
 .chip.on.rec { background: var(--amber); color: #1a1204; }
 .chip .kbd { font-size: 11px; padding: 0 5px; min-width: 0; color: inherit; background: transparent; border-color: currentColor; opacity: .85; }
+
+/* guide on one side (Settings): a narrow column, so the space under the car stays clear */
+@media (min-width: 861px) {
+  :is([data-guide=left], [data-guide=right]) #padpanel { top: 50%; bottom: auto; transform: translateY(-50%); }
+  [data-guide=left] #padpanel { left: 18px; } [data-guide=right] #padpanel { left: auto; right: 18px; }
+  :is([data-guide=left], [data-guide=right]) .pad { flex-direction: column; gap: 10px; width: 210px; padding: 14px; }
+  :is([data-guide=left], [data-guide=right]) .pad .info { min-width: 0; width: 100%; }
+  :is([data-guide=left], [data-guide=right]) .pad .text { min-height: 69px; line-height: 23px; } /* three lines held, so the column does not jump */
+  :is([data-guide=left], [data-guide=right]) .pad .chips { flex-direction: column; }
+  :is([data-guide=left], [data-guide=right]) .pad .chip { justify-content: space-between; }
+  :is([data-guide=left], [data-guide=right]) .pad .legend { flex-wrap: wrap; gap: 4px 14px; }
+  [data-guide=right] #result { right: auto; left: 18px; }
+  /* free practice: its options fill the left side and the car is next to them, so the guide goes right either way */
+  [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: 18px; }
+  :is([data-guide=left], [data-guide=right]) #practice .demo { right: auto; left: 50%; transform: translateX(-50%); }
+}
 
 /* result */
 #result { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); width: min(340px, calc(100vw - 36px)); }

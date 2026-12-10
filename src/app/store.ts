@@ -39,14 +39,18 @@ export interface Prefs {
   touchGhost: boolean;
   /** Every mode: seconds per pose; 0 keeps each difficulty's own time. */
   timerSec: number;
+  /** Where the stick guide sits while playing. Narrow screens always use the bottom. */
+  guidePos: GuidePos;
 }
+export const GUIDE_POS = ['left', 'bottom', 'right'] as const;
+export type GuidePos = (typeof GUIDE_POS)[number];
 /** Runs that keep a top-score board. Touches without the ghost are judged by another rule, so they have their own. */
 export type RunKind = 'endless' | 'touch' | 'touchFree';
 const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right',
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }

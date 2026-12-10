@@ -1,7 +1,7 @@
 import { Scene3D, type View, type Tint, type CamId, type BallView } from './scene.ts';
 import { StickWidget } from './stick.ts';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
-import { store, ACTIONS, type ActionId, type RunKind } from './store.ts';
+import { store, ACTIONS, GUIDE_POS, type ActionId, type GuidePos, type RunKind } from './store.ts';
 import { t, fmt, setLang, getLang, type Key } from './i18n.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
@@ -124,6 +124,8 @@ function chipsHtml(on: { l: boolean; m: boolean; r: boolean }, rec: GuideAction 
   return (rolls.left ? chip('rollLeft', on.l, rec?.roll === 'left') : '') + (rolls.mod ? chip('airRoll', on.m, rec?.roll === 'mod') : '') + (rolls.right ? chip('rollRight', on.r, rec?.roll === 'right') : '');
 }
 let padKey = '';
+/** The stylesheet moves the guide, and whatever it would cover, from this attribute. */
+function placeGuide() { document.documentElement.dataset.guide = store.prefs.guidePos; }
 function renderPadPanel() {
   $('padpanel').innerHTML = `<div class="pad"><canvas id="stick" width="150" height="150"></canvas><div class="info">
     <div class="phase" id="g-phase"></div><div class="text" id="g-text"></div><div class="chips" id="g-chips"></div>
@@ -719,6 +721,7 @@ function settingsHtml(back: string): string {
   const lv = LEVELS.map((l) => `${t(`level.${l}` as Key)} ${LEVEL_CONFIG[l].arrivalSec} s`).join(' · ');
   return `<div class="card wide"><header><h2>${t('set.title')}</h2>${back}</header>
     <div class="field"><label>${t('set.language')}</label><div class="ctl"><button class="btn small" data-act="lang" data-focus>${t('set.langSwitch')}</button></div></div>
+    <div class="field"><label>${t('set.guidePos')}</label><div class="ctl">${GUIDE_POS.map((v) => `<button class="btn small${p.guidePos === v ? ' sel' : ''}" data-act="guide-pos" data-v="${v}" aria-pressed="${p.guidePos === v}">${t(`set.guidePos.${v}` as Key)}</button>`).join('')}</div></div>
     <h3>${t('set.controller')}</h3>
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${controller.deviceName() ? ` — <span class="num">${controller.deviceName().slice(0, 60)}</span>` : ''}</p>
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
@@ -787,6 +790,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     renderOverlay();
   },
   'set-car': (el) => { store.prefs.car = el.dataset.v as CarKind; store.savePrefs(); renderOverlay(); }, // round and score are untouched
+  'guide-pos': (el) => { store.prefs.guidePos = el.dataset.v as GuidePos; store.savePrefs(); placeGuide(); renderOverlay(); },
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); setLang(store.prefs.lang); renderOverlay(); },
   restart: () => { overlays.length = 0; renderOverlay(); if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; },
   menu: () => { overlays.length = 0; renderOverlay(); round = null; match = null; review = null; prac.cal = null; setScreen('menu'); },
@@ -1057,6 +1061,7 @@ export function boot() {
   setLang(store.prefs.lang);
   document.title = `AXIS — ${t('app.subtitle')}`;
   document.documentElement.classList.toggle('reduced', store.prefs.reducedMotion);
+  placeGuide();
   controller.init();
   scene = new Scene3D($<HTMLCanvasElement>('scene'));
   scene.motion = !store.prefs.reducedMotion;
