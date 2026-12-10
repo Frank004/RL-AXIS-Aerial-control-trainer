@@ -8,7 +8,8 @@ import type { TouchPart } from '../core/rounds.ts';
 
 export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview';
 export type Tint = 'ghost' | 'pass' | 'fail';
-export interface View { el: HTMLElement | null; cam: CamId; before?: () => void }
+/** `shiftX` / `shiftY`: fraction of the width / height the full-screen picture is pushed right / down, so on a phone the cars stay clear of the panels. */
+export interface View { el: HTMLElement | null; cam: CamId; before?: () => void; shiftX?: number; shiftY?: number }
 
 export type ZoneState = 'out' | 'in' | 'fail';
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
@@ -520,7 +521,8 @@ export class Scene3D {
       this.updateView(v.cam);
       const cam = this.view;
       cam.aspect = w / h;
-      cam.zoom = Math.min(1, Math.max(0.55, cam.aspect / 1.5)); // keep the horizontal framing on narrow screens
+      cam.zoom = Math.min(1, Math.max(0.5, cam.aspect / 1.5)); // keep the horizontal framing on narrow screens
+      if (v.shiftX || v.shiftY) cam.setViewOffset(w, h, -Math.round((v.shiftX ?? 0) * w), -Math.round((v.shiftY ?? 0) * h), w, h); else if (cam.view?.enabled) cam.clearViewOffset();
       cam.updateProjectionMatrix();
       r.render(this.scene, cam);
     }

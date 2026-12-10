@@ -40,6 +40,17 @@ Everything can be reassigned in Settings, including triggers and the
 right stick. Controllers are recognised through the Gamepad API by their id; unknown pads
 work with generic button names. Menus can be driven with the D-pad or stick, A / ✕ and B / ○.
 
+## On a phone
+
+The layout follows the orientation. Held upright, the menu and the practice options stack at
+the top, the stick guide is a low bar along the bottom and the result comes up as a sheet from
+the bottom, with the car in between. Held sideways, the guide is a column on one side (the
+side chosen in Settings; "Bottom" counts as right), the result is a column on the other, the
+menu lists its options in two columns and the review keeps both views side by side. Long
+menus scroll with the title and Back pinned. Touch targets are at least 40 px, the keyboard
+hints are hidden, and the Hint button of Brief help mode stays in the guide. Play still needs
+a controller: pair one over Bluetooth, and the menu says so until one is found.
+
 ## How it is built
 
 ```

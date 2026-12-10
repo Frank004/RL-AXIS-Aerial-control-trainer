@@ -49,7 +49,7 @@ const IDENT: Quat = [0, 0, 0, 1];
 const prac = {
   state: makeState(), prev: makeState(), acc: 0, tick: 0,
   pyr: [...POSE_LIBRARY[0].pyr] as [number, number, number], target: qFromPYR(...POSE_LIBRARY[0].pyr),
-  guideOn: true, side: false, demoSpeed: 0.5, estTicks: 0,
+  guideOn: true, side: false, demoSpeed: 0.5, estTicks: 0, collapsed: false,
   demo: null as null | { run: GuidedRun; t: number },
   cal: null as null | { samples: unknown[]; started: string },
 };
@@ -184,9 +184,10 @@ function clearEnter() {
   for (const id of ['menu', 'summary', 'hud', 'padpanel', 'practice']) $(id).classList.remove('enter', 'intro');
 }
 
+const touchOnly = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 function deviceLine(): string {
   const k = controller.deviceKind();
-  return k ? t(`dev.${k}` as Key) : t('dev.none');
+  return k ? t(`dev.${k}` as Key) : t(touchOnly() ? 'dev.touchNone' : 'dev.none');
 }
 
 function renderMenu() {
@@ -204,7 +205,7 @@ function renderMenu() {
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
     </nav>
     <div class="meta"><span>${t('menu.record')} · ${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}: <b class="num">${store.getRecord(p.level, p.guideMode)}</b></span>
-    <span id="menu-device">${deviceLine()}</span><span class="dim">${navHint()}</span></div>
+    <span id="menu-device" class="${controller.deviceKind() ? '' : 'nopad'}">${deviceLine()}</span><span class="dim navhint">${navHint()}</span></div>
   </div>
   <aside class="corner"><strong>${t('credits.by')}</strong><button class="link" data-act="credits">${t('credits.sources')}</button></aside>`;
   focusFirst($('menu'));
@@ -345,7 +346,7 @@ function renderResult() {
       ${r.kind === 'arcade' ? `<button class="btn" data-act="retry">${t('res.retry')}</button>` : ''}
       ${r.kind === 'timed' ? `<button class="btn" data-act="timed-exit" data-back>${t('common.back')}</button>` : ''}
     </div>
-    <p class="msg">${t('res.switch', ...menuGlyphs())}</p></div>`;
+    <p class="msg navhint">${t('res.switch', ...menuGlyphs())}</p></div>`;
   show('result', true);
   focusFirst($('result'));
 }
@@ -401,7 +402,7 @@ function showSummary() {
       ${m.endless ? '' : `<button class="btn" data-act="repeat">${t('sum.repeat')}</button>`}
       <button class="btn" data-act="menu" data-back>${t('sum.menu')}</button>
     </div>
-    <p class="msg">${navHint()}</p></div>`;
+    <p class="msg navhint">${navHint()}</p></div>`;
   focusFirst($('summary'));
 }
 
@@ -455,8 +456,8 @@ function estimate() {
 }
 function renderPractice() {
   const s = (i: number, key: Key) => `<div class="slider"><label for="p-s${i}">${t(key)}</label><input id="p-s${i}" type="range" min="-180" max="180" step="1" value="${Math.round(prac.pyr[i])}" data-in="pyr" data-i="${i}"><span class="num" id="p-v${i}">${Math.round(prac.pyr[i])}°</span></div>`;
-  $('practice').innerHTML = `<div class="panel">
-    <h2>${t('prac.title')}</h2>
+  $('practice').innerHTML = `<div class="panel${prac.collapsed ? ' collapsed' : ''}">
+    <div class="phead"><h2>${t('prac.title')}</h2><button class="btn small" data-act="p-toggle" aria-label="${t('prac.toggle')}" aria-expanded="${!prac.collapsed}">${prac.collapsed ? '▾' : '▴'}</button></div>
     <h3>${t('prac.library')}</h3>
     <select id="p-lib" data-in="lib" style="width:100%">${POSE_LIBRARY.map((p, i) => `<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`).join('')}</select>
     <h3>${t('prac.editor')}</h3>
@@ -821,6 +822,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rev-prev': () => stepReview(-1), 'rev-next': () => stepReview(1),
   'rev-from': () => { const v = review!; v.branchStart = Math.min(v.rec.length - 1, Math.floor(v.t)); computeBranch(); },
   'p-capture': () => { const e = pyrFromQ(stateQuat(prac.state)); setTarget([e.pitch, e.yaw, e.roll]); renderPractice(); estimate(); },
+  'p-toggle': (el) => { prac.collapsed = !prac.collapsed; el.closest('.panel')!.classList.toggle('collapsed', prac.collapsed); el.textContent = prac.collapsed ? '▾' : '▴'; el.setAttribute('aria-expanded', String(!prac.collapsed)); },
   'p-reset': () => { prac.state = makeState(); prac.prev = makeState(); resetGuide(); estimate(); },
   'p-demo': (el) => { if (prac.demo) prac.demo = null; else startDemo(); el.textContent = t(prac.demo ? 'prac.demoStop' : 'prac.demo'); },
   'p-timed': () => {
@@ -1009,6 +1011,10 @@ function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; pla
   scene.setOutline(touching);
 }
 const STATIC_GHOST: Vec3 = [-5.2, 0.6, 2];
+/** A screen taller than it is wide: the panels stack at the top and the scene is pushed down. */
+const upright = () => innerHeight > innerWidth;
+/** A phone held sideways: the menu list fills the left, so the cars move right (same test as the stylesheet). */
+const sideways = () => innerHeight <= 520 && innerWidth >= 560;
 
 function buildViews(): View[] {
   const views: View[] = [];
@@ -1021,7 +1027,7 @@ function buildViews(): View[] {
     return views;
   }
   if (screen === 'menu' || screen === 'loading' || screen === 'summary') {
-    views.push({ el: null, cam: 'menu', before: () => sceneState({ player: stateQuat(showcase.state), ghost: { q: showcase.target, pos: [-4.8, 0, 0] } }) });
+    views.push({ el: null, cam: 'menu', shiftX: sideways() ? 0.2 : 0, shiftY: upright() ? 0.3 : 0, before: () => sceneState({ player: stateQuat(showcase.state), ghost: { q: showcase.target, pos: [-4.8, 0, 0] } }) });
   } else if (round) {
     const r = round;
     const active = r.phase === 'active';
@@ -1043,7 +1049,7 @@ function buildViews(): View[] {
     const q = qSlerp(stateQuat(prac.prev), stateQuat(prac.state), Math.min(1, a));
     const gpos: Vec3 = prac.side ? [0, 0, 5.6] : [-4.8, 0, 0];
     const cam: CamId = prac.side ? 'side' : 'practice';
-    views.push({ el: null, cam, before: () => sceneState({ player: q, ghost: { q: prac.target, pos: gpos }, zone: { q: prac.target, pct: practicePct(), err: angleBetweenDeg(q, prac.target) } }) });
+    views.push({ el: null, cam, shiftY: upright() && !prac.collapsed ? 0.12 : 0, before: () => sceneState({ player: q, ghost: { q: prac.target, pos: gpos }, zone: { q: prac.target, pct: practicePct(), err: angleBetweenDeg(q, prac.target) } }) });
     const d = prac.demo;
     if (d) {
       const i = Math.min(d.run.ticks, Math.floor(d.t)) * STATE_SIZE, s = d.run.states;
@@ -1091,7 +1097,8 @@ function placeBallTag() {
   if (!at || !b) return;
   const text = t(`touch.${b.part}` as Key);
   if (el.textContent !== text) el.textContent = text;
-  el.style.transform = `translate(-50%, -100%) translate(${Math.round(at.x)}px, ${Math.round(Math.max(96, at.y))}px)`;
+  const hudBottom = ($('hud').firstElementChild?.getBoundingClientRect().bottom ?? 60) + 36; // label height and its arrow
+  el.style.transform = `translate(-50%, -100%) translate(${Math.round(at.x)}px, ${Math.round(Math.max(hudBottom, at.y))}px)`;
   el.classList.toggle('ok', round!.phase === 'active' && round!.sim.errorDeg() <= thresholdDeg(round!.thresholdPct));
 }
 
@@ -1176,7 +1183,7 @@ export function boot() {
   controller.onDisconnect = () => pause('pause.disc');
   controller.onChange = () => {
     const d = document.getElementById('menu-device');
-    if (d && screen === 'menu') d.textContent = deviceLine();
+    if (d && screen === 'menu') { d.textContent = deviceLine(); d.classList.toggle('nopad', !controller.deviceKind()); }
     if (overlays[overlays.length - 1] === 'settings' && !controller.capturing) renderOverlay();
     padKey = '';
   };
