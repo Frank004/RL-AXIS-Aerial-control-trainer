@@ -1,8 +1,8 @@
 import { DT, SIM_VERSION, STATE_SIZE, makeState, stepRotation, stateQuat, type RotState } from './physics.ts';
 import { processInput, type Effective, type InputTuning, type RawInput } from './input.ts';
-import { angleBetweenDeg, qRotate, DEG, type Quat, type Vec3 } from './math.ts';
+import { angleBetweenDeg, type Quat, type Vec3 } from './math.ts';
 import type { BallSetup } from './rounds.ts';
-import { PART_AXIS } from './touch.ts';
+import { touchErrorDeg } from './touch.ts';
 
 /**
  * Per-tick record of one attempt (pattern adapted from NetickRocketCars' goal replay:
@@ -50,14 +50,11 @@ export interface RoundSetup {
 }
 
 /**
- * Error a pose is judged by. Normally the full orientation against the target; for a ball
- * touch without a ghost car, only how far the touching part points away from the ball.
+ * Error a pose is judged by. Normally the full orientation against the target; a ball
+ * touch has its own rule, since most parts can meet the ball off-centre.
  */
 export function poseErrorDeg(setup: Pick<RoundSetup, 'target' | 'ball'>, q: Quat): number {
-  const b = setup.ball;
-  if (!b?.free) return angleBetweenDeg(q, setup.target);
-  const a = qRotate(q, PART_AXIS[b.part]);
-  return Math.acos(Math.max(-1, Math.min(1, a[0] * b.dir[0] + a[1] * b.dir[1] + a[2] * b.dir[2]))) * DEG;
+  return setup.ball ? touchErrorDeg(setup.ball, setup.target, q) : angleBetweenDeg(q, setup.target);
 }
 
 /**

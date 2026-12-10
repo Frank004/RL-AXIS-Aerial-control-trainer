@@ -3,9 +3,10 @@ import { qBetween, qFromPYR, qRotate, angleBetweenDeg, type Quat, type Vec3 } fr
 import { makeState, STATE_SIZE } from '../src/core/physics.ts';
 import { DEFAULT_TUNING } from '../src/core/input.ts';
 import { thresholdDeg, LEVEL_CONFIG } from '../src/core/scoring.ts';
+import type { TouchPart } from '../src/core/rounds.ts';
 import { Rng } from '../src/core/rng.ts';
 import { simulateGuided } from '../src/core/guide.ts';
-import { nextTouch, touchPose, PART_AXIS, TOUCH_PARTS, TOUCH_SECONDS } from '../src/core/touch.ts';
+import { nextTouch, touchPose, PART_AXIS, TOUCH_PARTS, TOUCH_SECONDS, PART_ZONE, HITBOX, BALL_RADIUS, contactDistance } from '../src/core/touch.ts';
 import { RoundSim, poseErrorDeg } from '../src/core/roundsim.ts';
 import { qAxisAngle, qMul } from '../src/core/math.ts';
 
@@ -21,12 +22,49 @@ describe('ball touches', () => {
   it('the pose puts the chosen part on the ball from any start, with or without twist', () => {
     const starts: Quat[] = [qFromPYR(0, 0, 0), qFromPYR(0, 0, 180), qFromPYR(60, -120, -45)];
     const dir = unit([0.4, 0.5, 0.7]);
-    for (const s of starts) for (const part of ['nose', 'roof', 'wheels'] as const) for (const tw of [0, 70]) {
+    for (const s of starts) for (const part of ['nose', 'roof', 'reset', 'back', 'front', 'rear'] as const) for (const tw of [0, 70]) {
       expect(dot(qRotate(touchPose(s, part, dir, tw), PART_AXIS[part]), dir)).toBeCloseTo(1, 9);
     }
     // without twist it is the shortest way there
     const s = starts[2];
     expect(angleBetweenDeg(s, touchPose(s, 'nose', dir))).toBeCloseTo(Math.acos(dot(qRotate(s, [0, 0, 1]), dir)) * 180 / Math.PI, 6);
+  });
+
+  it('the ball stops on the surface of the hitbox from any side', () => {
+    for (const d of [...Object.values(PART_AXIS), unit([0.3, -0.5, 0.8]), unit([-1, 0.2, 0.1])]) {
+      const t = contactDistance(d);
+      const off = d.map((v, i) => v * t - Math.max(HITBOX.min[i], Math.min(HITBOX.max[i], v * t)));
+      expect(Math.hypot(...off)).toBeCloseTo(BALL_RADIUS, 3);
+    }
+    expect(contactDistance([0, 0, 1])).toBeCloseTo(HITBOX.max[2] + BALL_RADIUS, 3);
+  });
+
+  it('a touch counts anywhere on that hitbox face, and tyres are the tyres', () => {
+    const dir = unit([0.3, 0.4, 0.9]);
+    const pitched = (target: Quat, deg: number) => qMul(target, qFromPYR(deg, 0, 0));
+    for (const free of [true, false]) {
+      const err = (part: TouchPart, deg: number) => { const target = touchPose(qFromPYR(0, 0, 0), part, dir); return poseErrorDeg({ target, ball: { part, dir, free } }, pitched(target, deg)); };
+      for (const s of [1, -1]) {
+        for (const part of ['nose', 'back', 'roof', 'reset'] as const) {
+          const edge = PART_ZONE[part][0];
+          expect(err(part, s * (edge - 0.5)), part).toBeLessThan(1e-3); expect(err(part, s * (edge + 15)), part).toBeCloseTo(15, 3);
+        }
+        expect(err('front', s * 24)).toBeCloseTo(9, 3);
+      }
+      // wheels count crooked: turned any way about the contact line, or leaning on one tyre
+      for (const part of ['reset', 'front', 'rear'] as const) {
+        const target = touchPose(qFromPYR(0, 0, 0), part, dir), ball = { part, dir, free };
+        for (const tw of [-120, -50, 50, 180]) expect(poseErrorDeg({ target, ball }, qMul(qAxisAngle(dir, (tw * Math.PI) / 180), target)), part).toBeLessThan(1e-3);
+        if (part !== 'reset') for (const s of [1, -1]) expect(poseErrorDeg({ target, ball }, qMul(target, qFromPYR(0, 0, s * 40))), part).toBeLessThan(12);
+        expect(poseErrorDeg({ target, ball }, qMul(target, qFromPYR(0, 0, 180)))).toBeGreaterThan(30); // upside down is not on the wheels
+      }
+    }
+    // each underside touch is a miss for the others, even at the hard tolerance
+    const thr = thresholdDeg(LEVEL_CONFIG.hard.thresholdPct), parts = ['reset', 'front', 'rear'] as const;
+    for (const a of parts) for (const b of parts) if (a !== b) {
+      const q = touchPose(qFromPYR(0, 0, 0), a, dir);
+      expect(poseErrorDeg({ target: q, ball: { part: b, dir, free: true } }, q), `${a} for ${b}`).toBeGreaterThan(thr);
+    }
   });
 
   it('is the same sequence for the same seed', () => {

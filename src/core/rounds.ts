@@ -6,14 +6,15 @@ import { simulateGuided, ALL_ROLLS, type RollSet } from './guide.ts';
 import { DEFAULT_TUNING } from './input.ts';
 
 /** Bump when anything that changes generated rounds changes. Stored with every result. */
-export const GENERATOR_VERSION = 'gen-3';
+export const GENERATOR_VERSION = 'gen-8';
 export const GHOST_DISTANCE = 46;
 /** Timer lengths the player can pick, seconds per pose. Without one, the difficulty's own time is used. */
 export const TIMER_SECONDS = [2, 2.5, 3, 4, 5, 6];
 /** Margin left for the human to read the pose before the validated manoeuvre must start. */
 export const REACTION_SEC = 0.7;
 
-export type TouchPart = 'nose' | 'roof' | 'wheels';
+/** `reset` is all four wheels on the ball (a flip reset); `front` and `rear` are that pair of tyres alone. */
+export type TouchPart = 'nose' | 'roof' | 'reset' | 'back' | 'front' | 'rear';
 /** `dir` is the world direction from the car's centre to the ball's centre at contact. */
 export interface BallSetup {
   part: TouchPart; dir: Vec3;

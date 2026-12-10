@@ -100,7 +100,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .balltag { position: absolute; left: 0; top: 0; padding: 3px 12px 2px; border-radius: 4px; background: var(--amber); color: #0a0e1c; font: 700 20px var(--display); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 2px 14px #000a; }
 .balltag::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--amber); }
 .balltag.ok { background: var(--pass); } .balltag.ok::after { border-top-color: var(--pass); }
-.stat b.touch { color: var(--ghost); font-family: var(--display); text-transform: uppercase; letter-spacing: .08em; }
+.stat b.touch { min-width: 192px; /* longest name, so the clock does not shift with each touch */ color: var(--ghost); font-family: var(--display); text-transform: uppercase; letter-spacing: .08em; }
 .banner small { display: block; font: 500 18px var(--display); letter-spacing: .3em; color: var(--ghost); }
 
 #padpanel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); }
@@ -191,7 +191,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rev-bar input[type=range] { width: 100%; }
 
 @media (max-width: 860px) {
-  .pad .info { min-width: 0; } .pad canvas { width: 112px; height: 112px; } .pad .legend { display: none; }
+  .stat b.touch { min-width: 0; } .pad .info { min-width: 0; } .pad canvas { width: 112px; height: 112px; } .pad .legend { display: none; }
   .chips { flex-wrap: wrap; } .hud-top { gap: 12px; padding: 10px; flex-wrap: wrap; } .stat b { font-size: 17px; } .clock b { font-size: 30px; } .clock { min-width: 120px; }
   #padpanel { width: calc(100vw - 16px); } #result { top: auto; bottom: 190px; transform: none; right: 8px; }
   #practice .panel { width: 220px; bottom: auto; max-height: 46vh; } #practice .demo { display: none; }

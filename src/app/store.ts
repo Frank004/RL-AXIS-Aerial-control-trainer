@@ -39,6 +39,8 @@ export interface Prefs {
   touchGhost: boolean;
   /** Every mode: seconds per pose; 0 keeps each difficulty's own time. */
   timerSec: number;
+  /** Ball touches: draw the car's hitbox. */
+  hitbox: boolean;
   /** Where the stick guide sits while playing. Narrow screens always use the bottom. */
   guidePos: GuidePos;
 }
@@ -50,7 +52,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right',
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', hitbox: true,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }

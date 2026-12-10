@@ -1,4 +1,4 @@
-import { Scene3D, type View, type Tint, type CamId, type BallView } from './scene.ts';
+import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneState } from './scene.ts';
 import { StickWidget } from './stick.ts';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
 import { store, ACTIONS, GUIDE_POS, type ActionId, type GuidePos, type RunKind } from './store.ts';
@@ -292,7 +292,7 @@ function nextEndlessWave() {
   e.flash = { hit: res.hit, pct: res.pct, t: 0 };
   scene.ringFx(res.hit, store.prefs.reducedMotion);
   const b = r.setup.ball;
-  if (b && !store.prefs.reducedMotion) scene.ballFx(res.hit, b);
+  if (b && !store.prefs.reducedMotion) scene.ballFx(res.hit, b.free ? { ...b, car: stateQuat(r.sim.state) } : b);
   if (!res.hit && ++e.misses >= ENDLESS_LIVES) return showSummary();
   m.idx++;
   const level = endlessLevel(m.idx, e.start);
@@ -744,6 +744,7 @@ function settingsHtml(back: string): string {
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
     <h3>${t('set.game')}</h3>
     <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
+    <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.hitbox)}</div></div>
     <div class="field"><label>${t('set.ghostSpeed')}</label><div class="ctl msg">${lv}</div></div>
     <div class="field"><label>${t('set.practiceArrival')}</label><div class="ctl"><input type="number" min="1" max="10" step="0.5" value="${p.practiceArrivalSec}" data-in="p-arrival"></div></div>
     <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
@@ -857,6 +858,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     applyRolls();
     if (screen === 'practice') estimate();
   },
+  hitbox: (el) => { store.prefs.hitbox = el.checked; store.savePrefs(); },
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
   reduced: (el) => { store.prefs.reducedMotion = el.checked; store.savePrefs(); scene.motion = !el.checked; document.documentElement.classList.toggle('reduced', el.checked); },
@@ -920,7 +922,9 @@ function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; pla
   scene.setZone(z && store.prefs.zoneBox && z.box !== false ? { q: z.q, tolDeg: tol } : null);
   // The painted zone on the ball follows the same rule as the outline.
   scene.setBall(o.ball ?? null, o.ball?.at, o.ball?.patch ? (z && z.err <= tol ? 'in' : 'out') : null);
-  scene.setOutline(z ? (z.err <= tol ? 'in' : z.final ? 'fail' : 'out') : 'out');
+  const touching: ZoneState = z ? (z.err <= tol ? 'in' : z.final ? 'fail' : 'out') : 'out';
+  scene.setHitbox(o.ball && store.prefs.hitbox ? touching : null);
+  scene.setOutline(touching);
 }
 const STATIC_GHOST: Vec3 = [-5.2, 0.6, 2];
 
@@ -945,7 +949,7 @@ function buildViews(): View[] {
     const tint: Tint = r.phase === 'result' ? (r.result!.hit ? 'pass' : 'fail') : 'ghost';
     const free = !!r.setup.ball?.free; // ball touches without the ghost car
     const zone = { q: r.setup.target, pct: r.thresholdPct, err: r.phase === 'result' ? r.result!.errorDeg : poseErrorDeg(r.setup, q), final: r.phase === 'result', box: !free };
-    const ball = r.setup.ball ? { ...r.setup.ball, at: gp, patch: free } : null;
+    const ball = r.setup.ball ? { ...r.setup.ball, at: gp, patch: free, car: free ? q : undefined } : null;
     views.push({ el: null, cam: 'main', before: () => sceneState({ player: q, ghost: free ? null : { q: r.setup.target, pos: gp }, path: reduced || r.phase === 'result' ? null : r.setup.ghostFrom, tint, zone, ball, ballFx: true }) });
     if (r.phase === 'result' && !$('result').hidden) {
       // same camera for both thumbnails so the two poses can be compared directly

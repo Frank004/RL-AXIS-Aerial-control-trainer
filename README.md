@@ -80,9 +80,14 @@ docs/         asset inventory, calibration report
   third miss with a summary and a top-10 score board (one board per guide mode, kept in
   the browser). Runs with no points are not listed.
 - Ball touches: an endless run where a ball comes down with every ghost. The ghost shows
-  the pose that meets the ball with the nose (easy), the nose or roof (medium), or the
-  nose, roof or wheels (hard); the HUD names the part. The pass rule is still the full
-  orientation angle against the ghost, so the ball is a reading aid, not a physics check.
+  the pose that meets the ball with the nose (easy), the nose or roof (medium), or any of
+  six touches (hard): nose, roof, back, reset (all four wheels, as in a flip reset), front
+  wheels, back wheels. The tyres a wheel touch uses light up, and the HUD names the part.
+  Touches are judged on a box with the proportions of Rocket League's Octane hitbox, shared
+  by both cars and drawn around yours (switchable in Settings): the ball may meet the part
+  anywhere on its face of the box, and the level's tolerance comes on top. With the ghost
+  on, the rest of the orientation counts too, except for wheel touches, which count with
+  the car crooked.
   On a hit the ball is knocked away along the contact line; on a miss it drops away in
   red. It has its own top-10 board per guide mode.
 - The Difficulty menu sets the difficulty and the timer (seconds per pose, 2 to 6, or

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
+import { BALL_RADIUS, HITBOX, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
+import type { TouchPart } from '../core/rounds.ts';
 
 export type CamId = 'main' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview';
 export type Tint = 'ghost' | 'pass' | 'fail';
@@ -10,11 +12,14 @@ export interface View { el: HTMLElement | null; cam: CamId; before?: () => void 
 export type ZoneState = 'out' | 'in' | 'fail';
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
-/** Ball radius as a share of the car's half length. */
-const BALL_SIZE = 0.9;
+/** The tyres alone, without their hubs; the loader numbers repeated names. */
+const TYRE = /^wheel(_\d+)?$/;
+/** A wider painted zone for the parts that may meet the ball off-centre. */
+const WIDE: Partial<Record<TouchPart, true>> = { roof: true, reset: true };
 const BALL = { body: 0xffffff, line: 0x26304f };
 const PATCH = { out: 0xffb238, in: 0x3ddc97 };
-export interface BallView { part: 'nose' | 'roof' | 'wheels'; dir: Vec3 }
+/** With `car`, the pose the ball really meets; without it, the ball rests on a perfect touch. */
+export interface BallView { part: TouchPart; dir: Vec3; car?: Quat }
 
 export class Scene3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -40,8 +45,10 @@ export class Scene3D {
   private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   private zoneLine = new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.45 });
   private halfExtents = {} as Record<CarKind, THREE.Vector3>;
-  /** How far each touching part really sits from the car's centre. */
-  private reach = {} as Record<CarKind, Record<BallView['part'], number>>;
+  private hitbox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...HITBOX.max.map((v, i) => v - HITBOX.min[i]))), new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.6 }));
+  private tyres: { mesh: THREE.Mesh; front: boolean; base: THREE.Material; lit: THREE.Material }[] = [];
+  private tyreLit = new THREE.MeshStandardMaterial({ color: PATCH.out, emissive: PATCH.out, emissiveIntensity: 0.55, roughness: 0.6 });
+  private tyreLitGhost = new THREE.MeshBasicMaterial({ color: PATCH.out, transparent: true, opacity: 0.75 });
   /** Outline on the player's car: green inside the safe zone, red on a miss. */
   private playerLine = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
@@ -91,6 +98,9 @@ export class Scene3D {
     const rim = new THREE.DirectionalLight(0x4fe3ff, 1.0);
     rim.position.set(-6, 2, 8);
     this.scene.add(rim);
+    this.hitbox.position.set(...(HITBOX.max.map((v, i) => (v + HITBOX.min[i]) / 2) as Vec3));
+    this.hitbox.visible = false;
+    this.player.add(this.hitbox);
     this.scene.add(this.player, this.ghost, this.ball, this.ballOut);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
@@ -150,7 +160,6 @@ export class Scene3D {
       const bb = new THREE.Box3().setFromObject(gltf.scene);
       // The car turns about the origin, so measure the box from there.
       this.halfExtents[kind] = new THREE.Vector3(Math.max(-bb.min.x, bb.max.x), Math.max(-bb.min.y, bb.max.y), Math.max(-bb.min.z, bb.max.z));
-      this.reach[kind] = { nose: bb.max.z, roof: bb.max.y, wheels: -bb.min.y };
       this.playerModels[kind] = this.makePlayer(gltf.scene);
       this.ghostModels[kind] = this.makeGhost(gltf.scene);
       // Back-face shell a little larger than the car: it shows only around the silhouette.
@@ -169,8 +178,18 @@ export class Scene3D {
     this.setCar('rally');
   }
 
+  /** Keep a model's tyres at hand so the ones that have to touch the ball can be lit. */
+  private addTyres(m: THREE.Object3D, lit: THREE.Material) {
+    m.traverse((o) => { if (o instanceof THREE.Mesh && TYRE.test(o.name)) this.tyres.push({ mesh: o, front: o.position.z > 0, base: o.material as THREE.Material, lit }); });
+  }
+  /** Light the tyres a touch uses: one pair, all four for a reset, none for the rest. */
+  private lightTyres(part: TouchPart | null) {
+    for (const w of this.tyres) w.mesh.material = part === 'reset' || (part === 'front' && w.front) || (part === 'rear' && !w.front) ? w.lit : w.base;
+  }
+
   private makePlayer(src: THREE.Object3D) {
     const m = src.clone(true);
+    this.addTyres(m, this.tyreLit);
     const line = this.playerLine;
     m.traverse((o) => {
       if (o instanceof THREE.Mesh && !o.name.startsWith('wheel')) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 32), line));
@@ -196,6 +215,7 @@ export class Scene3D {
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.45, 0.9), this.ghostMark);
     fin.position.set(0, 0.95, -0.4);
     for (const x of [cone, fin]) { x.add(new THREE.LineSegments(new THREE.EdgesGeometry(x.geometry), x === cone ? this.noseLine : this.ghostLine)); m.add(x); }
+    this.addTyres(m, this.tyreLitGhost);
     return m;
   }
 
@@ -209,6 +229,10 @@ export class Scene3D {
       o.renderOrder = 1;
       this.solidMats.push(mat);
     });
+    const lit = this.tyreLit.clone();
+    lit.transparent = true;
+    this.solidMats.push(lit);
+    this.addTyres(m, lit);
     return m;
   }
 
@@ -253,7 +277,7 @@ export class Scene3D {
   }
   /**
    * A football: truncated icosahedron, black pentagons on white hexagons, smooth shaded.
-   * Children stay `[body, lines, patch]`: the rest of the scene indexes them.
+   * Children stay `[body, lines, patch, widePatch]`: the rest of the scene indexes them.
    */
   private makeBall() {
     const { geo, seams } = ballGeometry();
@@ -261,20 +285,28 @@ export class Scene3D {
     const lines = new THREE.LineSegments(seams, new THREE.LineBasicMaterial({ color: BALL.line, transparent: true, opacity: 0.8 }));
     lines.scale.setScalar(1.004);
     // Painted contact zone: a cap on the side that meets the car. Hidden unless asked for.
-    const patch = new THREE.Mesh(new THREE.SphereGeometry(1.02, 24, 6, 0, Math.PI * 2, 0, 0.62), new THREE.MeshBasicMaterial({ color: PATCH.out, transparent: true, opacity: 0.92 }));
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(Math.sin(0.62) * 1.02, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    rim.rotation.x = Math.PI / 2; rim.position.y = Math.cos(0.62) * 1.02;
-    patch.add(rim);
-    patch.visible = false;
+    const cap = (a: number) => {
+      const patch = new THREE.Mesh(new THREE.SphereGeometry(1.02, 24, 8, 0, Math.PI * 2, 0, a), new THREE.MeshBasicMaterial({ color: PATCH.out, transparent: true, opacity: 0.92 }));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(Math.sin(a) * 1.02, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      rim.rotation.x = Math.PI / 2; rim.position.y = Math.cos(a) * 1.02;
+      patch.add(rim);
+      patch.visible = false;
+      return patch;
+    };
     const g = new THREE.Group();
-    g.add(body, lines, patch);
+    g.add(body, lines, cap(0.62), cap(0.95));
     g.visible = false;
     return g;
   }
-  private ballRadius() { return (this.halfExtents[this.car]?.z ?? 2.4) * BALL_SIZE; }
-  /** Centre of a ball resting on the given part of a car that sits at the origin. */
-  private ballOffset(b: BallView): THREE.Vector3 {
-    return new THREE.Vector3(...b.dir).multiplyScalar(this.ballRadius() + (this.reach[this.car]?.[b.part] ?? 1));
+  /** Centre of a ball resting on the hitbox of a car at the origin; `real` goes from a perfect touch (0) to the pose the car is in (1). */
+  private ballOffset(b: BallView, real = 1): THREE.Vector3 {
+    const ideal = contactDistance(PART_AXIS[b.part]);
+    return new THREE.Vector3(...b.dir).multiplyScalar(b.car ? ideal + (contactDistance(fromCar(b.car, b.dir)) - ideal) * real : ideal);
+  }
+  /** The player's hitbox: green once the touch is good. */
+  setHitbox(state: ZoneState | null) {
+    this.hitbox.visible = !!state;
+    if (state) this.hitbox.material.color.setHex(ZONE[state]);
   }
   /**
    * Show the ball next to a ghost at `at`, or hide it. It turns as it travels.
@@ -282,11 +314,15 @@ export class Scene3D {
    */
   setBall(b: BallView | null, at: Vec3 = [0, 0, 0], patch: 'out' | 'in' | null = null) {
     this.ball.visible = !!b;
+    this.lightTyres(b?.part ?? null);
     if (!b) return;
-    this.ball.position.copy(this.ballOffset(b)).add(new THREE.Vector3(...at));
-    this.ball.scale.setScalar(this.ballRadius());
     const d = Math.hypot(at[0], at[1], at[2]);
-    const [body, lines, mark] = this.ball.children as [THREE.Mesh, THREE.LineSegments, THREE.Mesh];
+    // Only near contact does the ball follow the car's real pose, so it does not bob while far away.
+    this.ball.position.copy(this.ballOffset(b, Math.max(0, 1 - d / 8))).add(new THREE.Vector3(...at));
+    this.ball.scale.setScalar(BALL_RADIUS);
+    const [body, lines, small, wide] = this.ball.children as [THREE.Mesh, THREE.LineSegments, THREE.Mesh, THREE.Mesh];
+    const mark = WIDE[b.part] ? wide : small;
+    small.visible = wide.visible = false;
     body.rotation.set(d * 0.16, d * 0.05, 0); lines.rotation.copy(body.rotation);
     mark.visible = !!patch;
     if (!patch) return;
@@ -297,7 +333,7 @@ export class Scene3D {
   ballAnchor(): { x: number; y: number } | null {
     if (!this.ball.visible) return null;
     const p = this.ball.position.clone();
-    p.y += this.ballRadius() * 1.12;
+    p.y += BALL_RADIUS * 1.12;
     p.project(this.view);
     if (p.z > 1) return null;
     return { x: (p.x * 0.5 + 0.5) * this.canvas.clientWidth, y: (-p.y * 0.5 + 0.5) * this.canvas.clientHeight };
@@ -310,7 +346,7 @@ export class Scene3D {
     const vel = new THREE.Vector3(...b.dir).multiplyScalar(hit ? 40 : 5);
     if (!hit) vel.y -= 15;
     this.ballFxState = { hit, start: performance.now(), from: this.ballOffset(b), vel };
-    this.ballOut.scale.setScalar(this.ballRadius());
+    this.ballOut.scale.setScalar(BALL_RADIUS);
     this.ballOut.children[0].rotation.copy(this.ball.children[0].rotation);
     this.ballOut.children[1].rotation.copy(this.ball.children[0].rotation);
   }
