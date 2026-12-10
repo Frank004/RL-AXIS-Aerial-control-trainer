@@ -74,7 +74,7 @@ function applyRolls() {
   if (!match) return;
   match.rolls = guideRolls();
   const { spec, idx } = match;
-  if (!match.endless) spec.rounds = [...spec.rounds.slice(0, idx + 1), ...generateSession(spec.seed, spec.level, ROUNDS_PER_MATCH, match.rolls).rounds.slice(idx + 1)];
+  if (!match.endless) spec.rounds = [...spec.rounds.slice(0, idx + 1), ...generateSession(spec.seed, spec.level, ROUNDS_PER_MATCH, match.rolls, spec.seconds).rounds.slice(idx + 1)];
 }
 /** Free practice uses the safe zone of the chosen difficulty. */
 const practicePct = () => LEVEL_CONFIG[store.prefs.level].thresholdPct;
@@ -149,6 +149,7 @@ function drawPad(hintButton: boolean) {
 
 // ---------- screens ----------
 function setScreen(s: Screen) {
+  const prev = screen;
   screen = s;
   controller.holdNav();
   show('loading', s === 'loading'); show('menu', s === 'menu'); show('summary', s === 'summary');
@@ -159,6 +160,26 @@ function setScreen(s: Screen) {
   if (s === 'menu') renderMenu();
   if (s === 'practice') renderPractice();
   if (s === 'arcade' || s === 'practice') { renderPadPanel(); renderHud(); }
+  if (prev !== s) enterScreen(s, prev);
+}
+
+/**
+ * Entrance for a screen change only: restarts and overlay closes re-render the same screen
+ * and must not replay it. The camera flies into the new view, the panels fade and rise in.
+ */
+const ENTER_SECTIONS: Record<Screen, string[]> = { loading: [], menu: ['menu'], summary: ['summary'], arcade: ['hud', 'padpanel'], practice: ['hud', 'padpanel', 'practice'] };
+let enterTimer = 0;
+function enterScreen(s: Screen, prev: Screen) {
+  if (store.prefs.reducedMotion) return; // the camera cuts on its own when the view changes
+  const intro = s === 'menu' && prev === 'loading';
+  if (intro) scene.flyTo('menu', true);
+  clearEnter();
+  for (const id of ENTER_SECTIONS[s]) $(id).classList.add('enter', ...(intro ? ['intro'] : []));
+  enterTimer = window.setTimeout(clearEnter, intro ? 1800 : 900);
+}
+function clearEnter() {
+  clearTimeout(enterTimer);
+  for (const id of ['menu', 'summary', 'hud', 'padpanel', 'practice']) $(id).classList.remove('enter', 'intro');
 }
 
 function deviceLine(): string {
@@ -172,7 +193,7 @@ function renderMenu() {
     <div><h1 class="logo">${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p></div>
     <p>${t('menu.hint')}</p>
     <nav>
-      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}</span></button>
+      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
       <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}</span></button>
       <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
@@ -234,10 +255,10 @@ function updateHud() {
 }
 
 // ---------- arcade ----------
-function startMatch(seed?: number) {
+function startMatch(seed?: number, seconds = store.prefs.timerSec) {
   const p = store.prefs;
   const s = seed ?? (Math.floor(Math.random() * 0xffffffff) >>> 0);
-  match = { spec: generateSession(s, p.level, ROUNDS_PER_MATCH, guideRolls()), scorer: new Scorer(p.level), idx: 0, mode: p.guideMode, record: store.getRecord(p.level, p.guideMode), isNewRecord: false, rolls: guideRolls() };
+  match = { spec: generateSession(s, p.level, ROUNDS_PER_MATCH, guideRolls(), seconds), scorer: new Scorer(p.level), idx: 0, mode: p.guideMode, record: store.getRecord(p.level, p.guideMode), isNewRecord: false, rolls: guideRolls() };
   beginRound('arcade', match.spec.rounds[0], match.spec.rounds[0].thresholdPct);
   setScreen('arcade');
 }
@@ -253,9 +274,9 @@ function startEndless(touch = false) {
   const rolls = guideRolls();
   const rng = new Rng(seed);
   const run: RunKind = touch ? touchKind() : 'endless';
-  const seconds = touch ? p.touchSec : 0;
+  const seconds = p.timerSec; // one timer for every mode
   const level = endlessLevel(0, p.level); // the chosen difficulty is where the run starts
-  const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning);
+  const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning, seconds);
   scene.clearBallFx();
   match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
     record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds } };
@@ -274,7 +295,7 @@ function nextEndlessWave() {
   m.idx++;
   const level = endlessLevel(m.idx, e.start);
   if (level !== m.spec.level) { m.spec.level = level; e.levelUp = 2.4; }
-  const w = e.touch ? nextTouch(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning, { free: e.run === 'touchFree', seconds: e.seconds }) : nextWave(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning);
+  const w = e.touch ? nextTouch(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning, { free: e.run === 'touchFree', seconds: e.seconds }) : nextWave(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning, e.seconds);
   m.spec.rounds = [w]; // only the live wave is kept
   beginRound('arcade', w, w.thresholdPct);
   round!.phase = 'active';
@@ -336,7 +357,7 @@ function showSummary() {
   const sum = m.scorer.summary();
   const log = {
     date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
-    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless?.seconds,
+    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds,
   };
   if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
   else m.isNewRecord = store.finishSession(log);
@@ -346,7 +367,7 @@ function showSummary() {
   setScreen('summary');
   const tile = (label: string, v: string, cls = '') => `<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   $('summary').innerHTML = `<div class="card wide">
-    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}${m.endless.seconds ? ` · ${fmt(m.endless.seconds, 1)} s` : ''}` : ''}</span></header>
+    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}</span></header>
     <div class="tiles">
       ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
       ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
@@ -579,6 +600,7 @@ function updateReview(dt: number) {
 // ---------- overlays ----------
 function openOverlay(id: OverlayId) {
   overlays.push(id);
+  clearEnter(); // the re-render on close must not replay the entrance
   controller.clear(); // drop any held input while in a menu
   renderOverlay();
 }
@@ -631,25 +653,23 @@ function renderOverlay() {
     el.innerHTML = `<div class="card wide"><header><h2>${t('menu.difficulty')}</h2>${back}</header>
       ${levelsFromPause ? `<p class="msg warn">${t('pause.diffNote')}</p>` : ''}
       <div class="stack">${LEVELS.map((l) => `<button class="btn${p.level === l ? ' sel' : ''}" data-act="set-level" data-v="${l}" ${p.level === l ? 'data-focus' : ''}>
-        <span class="opt">${t(`level.${l}` as Key)}<small>${t(`level.${l}.d` as Key)}</small></span><span class="val">${t('menu.record')} ${store.getRecord(l, p.guideMode)}</span></button>`).join('')}</div>
-      ${levelsFromPause ? '' : `<h3>${t('menu.guide')}</h3>
+        <span class="opt">${t(`level.${l}` as Key)}<small>${p.timerSec ? t(`level.${l}.d` as Key).replace(/· [\d.,]+ s ·/, `· ${fmt(p.timerSec, 1)} s ·`) : t(`level.${l}.d` as Key)}</small></span><span class="val">${t('menu.record')} ${store.getRecord(l, p.guideMode)}</span></button>`).join('')}</div>
+      ${levelsFromPause ? '' : `<h3>${t('timer.title')}</h3>
+      <div class="row">${[0, ...TOUCH_SECONDS].map((v) => `<button class="btn small${p.timerSec === v ? ' sel' : ''}" data-act="set-timer" data-v="${v}" aria-pressed="${p.timerSec === v}">${v ? `${fmt(v, 1)} s` : t('touch.speed.auto')}</button>`).join('')}</div>
+      <p class="msg">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
+      <h3>${t('menu.guide')}</h3>
       <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
         <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}</div>`;
   } else if (top === 'touch') {
-    const secs = (l: Level) => fmt(p.touchSec || LEVEL_CONFIG[l].arrivalSec, 1);
-    const sec = (v: number, label: string) => `<button class="btn small${p.touchSec === v ? ' sel' : ''}" data-act="touch-sec" data-v="${v}" aria-pressed="${p.touchSec === v}">${label}</button>`;
+    // Difficulty and timer are set once in the Difficulty menu; here they are only shown.
+    const now = `${t(`level.${p.level}` as Key)} · ${TOUCH_PARTS[p.level].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${fmt(p.timerSec || LEVEL_CONFIG[p.level].arrivalSec, 1)} s`;
     const pick = (act: string, v: string, on: boolean, title: string, sub: string) => `<button class="btn${on ? ' sel' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}"><span class="opt">${title}<small>${sub}</small></span></button>`;
     el.innerHTML = `<div class="card wide"><header><h2>${t('menu.touch')}</h2>${back}</header>
       <p class="msg">${t('touch.intro')}</p>
-      <h3>${t('menu.difficulty')}</h3>
-      <div class="stack">${LEVELS.map((l) => pick('set-level', l, p.level === l, t(`level.${l}` as Key), `${TOUCH_PARTS[l].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${secs(l)} s · ${t('level.zone')} ${fmt(thresholdDeg(LEVEL_CONFIG[l].thresholdPct), 1)}°`)).join('')}</div>
-      <p class="msg">${t('touch.steps')}</p>
       <h3>${t('touch.ghost')}</h3>
       <div class="grid2">${pick('touch-ghost', 'on', p.touchGhost, t('touch.ghost.on'), t('touch.ghost.on.d'))}${pick('touch-ghost', 'off', !p.touchGhost, t('touch.ghost.off'), t('touch.ghost.off.d'))}</div>
-      <h3>${t('touch.speed')}</h3>
-      <div class="row">${sec(0, t('touch.speed.auto'))}${TOUCH_SECONDS.map((v) => sec(v, `${fmt(v, 1)} s`)).join('')}</div>
-      <p class="msg">${p.touchSec ? t('touch.speed.fixed', fmt(p.touchSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
-      <div class="row" style="margin-top:14px"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`;
+      <p class="msg" style="margin-top:14px">${t('touch.using', now)}</p>
+      <div class="row"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`;
   } else if (top === 'cars') {
     el.innerHTML = `<div class="card wide"><header><h2>${t('menu.car')}</h2>${back}</header>
       <div class="grid2">${CAR_KINDS.map((k) => `<div class="carpick"><div class="vp" data-car="${k}"></div>
@@ -745,7 +765,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   endless: () => startEndless(),
   touch: () => openOverlay('touch'),
   'touch-ghost': (el) => { store.prefs.touchGhost = el.dataset.v === 'on'; store.savePrefs(); renderOverlay(); },
-  'touch-sec': (el) => { store.prefs.touchSec = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
+  'set-timer': (el) => { store.prefs.timerSec = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
   practice: () => startPractice(),
@@ -772,7 +792,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   menu: () => { overlays.length = 0; renderOverlay(); round = null; match = null; review = null; prac.cal = null; setScreen('menu'); },
   next: () => nextRound(),
   again: () => (match?.endless ? startEndless(match.endless.touch) : startMatch()),
-  repeat: () => startMatch(match?.spec.seed),
+  repeat: () => startMatch(match?.spec.seed, match?.spec.seconds), // same poses, same timer
   review: () => { if (round?.phase === 'result') openReview(); },
   retry: () => { if (round) { beginRound('timed', round.setup, round.thresholdPct); renderHud(); } },
   'timed-exit': () => { round = null; setScreen('practice'); estimate(); },
@@ -835,7 +855,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   },
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
-  reduced: (el) => { store.prefs.reducedMotion = el.checked; store.savePrefs(); },
+  reduced: (el) => { store.prefs.reducedMotion = el.checked; store.savePrefs(); scene.motion = !el.checked; document.documentElement.classList.toggle('reduced', el.checked); },
   pyr: (el) => {
     const i = +el.dataset.i!;
     const n = [...prac.pyr] as [number, number, number]; n[i] = +el.value;
@@ -843,7 +863,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   },
   lib: (el) => { setTarget([...POSE_LIBRARY[+el.value].pyr] as [number, number, number]); const keep = el.value; renderPractice(); $<HTMLSelectElement>('p-lib').value = keep; estimate(); },
   'p-guide': (el) => { prac.guideOn = el.checked; },
-  'p-side': (el) => { prac.side = el.checked; },
+  'p-side': (el) => { prac.side = el.checked; scene.cutTo(el.checked ? 'side' : 'practice'); }, // the ghost jumps with the view, so the camera cuts too
   'p-speed': (el) => { prac.demoSpeed = +el.value; },
   'rv-time': (el) => { const v = review!; v.t = +el.value; v.playing = false; $('rv-play').textContent = t('rev.play'); },
   'rv-speed': (el) => { review!.speed = +el.value; },
@@ -1036,8 +1056,10 @@ async function loadAll() {
 export function boot() {
   setLang(store.prefs.lang);
   document.title = `AXIS — ${t('app.subtitle')}`;
+  document.documentElement.classList.toggle('reduced', store.prefs.reducedMotion);
   controller.init();
   scene = new Scene3D($<HTMLCanvasElement>('scene'));
+  scene.motion = !store.prefs.reducedMotion;
   $('load-retry').addEventListener('click', loadAll);
 
   const ui = $('ui');

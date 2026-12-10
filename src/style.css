@@ -4,6 +4,7 @@
   --display: 'Saira Condensed', 'Arial Narrow', sans-serif;
   --body: 'IBM Plex Sans', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--void); color: var(--ink); font-family: var(--body); font-size: 15px; overflow: hidden; }
@@ -182,6 +183,33 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rev-views { grid-template-columns: 1fr; } .bindrow { grid-template-columns: 1fr; }
   .menu-col { top: 20px; transform: none; gap: 10px; } .menu-col nav .btn { padding: 9px 12px; font-size: 15px; }
 }
+/* entrances: a screen change only (see enterScreen). Transform/opacity on children, never on
+   the positioned containers, which centre themselves with transform. */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes settle { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes logo-in { from { opacity: 0; transform: translateX(-28px); } }
+.enter .menu-col > * { animation: rise .42s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
+.enter .menu-col > :nth-child(2) { --i: 1; } .enter .menu-col > :nth-child(3) { --i: 2; } .enter .menu-col > :nth-child(4) { --i: 3; }
+.enter .menu-col nav .btn { animation: rise .38s var(--ease-out) backwards; animation-delay: calc(140ms + var(--i, 0) * 45ms); }
+.enter .menu-col nav .btn:first-child { --i: 0; } .enter .menu-col nav .btn:nth-child(2) { --i: 1; } .enter .menu-col nav .btn:nth-child(3) { --i: 2; } .enter .menu-col nav .btn:nth-child(4) { --i: 3; }
+.enter .menu-col nav .btn:nth-child(5) { --i: 4; } .enter .menu-col nav .btn:nth-child(6) { --i: 5; } .enter .menu-col nav .btn:nth-child(7) { --i: 6; }
+.enter .corner { animation: rise .4s var(--ease-out) .4s backwards; }
+/* first arrival from the loader: the logo lands first and the rest follows the camera sweep */
+.enter.intro .menu-col > :first-child { animation: logo-in .9s var(--ease-out) backwards; }
+.enter.intro .menu-col > * { animation-delay: calc(400ms + var(--i, 0) * 90ms); }
+.enter.intro .menu-col > :first-child { animation-delay: 80ms; }
+.enter.intro .menu-col nav .btn { animation-delay: calc(640ms + var(--i, 0) * 55ms); }
+.enter.intro .corner { animation-delay: 1s; }
+.enter .hud-top > * { animation: drop .36s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+.enter .hud-top > :nth-child(2) { --i: 1; } .enter .hud-top > :nth-child(3) { --i: 2; } .enter .hud-top > :nth-child(4) { --i: 3; }
+.enter .hud-top > :nth-child(5) { --i: 4; } .enter .hud-top > :nth-child(6) { --i: 5; } .enter .hud-top > :nth-child(7) { --i: 6; } .enter .hud-top > :nth-child(8) { --i: 7; }
+.enter .pad { animation: rise .42s var(--ease-out) .12s backwards; }
+.enter .banner > * { animation: settle .4s var(--ease-out) .2s backwards; }
+#practice.enter .panel, #practice.enter .live { animation: settle .42s var(--ease-out) .08s backwards; }
+.enter .card { animation: settle .4s var(--ease-out) backwards; }
+.enter .card .tile { animation: rise .36s var(--ease-out) backwards; animation-delay: calc(120ms + var(--i, 0) * 40ms); }
+.enter .card .tile:nth-child(2) { --i: 1; } .enter .card .tile:nth-child(3) { --i: 2; } .enter .card .tile:nth-child(4) { --i: 3; } .enter .card .tile:nth-child(5) { --i: 4; } .enter .card .tile:nth-child(6) { --i: 5; }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 
 .vp { overflow: hidden; }

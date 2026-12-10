@@ -12,7 +12,7 @@ const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
 /** Ball radius as a share of the car's half length. */
 const BALL_SIZE = 0.9;
-const BALL = { body: 0xe9edf5, line: 0x26304f };
+const BALL = { body: 0xffffff, line: 0x26304f };
 const PATCH = { out: 0xffb238, in: 0x3ddc97 };
 export interface BallView { part: 'nose' | 'roof' | 'wheels'; dir: Vec3 }
 
@@ -58,6 +58,12 @@ export class Scene3D {
   private ballFxState: { hit: boolean; start: number; from: THREE.Vector3; vel: THREE.Vector3 } | null = null;
   private arrival = new THREE.Group();
   private arena = new THREE.Group();
+  /** The camera the full-screen view is drawn with: it eases between the fixed cameras. */
+  private view = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+  private viewCam: CamId | null = null;
+  /** Off (reduced motion): the camera cuts between views instead of flying. */
+  motion = true;
+  private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -245,11 +251,14 @@ export class Scene3D {
     this.zone.scale.set(h.x * c + Math.max(h.y, h.z) * s, h.y * c + Math.max(h.x, h.z) * s, h.z * c + Math.max(h.x, h.y) * s);
     this.zone.quaternion.set(z.q[0], z.q[1], z.q[2], z.q[3]);
   }
-  /** A plain panelled ball in the same low-poly style as the cars. */
+  /**
+   * A football: truncated icosahedron, black pentagons on white hexagons, smooth shaded.
+   * Children stay `[body, lines, patch]`: the rest of the scene indexes them.
+   */
   private makeBall() {
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: BALL.body, roughness: 0.6, flatShading: true, transparent: true }));
-    const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: BALL.line, transparent: true }));
+    const { geo, seams } = ballGeometry();
+    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.05, transparent: true }));
+    const lines = new THREE.LineSegments(seams, new THREE.LineBasicMaterial({ color: BALL.line, transparent: true, opacity: 0.8 }));
     lines.scale.setScalar(1.004);
     // Painted contact zone: a cap on the side that meets the car. Hidden unless asked for.
     const patch = new THREE.Mesh(new THREE.SphereGeometry(1.02, 24, 6, 0, Math.PI * 2, 0, 0.62), new THREE.MeshBasicMaterial({ color: PATCH.out, transparent: true, opacity: 0.92 }));
@@ -289,7 +298,7 @@ export class Scene3D {
     if (!this.ball.visible) return null;
     const p = this.ball.position.clone();
     p.y += this.ballRadius() * 1.12;
-    p.project(this.cams.main);
+    p.project(this.view);
     if (p.z > 1) return null;
     return { x: (p.x * 0.5 + 0.5) * this.canvas.clientWidth, y: (-p.y * 0.5 + 0.5) * this.canvas.clientHeight };
   }
@@ -380,6 +389,41 @@ export class Scene3D {
   setEnv(v: boolean) { this.arena.visible = v; this.arrival.visible = v; }
 
   /**
+   * Ease the full-screen camera into its next fixed camera instead of cutting. With `intro`
+   * it starts pulled back and high, still inside the fog, and sweeps down onto the car.
+   */
+  flyTo(cam: CamId, intro = false) {
+    const to = this.cams[cam];
+    const from = this.viewCam ? this.view : to; // mid-flight the view is where it is: start there
+    const pos = from.position.clone(), quat = from.quaternion.clone();
+    if (intro) {
+      pos.copy(to.position).multiplyScalar(2.3).setY(to.position.y + 14);
+      const look = new THREE.Vector3(2.6, 0, 0);
+      quat.setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
+    } else if (this.viewCam === cam) return;
+    this.fly = { pos, quat, fov: intro ? to.fov + 8 : from.fov, start: performance.now(), dur: intro ? 1.6 : 0.85, intro };
+    this.viewCam = cam;
+  }
+  /** Jump straight to a camera. Used when the fly is cut short or motion is reduced. */
+  cutTo(cam: CamId) { this.fly = null; this.viewCam = cam; }
+  private updateView(cam: CamId) {
+    const to = this.cams[cam];
+    if (this.viewCam !== cam) { if (this.motion && this.viewCam) this.flyTo(cam); else this.cutTo(cam); }
+    const f = this.fly;
+    const t = f ? (performance.now() - f.start) / 1000 / f.dur : 1;
+    if (!f || t >= 1) {
+      this.fly = null;
+      this.view.position.copy(to.position); this.view.quaternion.copy(to.quaternion); this.view.fov = to.fov;
+      return;
+    }
+    // intro: strong ease-out, the sweep lands softly; moves: ease-in-out so it leaves and arrives at rest
+    const k = f.intro ? 1 - Math.pow(1 - t, 3) : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    this.view.position.lerpVectors(f.pos, to.position, k);
+    this.view.quaternion.slerpQuaternions(f.quat, to.quaternion, k);
+    this.view.fov = f.fov + (to.fov - f.fov) * k;
+  }
+
+  /**
    * Inset views (thumbnails, previews, review panes) are drawn first into a corner of the
    * WebGL canvas and copied into a 2D canvas inside their element, so they sit above the
    * HTML panels. Full-screen views are drawn last.
@@ -412,11 +456,86 @@ export class Scene3D {
     for (const v of views) {
       if (v.el) continue;
       v.before?.();
-      const cam = this.cams[v.cam];
+      this.updateView(v.cam);
+      const cam = this.view;
       cam.aspect = w / h;
       cam.zoom = Math.min(1, Math.max(0.55, cam.aspect / 1.5)); // keep the horizontal framing on narrow screens
       cam.updateProjectionMatrix();
       r.render(this.scene, cam);
     }
   }
+}
+
+let ballGeo: { geo: THREE.BufferGeometry; seams: THREE.BufferGeometry } | null = null;
+/**
+ * Truncated icosahedron on the unit sphere: 60 corners, 12 pentagons, 20 hexagons, 90 seams.
+ * Each panel is fanned from its centre and split twice more, every point pushed back onto the
+ * sphere, so the ball reads round while the panel edges stay crisp. Built once, shared.
+ */
+function ballGeometry() {
+  if (ballGeo) return ballGeo;
+  const phi = (1 + Math.sqrt(5)) / 2;
+  const V: THREE.Vector3[] = [];
+  for (const a of [-1, 1]) for (const b of [-phi, phi]) { V.push(new THREE.Vector3(0, a, b), new THREE.Vector3(a, b, 0), new THREE.Vector3(b, 0, a)); }
+  const edgeLen = 2;
+  const near = (a: THREE.Vector3, b: THREE.Vector3) => Math.abs(a.distanceTo(b) - edgeLen) < 1e-6;
+  const edges: [number, number][] = [];
+  for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) if (near(V[i], V[j])) edges.push([i, j]);
+  // Corner of the ball: the point one third along edge (i -> j), keyed by the ordered pair.
+  const corners: THREE.Vector3[] = [], onEdge: number[] = [];
+  const cornerAt = new Map<string, number>();
+  edges.forEach(([i, j], e) => {
+    cornerAt.set(`${i}-${j}`, corners.push(V[i].clone().lerp(V[j], 1 / 3)) - 1); onEdge.push(e);
+    cornerAt.set(`${j}-${i}`, corners.push(V[j].clone().lerp(V[i], 1 / 3)) - 1); onEdge.push(e);
+  });
+  const panels: { idx: number[]; black: boolean }[] = [];
+  // Pentagons: the five corners that sit next to each icosahedron vertex.
+  for (let i = 0; i < 12; i++) panels.push({ idx: edges.filter((e) => e.includes(i)).map((e) => cornerAt.get(`${i}-${e[0] === i ? e[1] : e[0]}`)!), black: true });
+  // Hexagons: the six corners on the three edges of each icosahedron face.
+  for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) for (let k = j + 1; k < 12; k++) {
+    if (!(near(V[i], V[j]) && near(V[j], V[k]) && near(V[i], V[k]))) continue;
+    panels.push({ idx: [i, j, k].flatMap((a) => [i, j, k].filter((b) => b !== a).map((b) => cornerAt.get(`${a}-${b}`)!)), black: false });
+  }
+  const pos: number[] = [], col: number[] = [], seam: number[] = [];
+  const WHITE = [0.94, 0.95, 0.98], BLACK = [0.08, 0.09, 0.13];
+  const push = (p: THREE.Vector3, c: number[]) => { const n = p.clone().normalize(); pos.push(n.x, n.y, n.z); col.push(...c); };
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: number[], depth = 2) => {
+    // two subdivisions: sixteen triangles per fan slice, so the panel bulges with the sphere
+    if (depth === 0) { for (const p of [a, b, c]) push(p, color); return; }
+    const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
+    for (const t of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) tri(t[0], t[1], t[2], color, depth - 1);
+  };
+  const seamLine = (a: THREE.Vector3, b: THREE.Vector3) => { // four segments, each end pushed onto the sphere
+    for (let i = 0; i < 4; i++) { const p = a.clone().lerp(b, i / 4).normalize(), q = a.clone().lerp(b, (i + 1) / 4).normalize(); seam.push(p.x, p.y, p.z, q.x, q.y, q.z); }
+  };
+  for (const { idx, black } of panels) {
+    const pts = idx.map((i) => corners[i]);
+    const centre = pts.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(pts.length);
+    const n = centre.clone().normalize();
+    const u = pts[0].clone().sub(centre).projectOnPlane(n).normalize(), v = n.clone().cross(u);
+    const sorted = pts.map((p) => ({ p, a: Math.atan2(p.clone().sub(centre).dot(v), p.clone().sub(centre).dot(u)) })).sort((x, y) => x.a - y.a).map((x) => x.p);
+    const c = black ? BLACK : WHITE;
+    for (let i = 0; i < sorted.length; i++) {
+      const a = sorted[i], b = sorted[(i + 1) % sorted.length];
+      tri(centre, a, b, c);
+      if (black) seamLine(a, b); // pentagon edges: 60 seams, each shared with one hexagon, drawn here once
+    }
+    if (!black) {
+      // seams between two hexagons: both corners sit on the same icosahedron edge
+      for (let i = 0; i < sorted.length; i++) {
+        const a = sorted[i], b = sorted[(i + 1) % sorted.length];
+        const ia = corners.indexOf(a), ib = corners.indexOf(b);
+        if (onEdge[ia] !== onEdge[ib] || ia > ib) continue; // pentagon seam, or already drawn by the other hexagon
+        seamLine(a, b);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3)); // unit sphere: normal is the position
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const seams = new THREE.BufferGeometry();
+  seams.setAttribute('position', new THREE.Float32BufferAttribute(seam, 3));
+  ballGeo = { geo, seams };
+  return ballGeo;
 }
