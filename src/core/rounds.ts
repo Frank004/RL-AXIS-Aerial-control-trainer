@@ -6,7 +6,7 @@ import { simulateGuided, ALL_ROLLS, type RollSet } from './guide.ts';
 import { DEFAULT_TUNING } from './input.ts';
 
 /** Bump when anything that changes generated rounds changes. Stored with every result. */
-export const GENERATOR_VERSION = 'gen-9';
+export const GENERATOR_VERSION = 'gen-10';
 export const GHOST_DISTANCE = 46;
 /** Timer lengths the player can pick, seconds per pose. Without one, the difficulty's own time is used. */
 export const TIMER_SECONDS = [2, 2.5, 3, 4, 5, 6];
@@ -52,7 +52,7 @@ function ghostStart(r: Rng): Vec3 {
 function pickDelta(r: Rng, level: Level): Quat {
   const a = [0, 0, 0];
   if (level === 'easy') {
-    // One axis. (Lower bound sits above the 27 deg safe zone so neutral input never passes.)
+    // One axis. (Lower bound sits above the safe zone so neutral input never passes.)
     a[r.int(3)] = r.sign() * r.range(40, 70);
   } else if (level === 'medium') {
     const skip = r.int(3);

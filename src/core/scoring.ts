@@ -17,12 +17,14 @@ export const hintLimits = (thresholdPct: number) => {
   return { holdDeg: Math.max(2.5, thr * 0.35), planMinDeg: Math.max(8, thr * 0.6) };
 };
 
+/** Match a pose needs to count, percent. */
+export const PASS_PCT = 90;
 export interface LevelConfig { arrivalSec: number; thresholdPct: number; multiplier: number }
 export const LEVEL_CONFIG: Record<Level, LevelConfig> = {
-  // Safe zone: 27, 21.6 and 16.2 degrees of total orientation error.
-  easy: { arrivalSec: 4, thresholdPct: 85, multiplier: 1.0 },
-  medium: { arrivalSec: 3, thresholdPct: 88, multiplier: 1.25 },
-  hard: { arrivalSec: 2.5, thresholdPct: 91, multiplier: 1.5 },
+  // Every difficulty passes from 90%: a safe zone of 18 degrees.
+  easy: { arrivalSec: 4, thresholdPct: PASS_PCT, multiplier: 1.0 },
+  medium: { arrivalSec: 3, thresholdPct: PASS_PCT, multiplier: 1.25 },
+  hard: { arrivalSec: 2.5, thresholdPct: PASS_PCT, multiplier: 1.5 },
 };
 
 export const matchPercent = (errorDeg: number) => Math.min(100, Math.max(0, 100 * (1 - errorDeg / 180)));

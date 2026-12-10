@@ -67,8 +67,8 @@ docs/         asset inventory, calibration report
 - Pushing the stick up tips the nose down unless Invert pitch is on.
 - Both directional rolls held cancel out. A directional roll owns roll and leaves yaw on
   the stick, even if the Air Roll modifier is also held.
-- A round passes inside the safe zone: 27° of total orientation error on Easy, 21.6° on
-  Medium, 16.2° on Hard (85%, 88%, 91% match). The see-through box around your car shows
+- A round passes from a 90% match, on every difficulty: 18° of total orientation error,
+  the safe zone. Shown percentages round down, so a miss never reads 90%. The see-through box around your car shows
   it; the box is a visual aid and the angle is the rule.
 - Easy rounds use 40° to 70° on one axis (the plan said 15° to 45°), so holding still
   never lands inside the safe zone.

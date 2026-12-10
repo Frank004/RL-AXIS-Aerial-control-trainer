@@ -2,7 +2,7 @@ import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneStat
 import { StickWidget } from './stick.ts';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
 import { store, ACTIONS, GUIDE_POS, type ActionId, type GuidePos, type RunKind } from './store.ts';
-import { t, fmt, setLang, getLang, type Key } from './i18n.ts';
+import { t, fmt, fmtPct, setLang, getLang, type Key } from './i18n.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
 import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat, type RotState } from '../core/physics.ts';
@@ -245,13 +245,13 @@ function updateHud() {
   const mode = round.kind === 'arcade' ? match!.mode : 'learn';
   const live = mode !== 'eval' || round.phase === 'result';
   $('h-matchbox').style.visibility = live ? 'visible' : 'hidden';
-  if (live) set('h-match', `${fmt(matchPercent(round.phase === 'result' ? round.sim.finalErrorDeg : round.sim.errorDeg()), 1)}%`);
+  if (live) set('h-match', `${fmtPct(matchPercent(round.phase === 'result' ? round.sim.finalErrorDeg : round.sim.errorDeg()), 1)}%`);
   const fl = match?.endless?.flash ?? null;
   const up = (match?.endless?.levelUp ?? 0) > 0;
   const banner = round.phase === 'prep'
     ? `${round.kind === 'arcade' ? `${t('hud.round')} ${match!.idx + 1}` : t('prac.timed')}<small>${t('hud.ready')}</small>`
     : awaitNeutral && round.phase === 'active' ? `<small>${t('pause.neutral')}</small>`
-    : `${fl ? `<span class="wave ${fl.hit ? 'hit' : 'miss'}">${fl.hit ? '✓' : '✕'} ${fmt(fl.pct, 0)}%</span>` : ''}${up ? `<small class="up">${t('hud.levelUp')} · ${t(`level.${match!.spec.level}` as Key)}</small>` : ''}`;
+    : `${fl ? `<span class="wave ${fl.hit ? 'hit' : 'miss'}">${fl.hit ? '✓' : '✕'} ${fmtPct(fl.pct, 0)}%</span>` : ''}${up ? `<small class="up">${t('hud.levelUp')} · ${t(`level.${match!.spec.level}` as Key)}</small>` : ''}`;
   const b = $('h-banner');
   b.classList.toggle('side', !!round.setup.ball?.free); // out of the way of the label on the ball
   if (b.innerHTML !== banner) b.innerHTML = banner;
@@ -329,7 +329,7 @@ function renderResult() {
   const last = r.kind === 'arcade' && match!.idx >= ROUNDS_PER_MATCH - 1;
   $('result').innerHTML = `<div class="card${res.hit ? ' hit' : ''}" role="status">
     <div class="verdict">${t(res.hit ? 'res.hit' : 'res.miss')}</div>
-    <div class="bigpct">${fmt(res.pct, 2)}%</div>
+    <div class="bigpct">${fmtPct(res.pct, 2)}%</div>
     <div class="kv"><span>${t('hud.error')}</span><b>${fmt(res.errorDeg, 2)}°</b></div>
     <div class="kv"><span>${t('res.threshold')}</span><b>${r.thresholdPct}% (${fmt(thresholdDeg(r.thresholdPct), 1)}°)</b></div>
     <div class="kv"><span>${t('res.nose')}</span><b>${fmt(vecAngle([0, 0, 1]), 1)}°</b></div>
@@ -394,7 +394,7 @@ function showSummary() {
     ${board.length === 0 ? `<p class="msg">${t('sum.emptyBoard')}</p>` : `<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th>${t('sum.reached')}</th><th>${t('sum.best')}</th><th>${t('sum.date')}</th></tr></thead>
     <tbody>${board.map((b, i) => `<tr class="${i === m.endless!.rank ? 'me' : ''}"><td>${i + 1}</td><td>${b.score}</td><td>${b.waves}</td><td>${t(`level.${b.level}` as Key)}</td><td>${b.bestStreak}</td><td>${i === m.endless!.rank ? t('sum.thisRun') : day(b.date)}</td></tr>`).join('')}</tbody></table>`}
     ${m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
-    <div class="rounds">${m.scorer.results.slice(-40).map((r) => `<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmt(r.pct, 0)}</div>`).join('')}</div>
+    <div class="rounds">${m.scorer.results.slice(-40).map((r) => `<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`).join('')}</div>
     <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
     <div class="row">
       <button class="btn primary" data-act="again" data-focus>${t('sum.again')}</button>
@@ -510,7 +510,7 @@ function updatePractice(dt: number) {
   updateGuide(prac.tick, prac.state, prac.target, null, prac.guideOn ? 'learn' : 'off', practicePct());
   const err = angleBetweenDeg(stateQuat(prac.state), prac.target);
   $('p-err').textContent = `${fmt(err, 1)}°`;
-  $('p-pct').textContent = `${fmt(matchPercent(err), 2)}%`;
+  $('p-pct').textContent = `${fmtPct(matchPercent(err), 2)}%`;
   const d = prac.demo;
   $('p-demobox').hidden = !d;
   if (d) {

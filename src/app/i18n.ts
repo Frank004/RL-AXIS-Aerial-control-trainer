@@ -22,7 +22,7 @@ const en = {
   'menu.settings': 'Settings', 'menu.car': 'Select car', 'menu.record': 'Record',
   'menu.hint': 'Match the ghost car’s orientation before it reaches you. Ten rounds.',
   'level.easy': 'Easy', 'level.medium': 'Medium', 'level.hard': 'Hard',
-  'level.easy.d': 'One axis · 4 s · safe zone 27°', 'level.medium.d': 'Two axes · 3 s · safe zone 21.6°', 'level.hard.d': 'Three axes, any start · 2.5 s · safe zone 16.2°',
+  'level.easy.d': 'One axis · 4 s · passes from 90%', 'level.medium.d': 'Two axes · 3 s · passes from 90%', 'level.hard.d': 'Three axes, any start · 2.5 s · passes from 90%',
   'mode.learn': 'Learn', 'mode.brief': 'Brief help', 'mode.eval': 'Evaluation',
   'mode.learn.d': 'Shows the stick direction and button to use at every moment.',
   'mode.brief.d': 'Shows a hint when you ask for one or when you stop improving.',
@@ -103,7 +103,7 @@ const es: Record<Key, string> = {
   'menu.settings': 'Configuración', 'menu.car': 'Seleccionar carro', 'menu.record': 'Récord',
   'menu.hint': 'Iguala la orientación del carro fantasma antes de que llegue a ti. Diez rondas.',
   'level.easy': 'Fácil', 'level.medium': 'Intermedio', 'level.hard': 'Difícil',
-  'level.easy.d': 'Un eje · 4 s · zona segura 27°', 'level.medium.d': 'Dos ejes · 3 s · zona segura 21.6°', 'level.hard.d': 'Tres ejes, inicio variable · 2.5 s · zona segura 16.2°',
+  'level.easy.d': 'Un eje · 4 s · se acepta desde 90%', 'level.medium.d': 'Dos ejes · 3 s · se acepta desde 90%', 'level.hard.d': 'Tres ejes, inicio variable · 2.5 s · se acepta desde 90%',
   'mode.learn': 'Aprender', 'mode.brief': 'Ayuda breve', 'mode.eval': 'Evaluación',
   'mode.learn.d': 'Muestra en todo momento hacia dónde mover el stick y qué botón usar.',
   'mode.brief.d': 'Muestra una pista cuando la pides o cuando dejas de mejorar.',
@@ -172,4 +172,6 @@ export function t(key: Key, ...args: (string | number)[]): string {
   args.forEach((a, i) => (s = s.replace(`{${i}}`, String(a))));
   return s;
 }
+/** A match percentage, rounded down so a miss never reads as the pass mark. */
+export const fmtPct = (n: number, d: number) => fmt(Math.floor(n * 10 ** d + 1e-9) / 10 ** d, d);
 export const fmt = (n: number, d = 2) => n.toLocaleString(lang === 'es' ? 'es' : 'en', { minimumFractionDigits: d, maximumFractionDigits: d });

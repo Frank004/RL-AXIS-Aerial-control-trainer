@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { qBetween, qFromPYR, qRotate, angleBetweenDeg, type Quat, type Vec3 } from '../src/core/math.ts';
 import { makeState, STATE_SIZE } from '../src/core/physics.ts';
 import { DEFAULT_TUNING } from '../src/core/input.ts';
-import { thresholdDeg, LEVEL_CONFIG } from '../src/core/scoring.ts';
+import { fmtPct } from '../src/app/i18n.ts';
+import { thresholdDeg, LEVEL_CONFIG, Scorer } from '../src/core/scoring.ts';
 import type { TouchPart } from '../src/core/rounds.ts';
 import { Rng } from '../src/core/rng.ts';
 import { simulateGuided } from '../src/core/guide.ts';
@@ -12,6 +13,16 @@ import { qAxisAngle, qMul } from '../src/core/math.ts';
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
+
+describe('pass mark', () => {
+  it('90% is a pass and anything under it a miss, on every difficulty', () => {
+    for (const l of ['easy', 'medium', 'hard'] as const) {
+      const s = new Scorer(l);
+      expect(s.apply(0, 18).hit).toBe(true); expect(s.apply(1, 18.01).hit).toBe(false);
+    }
+    expect(fmtPct(89.96, 0)).toBe('89'); expect(fmtPct(89.96, 1)).toBe('89.9'); expect(fmtPct(90, 0)).toBe('90');
+  });
+});
 
 describe('ball touches', () => {
   it('qBetween carries one direction onto another, opposite ones included', () => {
