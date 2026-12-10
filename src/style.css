@@ -94,6 +94,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .clock.urgent b { color: var(--amber); }
 .banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); font: 700 44px var(--display); letter-spacing: .12em; text-transform: uppercase; text-shadow: 0 2px 18px #000; text-align: center; }
 .banner .wave.hit { color: var(--pass); } .banner .wave.miss { color: var(--fail); }
+.banner small.up { color: var(--amber); }
+.stat b.lives { color: var(--fail); letter-spacing: .12em; }
 .banner small { display: block; font: 500 18px var(--display); letter-spacing: .3em; color: var(--ghost); }
 
 #padpanel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); }
@@ -135,6 +137,11 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rounds { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
 .rounds div { text-align: center; padding: 6px 0; border-radius: 3px; font: 500 12px var(--mono); background: rgba(255, 90, 110, .16); border: 1px solid var(--fail); }
 .rounds div.hit { background: rgba(61, 220, 151, .16); border-color: var(--pass); }
+.board { width: 100%; border-collapse: collapse; font: 500 13px var(--mono); font-variant-numeric: tabular-nums; }
+.board th { font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.board td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.board tr.me td { color: var(--amber); background: rgba(255, 176, 32, .08); }
+.tag { font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--amber); border: 1px solid var(--amber); border-radius: 3px; padding: 1px 6px; margin-left: 8px; }
 
 /* practice */
 #practice .panel { position: absolute; left: 14px; top: 14px; bottom: 14px; width: 292px; overflow: auto; background: rgba(19, 26, 51, .9); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: grid; gap: 8px; align-content: start; }

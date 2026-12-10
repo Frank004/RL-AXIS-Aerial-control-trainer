@@ -36,7 +36,7 @@ output `dist` (already set in `vercel.json`).
 | Hint (Brief help mode) | Y | △ | H |
 | Pause | Menu | Options | Esc |
 
-Everything can be reassigned in Settings, including triggers (optionally analog) and the
+Everything can be reassigned in Settings, including triggers and the
 right stick. Controllers are recognised through the Gamepad API by their id; unknown pads
 work with generic button names. Menus can be driven with the D-pad or stick, A / ✕ and B / ○.
 
@@ -75,8 +75,10 @@ docs/         asset inventory, calibration report
 - The safe zone box is hidden by default and can be switched on in Settings. The car gets a green outline live in every guide
   mode as soon as the car is inside the tolerance.
 - Endless run: poses keep coming with no stop between them. Each one is judged at contact
-  (green or red) and the next starts from wherever the car is, spin included. End it from
-  the pause menu to see the summary. It has its own records.
+  (green or red) and the next starts from wherever the car is, spin included. The run
+  starts on easy, moves to medium after 12 poses and to hard after 24, and ends on the
+  third miss with a summary and a top-10 score board (one board per guide mode, kept in
+  the browser). Runs with no points are not listed.
 - The arrival ring is hidden; it appears only at contact on a hit, as a green burst (a
   plain green flash with reduced motion).
 - The ghost's nose arrow is always red so the front of the car is never in doubt.

@@ -1,5 +1,6 @@
 import { DEFAULT_TUNING, type InputTuning } from '../core/input.ts';
 import type { GuideMode, Level, RoundResult } from '../core/scoring.ts';
+import { insertScore, type BoardEntry } from '../core/endless.ts';
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 import type { RollSet } from '../core/guide.ts';
@@ -47,7 +48,7 @@ export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean;
 }
-interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[] }
+interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Partial<Record<GuideMode, BoardEntry[]>> }
 
 const K = { prefs: 'axis.prefs.v1', profile: 'axis.profile.v1', stats: 'axis.stats.v1' };
 
@@ -70,19 +71,31 @@ function loadProfile(): Profile {
 export const store = {
   prefs: load<Prefs>(K.prefs, defaultPrefs()),
   profile: loadProfile(),
-  stats: load<Stats>(K.stats, { records: {}, sessions: [] }),
+  stats: load<Stats>(K.stats, { records: {}, sessions: [], endless: {} }),
 
   savePrefs() { save(K.prefs, this.prefs); },
   saveProfile() { save(K.profile, this.profile); },
   resetProfile() { this.profile = defaultProfile(); this.saveProfile(); },
-  resetStats() { this.stats = { records: {}, sessions: [] }; save(K.stats, this.stats); },
+  resetStats() { this.stats = { records: {}, sessions: [], endless: {} }; save(K.stats, this.stats); },
 
-  recordKey: (level: Level, mode: GuideMode, endless = false) => `${endless ? 'endless:' : ''}${level}:${mode}`,
-  getRecord(level: Level, mode: GuideMode, endless = false): number { return this.stats.records[this.recordKey(level, mode, endless)]?.score ?? 0; },
+  recordKey: (level: Level, mode: GuideMode) => `${level}:${mode}`,
+  getRecord(level: Level, mode: GuideMode): number { return this.stats.records[this.recordKey(level, mode)]?.score ?? 0; },
+  /** Endless top scores for a guide mode, best first. */
+  endlessBoard(mode: GuideMode): BoardEntry[] { return this.stats.endless[mode] ?? []; },
+  endlessBest(mode: GuideMode): number { return this.endlessBoard(mode)[0]?.score ?? 0; },
+  /** Called once when an endless run ends. Returns its place on the board, or -1 if it missed the cut. */
+  finishEndless(log: SessionLog, waves: number): number {
+    this.stats.sessions = [log, ...this.stats.sessions].slice(0, 30);
+    if (log.score <= 0) { save(K.stats, this.stats); return -1; } // a run with no points never takes a place
+    const { board, rank } = insertScore(this.endlessBoard(log.guideMode), { score: log.score, waves, level: log.level, bestStreak: log.bestStreak, date: log.date });
+    this.stats.endless[log.guideMode] = board;
+    save(K.stats, this.stats);
+    return rank;
+  },
   /** Called once when a match ends. Returns true if it set a new record. */
   finishSession(log: SessionLog): boolean {
     this.stats.sessions = [log, ...this.stats.sessions].slice(0, 30);
-    const key = this.recordKey(log.level, log.guideMode, !!log.endless);
+    const key = this.recordKey(log.level, log.guideMode);
     const isNew = log.score > (this.stats.records[key]?.score ?? 0);
     if (isNew) this.stats.records[key] = { score: log.score, date: log.date, seed: log.seed };
     save(K.stats, this.stats);

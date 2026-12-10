@@ -12,9 +12,8 @@ export interface InputTuning {
   sensitivity: number;   // Aerial Sensitivity, 1.00 default
   deadzone: number;      // Controller Deadzone, 0.05 default
   invertPitch: boolean;
-  analogTriggers: boolean; // proportional directional roll from triggers
 }
-export const DEFAULT_TUNING: InputTuning = { sensitivity: 1, deadzone: 0.05, invertPitch: false, analogTriggers: false };
+export const DEFAULT_TUNING: InputTuning = { sensitivity: 1, deadzone: 0.05, invertPitch: false };
 
 /**
  * Deadzone shape used by this simulator: per-axis ("cross") deadzone with the live
@@ -26,6 +25,9 @@ export function applyDeadzone(v: number, dz: number): number {
   return Math.sign(v) * Math.min(1, (a - dz) / (1 - dz));
 }
 
+/** Trigger travel ignored at rest, so a trigger that does not return to exactly 0 does not roll the car. */
+export const TRIGGER_DEADZONE = 0.05;
+
 const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 
 export interface Effective extends Controls { ex: number; ey: number }
@@ -33,6 +35,7 @@ export interface Effective extends Controls { ex: number; ey: number }
 /**
  * Physical input -> simulator controls.
  * Precedence (initial simulator decision):
+ *  - Directional roll follows button pressure (analog triggers), as stick axes do.
  *  - Both directional rolls pressed: they subtract.
  *  - Any directional roll held: it owns roll, and yaw stays on the stick,
  *    even if the generic Air Roll modifier is also held.
@@ -43,9 +46,10 @@ export function processInput(raw: RawInput, t: InputTuning): Effective {
   const ey = clamp1(applyDeadzone(raw.sy, t.deadzone) * t.sensitivity);
   // Default: pushing the stick up tips the nose down. Invert flips it.
   const pitch = t.invertPitch ? ey : -ey;
-  const l = t.analogTriggers ? raw.rollLeft : raw.rollLeft > 0.5 ? 1 : 0;
-  const r = t.analogTriggers ? raw.rollRight : raw.rollRight > 0.5 ? 1 : 0;
-  const dirActive = raw.rollLeft > 0.02 && l > 0 || raw.rollRight > 0.02 && r > 0;
+  // Directional roll is proportional to how far the button is pressed: a trigger pulled
+  // halfway rolls at half strength, a plain button or key is all or nothing.
+  const l = applyDeadzone(raw.rollLeft, TRIGGER_DEADZONE), r = applyDeadzone(raw.rollRight, TRIGGER_DEADZONE);
+  const dirActive = l > 0 || r > 0;
   let yaw = ex, roll = 0;
   if (dirActive) roll = clamp1(r - l);
   else if (raw.airRoll) { roll = ex; yaw = 0; }

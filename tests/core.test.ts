@@ -46,8 +46,12 @@ describe('milestone 1: simulation', () => {
     expect(applyDeadzone(0.525, 0.05)).toBeCloseTo(0.5, 6);
     expect(processInput({ ...NEUTRAL_RAW, sx: 0.5 }, { ...DEFAULT_TUNING, sensitivity: 3 }).yaw).toBe(1);
     expect(processInput({ ...NEUTRAL_RAW, sy: 1 }, { ...DEFAULT_TUNING, invertPitch: true }).pitch).toBe(1);
-    const an = processInput({ ...NEUTRAL_RAW, rollRight: 0.4 }, { ...DEFAULT_TUNING, analogTriggers: true });
-    expect(an.roll).toBeCloseTo(0.4, 6);
+    // Trigger pressure scales directional roll; full travel gives full roll.
+    const half = processInput({ ...NEUTRAL_RAW, rollRight: 0.525 }, DEFAULT_TUNING);
+    expect(half.roll).toBeCloseTo(0.5, 6);
+    expect(processInput({ ...NEUTRAL_RAW, rollLeft: 1 }, DEFAULT_TUNING).roll).toBe(-1);
+    expect(processInput({ ...NEUTRAL_RAW, rollLeft: 0.03 }, DEFAULT_TUNING).roll).toBe(0); // resting trigger
+    expect(processInput({ ...NEUTRAL_RAW, sx: 1, rollLeft: 1, rollRight: 0.525 }, DEFAULT_TUNING).roll).toBeCloseTo(-0.5, 6);
   });
   it('angular speed limit applies to the whole vector; release damps', () => {
     const s = run([0, 0, 0, 1], 1, 1, 1, 240);
