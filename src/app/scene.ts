@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
-import { BALL_RADIUS, HITBOX, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
+import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 
-export type CamId = 'main' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview';
+export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview';
 export type Tint = 'ghost' | 'pass' | 'fail';
 export interface View { el: HTMLElement | null; cam: CamId; before?: () => void }
 
@@ -14,6 +15,11 @@ const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
 /** The tyres alone, without their hubs; the loader numbers repeated names. */
 const TYRE = /^wheel(_\d+)?$/;
+/** Fine mechanical details and internal wheel parts skip wireframe edge overlays and the silhouette hull. */
+const SKIP_EDGE = /^(wheel|detail_)/;
+const SKIP_GHOST_EDGE = /^(wheel_(?!\d+$)|detail_)/;
+const SKIP_HULL = /^(wheel_(?!\d+$)|detail_)/;
+const EDGE_ANGLE = 36;
 /** A wider painted zone for the parts that may meet the ball off-centre. */
 const WIDE: Partial<Record<TouchPart, true>> = { roof: true, reset: true };
 const BALL = { body: 0xffffff, line: 0x26304f };
@@ -45,6 +51,8 @@ export class Scene3D {
   private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   private zoneLine = new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.45 });
   private halfExtents = {} as Record<CarKind, THREE.Vector3>;
+  /** Middle of the model, off the point it turns about. */
+  private middle = {} as Record<CarKind, THREE.Vector3>;
   private hitbox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...HITBOX.max.map((v, i) => v - HITBOX.min[i]))), new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.6 }));
   private tyres: { mesh: THREE.Mesh; front: boolean; base: THREE.Material; lit: THREE.Material }[] = [];
   private tyreLit = new THREE.MeshStandardMaterial({ color: PATCH.out, emissive: PATCH.out, emissiveIntensity: 0.55, roughness: 0.6 });
@@ -85,11 +93,12 @@ export class Scene3D {
     };
     this.cams = {
       main: mk(42, [3.8, 3.2, -13], [0, 0.5, 4]),
-      thumb: mk(30, [2.6, 2.2, -8.6], [0, 0, 0]),
+      ball: mk(42, [4.6, 4.2, -16.6], [0, 1.6, 4]), // further back: the ball is as big as Rocket League's
+      thumb: mk(30, [2.6, 2.7, -8.8], [0, 0.4, 0.2]),
       menu: mk(40, [7.2, 3.2, -12], [2.6, 0, 0]),
       practice: mk(40, [2.6, 3.4, -12.5], [-2.4, 0, 0]),
       side: mk(38, [-15, 1.4, 2.8], [0, 0, 2.8]),
-      preview: mk(30, [-4.6, 2.6, 6.2], [0, -0.1, 0]),
+      preview: mk(30, [-4.6, 3.2, 6.6], [0, 0.5, 0.3]),
     };
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x141a30, 1.5));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -98,6 +107,13 @@ export class Scene3D {
     const rim = new THREE.DirectionalLight(0x4fe3ff, 1.0);
     rim.position.set(-6, 2, 8);
     this.scene.add(rim);
+    // Lightweight procedural environment map so glossy paint, glass and alloy rims catch crisp reflections.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+    this.scene.environmentIntensity = 0.42;
+    room.dispose();
+    pmrem.dispose();
     this.hitbox.position.set(...(HITBOX.max.map((v, i) => (v + HITBOX.min[i]) / 2) as Vec3));
     this.hitbox.visible = false;
     this.player.add(this.hitbox);
@@ -157,14 +173,19 @@ export class Scene3D {
     for (const kind of CAR_KINDS) {
       if (this.playerModels[kind]) { onProgress(++done, total, 'cars'); continue; } // already loaded before a retry
       const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${kind}.glb`);
+      gltf.scene.position.set(...MODEL_SHIFT); // turns about the same point as in Rocket League
       const bb = new THREE.Box3().setFromObject(gltf.scene);
-      // The car turns about the origin, so measure the box from there.
-      this.halfExtents[kind] = new THREE.Vector3(Math.max(-bb.min.x, bb.max.x), Math.max(-bb.min.y, bb.max.y), Math.max(-bb.min.z, bb.max.z));
+      this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      this.middle[kind] = bb.getCenter(new THREE.Vector3());
       this.playerModels[kind] = this.makePlayer(gltf.scene);
       this.ghostModels[kind] = this.makeGhost(gltf.scene);
       // Back-face shell a little larger than the car: it shows only around the silhouette.
       const hull = gltf.scene.clone(true);
-      hull.traverse((o) => { if (o instanceof THREE.Mesh) o.material = this.hullMat; });
+      hull.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        if (SKIP_HULL.test(o.name)) { o.visible = false; return; }
+        o.material = this.hullMat;
+      });
       hull.scale.setScalar(1.028);
       hull.visible = false;
       this.hulls[kind] = hull;
@@ -192,7 +213,9 @@ export class Scene3D {
     this.addTyres(m, this.tyreLit);
     const line = this.playerLine;
     m.traverse((o) => {
-      if (o instanceof THREE.Mesh && !o.name.startsWith('wheel')) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 32), line));
+      if (o instanceof THREE.Mesh && !SKIP_EDGE.test(o.name)) {
+        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, EDGE_ANGLE), line));
+      }
     });
     return m;
   }
@@ -201,10 +224,11 @@ export class Scene3D {
     const m = src.clone(true);
     m.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      if (SKIP_GHOST_EDGE.test(o.name)) { o.visible = false; return; }
       const marker = o.name.startsWith('marker');
       o.material = marker ? this.ghostMark : this.ghostFill;
       o.renderOrder = 2;
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 32), this.ghostLine);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, EDGE_ANGLE), this.ghostLine);
       e.renderOrder = 3;
       o.add(e);
     });
@@ -274,6 +298,7 @@ export class Scene3D {
     const a = (z.tolDeg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
     this.zone.scale.set(h.x * c + Math.max(h.y, h.z) * s, h.y * c + Math.max(h.x, h.z) * s, h.z * c + Math.max(h.x, h.y) * s);
     this.zone.quaternion.set(z.q[0], z.q[1], z.q[2], z.q[3]);
+    this.zone.position.copy(this.middle[this.car]).applyQuaternion(this.zone.quaternion);
   }
   /**
    * A football: truncated icosahedron, black pentagons on white hexagons, smooth shaded.

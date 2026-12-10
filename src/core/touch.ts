@@ -7,29 +7,41 @@ import { DEFAULT_TUNING } from './input.ts';
 import { GHOST_DISTANCE, REACTION_SEC, TIMER_SECONDS, type BallSetup, type Round, type TouchPart } from './rounds.ts';
 
 /**
- * Tyre touches: angle from straight down to the ball's centre. A ball resting on one pair of
- * tyres, clear of the bumper, has its centre about here on both cars.
+ * Rocket League's own sizes, in its units (across, up, along), from RocketSim: the Octane hitbox
+ * and where its middle sits from the point the car turns about (CarConfig.cpp), and the ball's
+ * collision radius (RLConst.h). The hitbox sizes usually quoted (118 x 84 x 36) are not the ones
+ * the game simulates with.
  */
-const TYRE_TILT = 43 * RAD;
-/** Body direction from the car's centre to the ball for each kind of touch (nose = +Z, roof = +Y). */
-export const PART_AXIS: Record<TouchPart, Vec3> = {
-  nose: [0, 0, 1], roof: [0, 1, 0], reset: [0, -1, 0], back: [0, 0, -1],
-  front: [0, -Math.cos(TYRE_TILT), Math.sin(TYRE_TILT)], rear: [0, -Math.cos(TYRE_TILT), -Math.sin(TYRE_TILT)],
+const RL = { size: [86.6994, 38.6591, 120.507] as Vec3, offset: [0, 20.755, 13.8757] as Vec3, ball: 91.25 };
+/** One of our units is about 28 of the game's: the hitbox comes out as long as these cars are. */
+const SCALE = 4.26 / RL.size[2];
+const corner = (side: 1 | -1) => RL.size.map((v, i) => (RL.offset[i] + (side * v) / 2) * SCALE) as Vec3;
+/**
+ * The car's hitbox, measured from the point the car turns about. It is the same for every car, so
+ * a touch never depends on the model. As in the game, the car turns about a point low in the box
+ * and behind its middle, and the tyres stick out below.
+ */
+export const HITBOX = { min: corner(-1), max: corner(1) };
+export const BALL_RADIUS = RL.ball * SCALE;
+/** Moves a car model, built around its own middle, so that it fills the hitbox. */
+export const MODEL_SHIFT: Vec3 = [0, RL.offset[1] * SCALE - 0.13, RL.offset[2] * SCALE - 0.04];
+
+const [HX, TOP, FRONT] = HITBOX.max, [, FLOOR, REAR] = HITBOX.min;
+const MID_Y = (TOP + FLOOR) / 2, MID_Z = (FRONT + REAR) / 2, HY = (TOP - FLOOR) / 2, HZ = (FRONT - REAR) / 2;
+/** Tyres: axle height, where the axles are along the car, radius, and inner edge across the car. */
+const TYRE = { y: MODEL_SHIFT[1] - 0.38, front: MODEL_SHIFT[2] + 1.3, rear: MODEL_SHIFT[2] - 1.3, r: 0.45, x: 0.76 };
+const unit = (y: number, z: number): Vec3 => { const l = Math.hypot(y, z); return [0, y / l, z / l]; };
+/** A ball resting between a pair of tyres, 25 degrees round from straight under the axle so it clears the bumper. */
+const onTyres = (axle: number, side: 1 | -1): Vec3 => {
+  const reach = TYRE.r + Math.sqrt(BALL_RADIUS ** 2 - TYRE.x ** 2), a = 25 * RAD;
+  return unit(TYRE.y - reach * Math.cos(a), axle + side * reach * Math.sin(a));
 };
-/**
- * Rocket League's Octane hitbox in game units, across, up and along. From RocketSim's CarConfig.cpp,
- * whose sizes match the real game's inertia; the ones usually quoted (118 x 84 x 36) do not.
- */
-const OCTANE: Vec3 = [86.6994, 38.6591, 120.507];
-/**
- * That box at the size of these cars (as long as they are), the same for every car so a touch never
- * depends on the model. Centred on the model, which turns about its own middle; the tyres stick out below.
- */
-const HITBOX_AT: Vec3 = [0, 0.13, 0.04];
-const HITBOX_SCALE = 4.26 / OCTANE[2];
-const hitboxCorner = (side: 1 | -1) => OCTANE.map((v, i) => HITBOX_AT[i] + (side * v * HITBOX_SCALE) / 2) as Vec3;
-export const HITBOX = { min: hitboxCorner(-1), max: hitboxCorner(1) };
-export const BALL_RADIUS = 2;
+/** Body direction from the car's centre to the ball's for a touch square on each part (nose = +Z, roof = +Y). */
+export const PART_AXIS: Record<TouchPart, Vec3> = {
+  nose: unit(MID_Y, FRONT + BALL_RADIUS), back: unit(MID_Y, REAR - BALL_RADIUS),
+  roof: unit(TOP + BALL_RADIUS, MID_Z), reset: unit(FLOOR - BALL_RADIUS, (TYRE.front + TYRE.rear) / 2),
+  front: onTyres(TYRE.front, 1), rear: onTyres(TYRE.rear, -1),
+};
 
 /** Distance from the car's centre to the ball's when the ball, coming in along body direction `d`, meets the hitbox. */
 export function contactDistance(d: Vec3): number {
@@ -40,18 +52,17 @@ export function contactDistance(d: Vec3): number {
 }
 
 /** Angle to the edge of a hitbox face, `edge` off its middle and `depth` out from the car's centre, as the ball meets it. */
-const faceAngle = (edge: number, depth: number) => Math.atan2(edge, depth + BALL_RADIUS) * DEG;
-const [HX, TOP, FRONT] = HITBOX.max, FLOOR = -HITBOX.min[1], REAR = -HITBOX.min[2];
-/** Inner edge of the tyres along the car: a reset is the floor between the axles. */
-const BETWEEN_AXLES = 0.83;
+const faceAngle = (edge: number, depth: number) => Math.atan2(edge, Math.abs(depth) + BALL_RADIUS) * DEG;
+/** The floor is what lies between the axles, short of the tyres: that is a reset. */
+const floorAngle = (edge: number) => Math.atan2(edge, BALL_RADIUS - FLOOR) * DEG;
 /**
  * How far off-centre a touch still counts as dead on, degrees: [along the car, across it]. It is
  * the whole hitbox face. A tyre touch runs from the outer edge of one tyre to the outer edge of
  * the other, so a crooked car still counts. The level's own tolerance comes on top.
  */
 export const PART_ZONE: Record<TouchPart, [number, number]> = {
-  nose: [faceAngle(FLOOR, FRONT), faceAngle(HX, FRONT)], back: [faceAngle(FLOOR, REAR), faceAngle(HX, REAR)],
-  roof: [faceAngle(REAR, TOP), faceAngle(HX, TOP)], reset: [faceAngle(BETWEEN_AXLES, FLOOR), faceAngle(HX, FLOOR)],
+  nose: [faceAngle(HY, FRONT), faceAngle(HX, FRONT)], back: [faceAngle(HY, REAR), faceAngle(HX, REAR)],
+  roof: [faceAngle(HZ, TOP), faceAngle(HX, TOP)], reset: [floorAngle((TYRE.front - TYRE.rear) / 2 - TYRE.r), floorAngle(HX)],
   front: [15, 45], rear: [15, 45],
 };
 /** Wheel touches: which way the car faces around the ball does not matter, ghost or not. */
@@ -93,7 +104,7 @@ const SEP: Record<Level, [number, number]> = { easy: [32, 80], medium: [30, 100]
 
 /** Where the ball sits at contact: above and beyond the car as the fixed camera sees it, so it never hides the ghost. */
 function ballDir(r: Rng): Vec3 {
-  const az = r.range(-60, 60) * RAD, el = r.range(6, 40) * RAD;
+  const az = r.range(-60, 60) * RAD, el = r.range(6, 36) * RAD;
   return [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
 }
 /** Where the pair starts: kept low enough that the ball clears the HUD while it is far away. */

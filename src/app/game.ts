@@ -253,6 +253,7 @@ function updateHud() {
     : awaitNeutral && round.phase === 'active' ? `<small>${t('pause.neutral')}</small>`
     : `${fl ? `<span class="wave ${fl.hit ? 'hit' : 'miss'}">${fl.hit ? '✓' : '✕'} ${fmt(fl.pct, 0)}%</span>` : ''}${up ? `<small class="up">${t('hud.levelUp')} · ${t(`level.${match!.spec.level}` as Key)}</small>` : ''}`;
   const b = $('h-banner');
+  b.classList.toggle('side', !!round.setup.ball?.free); // out of the way of the label on the ball
   if (b.innerHTML !== banner) b.innerHTML = banner;
 }
 
@@ -744,7 +745,7 @@ function settingsHtml(back: string): string {
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
     <h3>${t('set.game')}</h3>
     <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
-    <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.hitbox)}</div></div>
+    <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
     <div class="field"><label>${t('set.ghostSpeed')}</label><div class="ctl msg">${lv}</div></div>
     <div class="field"><label>${t('set.practiceArrival')}</label><div class="ctl"><input type="number" min="1" max="10" step="0.5" value="${p.practiceArrivalSec}" data-in="p-arrival"></div></div>
     <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
@@ -858,7 +859,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     applyRolls();
     if (screen === 'practice') estimate();
   },
-  hitbox: (el) => { store.prefs.hitbox = el.checked; store.savePrefs(); },
+  hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
   reduced: (el) => { store.prefs.reducedMotion = el.checked; store.savePrefs(); scene.motion = !el.checked; document.documentElement.classList.toggle('reduced', el.checked); },
@@ -923,7 +924,7 @@ function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; pla
   // The painted zone on the ball follows the same rule as the outline.
   scene.setBall(o.ball ?? null, o.ball?.at, o.ball?.patch ? (z && z.err <= tol ? 'in' : 'out') : null);
   const touching: ZoneState = z ? (z.err <= tol ? 'in' : z.final ? 'fail' : 'out') : 'out';
-  scene.setHitbox(o.ball && store.prefs.hitbox ? touching : null);
+  scene.setHitbox(o.ball && store.prefs.showHitbox ? touching : null);
   scene.setOutline(touching);
 }
 const STATIC_GHOST: Vec3 = [-5.2, 0.6, 2];
@@ -950,7 +951,7 @@ function buildViews(): View[] {
     const free = !!r.setup.ball?.free; // ball touches without the ghost car
     const zone = { q: r.setup.target, pct: r.thresholdPct, err: r.phase === 'result' ? r.result!.errorDeg : poseErrorDeg(r.setup, q), final: r.phase === 'result', box: !free };
     const ball = r.setup.ball ? { ...r.setup.ball, at: gp, patch: free, car: free ? q : undefined } : null;
-    views.push({ el: null, cam: 'main', before: () => sceneState({ player: q, ghost: free ? null : { q: r.setup.target, pos: gp }, path: reduced || r.phase === 'result' ? null : r.setup.ghostFrom, tint, zone, ball, ballFx: true }) });
+    views.push({ el: null, cam: ball ? 'ball' : 'main', before: () => sceneState({ player: q, ghost: free ? null : { q: r.setup.target, pos: gp }, path: reduced || r.phase === 'result' ? null : r.setup.ghostFrom, tint, zone, ball, ballFx: true }) });
     if (r.phase === 'result' && !$('result').hidden) {
       // same camera for both thumbnails so the two poses can be compared directly
       views.push({ el: $('th-you'), cam: 'thumb', before: () => sceneState({ env: false, player: q, ghost: null, zone }) });

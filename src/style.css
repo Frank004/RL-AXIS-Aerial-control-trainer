@@ -94,6 +94,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .clock b { font: 500 40px var(--mono); line-height: 1; }
 .clock.urgent b { color: var(--amber); }
 .banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); font: 700 44px var(--display); letter-spacing: .12em; text-transform: uppercase; text-shadow: 0 2px 18px #000; text-align: center; }
+/* up in the corner, under the HUD: clear of the label on the ball, the guide, and the ball that drops on a miss */
+.banner.side { left: auto; right: 18px; top: 72px; transform: none; text-align: right; font-size: 40px; line-height: 1.1; }
 .banner .wave.hit { color: var(--pass); } .banner .wave.miss { color: var(--fail); }
 .banner small.up { color: var(--amber); }
 .stat b.lives { color: var(--fail); letter-spacing: .12em; }
@@ -195,6 +197,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .chips { flex-wrap: wrap; } .hud-top { gap: 12px; padding: 10px; flex-wrap: wrap; } .stat b { font-size: 17px; } .clock b { font-size: 30px; } .clock { min-width: 120px; }
   #padpanel { width: calc(100vw - 16px); } #result { top: auto; bottom: 190px; transform: none; right: 8px; }
   #practice .panel { width: 220px; bottom: auto; max-height: 46vh; } #practice .demo { display: none; }
+  .banner.side { top: 92px; font-size: 30px; }
   .tiles { grid-template-columns: 1fr 1fr; } .grid2 { grid-template-columns: 1fr; } .banner { font-size: 30px; }
   .rev-views { grid-template-columns: 1fr; } .bindrow { grid-template-columns: 1fr; }
   .menu-col { top: 20px; transform: none; gap: 10px; } .menu-col nav .btn { padding: 9px 12px; font-size: 15px; }

@@ -83,8 +83,9 @@ docs/         asset inventory, calibration report
   the pose that meets the ball with the nose (easy), the nose or roof (medium), or any of
   six touches (hard): nose, roof, back, reset (all four wheels, as in a flip reset), front
   wheels, back wheels. The tyres a wheel touch uses light up, and the HUD names the part.
-  Touches are judged on a box with the proportions of Rocket League's Octane hitbox, shared
-  by both cars and drawn around yours (switchable in Settings): the ball may meet the part
+  Touches are judged on Rocket League's Octane hitbox, to scale with the ball and with the
+  car turning about the same point as in the game (sizes from RocketSim). Both cars share
+  it, and Settings can draw it around yours (off by default): the ball may meet the part
   anywhere on its face of the box, and the level's tolerance comes on top. With the ghost
   on, the rest of the orientation counts too, except for wheel touches, which count with
   the car crooked.

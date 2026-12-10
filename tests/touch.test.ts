@@ -27,7 +27,7 @@ describe('ball touches', () => {
     }
     // without twist it is the shortest way there
     const s = starts[2];
-    expect(angleBetweenDeg(s, touchPose(s, 'nose', dir))).toBeCloseTo(Math.acos(dot(qRotate(s, [0, 0, 1]), dir)) * 180 / Math.PI, 6);
+    expect(angleBetweenDeg(s, touchPose(s, 'nose', dir))).toBeCloseTo(Math.acos(dot(qRotate(s, PART_AXIS.nose), dir)) * 180 / Math.PI, 6);
   });
 
   it('the ball stops on the surface of the hitbox from any side', () => {
@@ -36,7 +36,9 @@ describe('ball touches', () => {
       const off = d.map((v, i) => v * t - Math.max(HITBOX.min[i], Math.min(HITBOX.max[i], v * t)));
       expect(Math.hypot(...off)).toBeCloseTo(BALL_RADIUS, 3);
     }
-    expect(contactDistance([0, 0, 1])).toBeCloseTo(HITBOX.max[2] + BALL_RADIUS, 3);
+    // the game's own proportions: ball 182.5 across, hitbox 120.5 long, turning point low and behind the middle
+    expect((2 * BALL_RADIUS) / (HITBOX.max[2] - HITBOX.min[2])).toBeCloseTo(182.5 / 120.507, 6);
+    expect(HITBOX.max[2]).toBeGreaterThan(-HITBOX.min[2]); expect(HITBOX.min[1]).toBeGreaterThan(0);
   });
 
   it('a touch counts anywhere on that hitbox face, and tyres are the tyres', () => {
