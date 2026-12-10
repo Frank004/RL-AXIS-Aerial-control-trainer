@@ -64,6 +64,17 @@ export class Scorer {
     return res;
   }
 
+  /** Drop the latest result for this round so a retry can be scored again. */
+  undo(round: number): boolean {
+    const last = this.results.at(-1);
+    if (!last || last.round !== round) return false;
+    this.results.pop();
+    this.score = Math.max(0, this.score - last.points - last.bonus);
+    this.streak = this.results.at(-1)?.streak ?? 0;
+    this.bestStreak = this.results.reduce((m, r) => Math.max(m, r.streak), 0);
+    return true;
+  }
+
   summary(): Summary {
     const n = this.results.length;
     const errs = this.results.map((r) => r.errorDeg).sort((a, b) => a - b);

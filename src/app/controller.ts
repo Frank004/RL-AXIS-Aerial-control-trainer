@@ -39,10 +39,12 @@ class Controller {
   /** Raw stick straight from the device, for the diagnostics view. */
   diag = { rawX: 0, rawY: 0 };
   private prevButtons: boolean[] = [];
-  private edges = new Set<ActionId | 'confirm' | 'back' | 'up' | 'down' | 'left' | 'right'>();
+  private edges = new Set<ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight'>();
+  /** Analog stick. Kept apart from the D-pad so a stick still tilted after an aerial cannot swallow the pad. */
   private navHeld = { up: false, down: false, left: false, right: false };
-  /** When a held direction next repeats. Infinity: held since before the menu opened, so it never does. */
   private navNext = { up: 0, down: 0, left: 0, right: 0 };
+  private dpadHeld = { up: false, down: false, left: false, right: false };
+  private dpadNext = { up: 0, down: 0, left: 0, right: 0 };
   onDisconnect: (() => void) | null = null;
   onChange: (() => void) | null = null;
   capturing = false;
@@ -55,9 +57,15 @@ class Controller {
         this.lastDevice = 'keyboard';
         for (const a of ACTIONS) if (store.profile.keys[a] === e.code) this.edges.add(a);
         // arrow keys also move menu focus (unless a slider or select is using them)
+        const typing = e.target instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(e.target.type);
         const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
         if (!field && e.code === 'ArrowUp') this.edges.add('up');
         if (!field && e.code === 'ArrowDown') this.edges.add('down');
+        if (!field && e.code === 'ArrowLeft') this.edges.add('left');
+        if (!field && e.code === 'ArrowRight') this.edges.add('right');
+        // T steps to the next option. X confirms. A number box can still type those letters.
+        if (!typing && e.code === 'KeyT') { e.preventDefault(); this.edges.add('cycle'); }
+        if (!typing && e.code === 'KeyX') { e.preventDefault(); this.edges.add('confirm'); }
       }
       this.keys.add(e.code);
     });
@@ -83,15 +91,33 @@ class Controller {
     this.keys.clear(); this.edges.clear();
     // treat everything as already held so a button still down does not fire again
     this.prevButtons = Array.from({ length: 32 }, () => true);
-    this.navHeld = { up: true, down: true, left: true, right: true };
-    this.navNext = { up: Infinity, down: Infinity, left: Infinity, right: Infinity };
+    this.blockDir(this.navHeld, this.navNext);
+    this.blockDir(this.dpadHeld, this.dpadNext);
   }
 
-  /** A menu just appeared: a direction still held from play must be let go before it moves anything. */
+  /** A menu just appeared: a stick still held from play must be let go. The D-pad stays live. */
   holdNav() {
-    this.navHeld = { up: true, down: true, left: true, right: true };
-    this.navNext = { up: Infinity, down: Infinity, left: Infinity, right: Infinity };
-    for (const k of ['up', 'down', 'left', 'right'] as const) this.edges.delete(k);
+    this.blockDir(this.navHeld, this.navNext);
+    for (const k of ['stickUp', 'stickDown', 'stickLeft', 'stickRight'] as const) this.edges.delete(k);
+  }
+
+  private blockDir(held: { up: boolean; down: boolean; left: boolean; right: boolean }, next: { up: number; down: number; left: number; right: number }) {
+    held.up = held.down = held.left = held.right = true;
+    next.up = next.down = next.left = next.right = Infinity;
+  }
+
+  private pulseDir(
+    on: { up: boolean; down: boolean; left: boolean; right: boolean },
+    held: { up: boolean; down: boolean; left: boolean; right: boolean },
+    next: { up: number; down: number; left: number; right: number },
+    emit: (k: 'up' | 'down' | 'left' | 'right') => void,
+  ) {
+    const now = performance.now();
+    for (const k of ['up', 'down', 'left', 'right'] as const) {
+      if (on[k] && !held[k]) { emit(k); next[k] = now + 420; }
+      else if (on[k] && now >= next[k]) { emit(k); next[k] = now + 130; }
+      held[k] = on[k];
+    }
   }
 
   private bindValue(p: Gamepad, b: PadBinding): number {
@@ -119,28 +145,26 @@ class Controller {
         const b = pr.pad[a];
         if (b?.kind === 'button' && edge(b.index)) this.edges.add(a);
       }
-      if (edge(0)) this.edges.add('confirm');
-      if (edge(1)) this.edges.add('back');
-      // Menus follow the D-pad and either stick, whichever one is set for pitch and yaw.
-      // A stick counts in one direction at a time (its stronger axis), so a slanted push
-      // cannot move twice or cancel itself out.
+      if (edge(0)) this.edges.add('confirm'); // Cross / A
+      if (edge(1)) this.edges.add('back'); // Circle / B
+      if (edge(3)) this.edges.add('cycle'); // Triangle / Y, same job as the T key
+      // D-pad is its own control (buttons 12–15). The stick is separate, one axis at a time,
+      // so a slanted push cannot move twice and a stick left over from an aerial cannot block the pad.
+      const dpad = { up: !!pressed[12], down: !!pressed[13], left: !!pressed[14], right: !!pressed[15] };
       let nx = p.axes[0] ?? 0, ny = -(p.axes[1] ?? 0);
       const rx = p.axes[2] ?? 0, ry = -(p.axes[3] ?? 0);
       if (p.mapping === 'standard' && Math.hypot(rx, ry) > Math.hypot(nx, ny)) { nx = rx; ny = ry; }
       if (Math.hypot(x, y) > Math.hypot(nx, ny)) { nx = x; ny = y; }
       const vert = Math.abs(ny) >= Math.abs(nx);
-      const on = (v: number, held: boolean) => v > (held ? 0.35 : 0.6); // let go well below the push point
-      const h = this.navHeld;
-      const nav = {
-        up: pressed[12] || (vert && on(ny, h.up)), down: pressed[13] || (vert && on(-ny, h.down)),
-        left: pressed[14] || (!vert && on(-nx, h.left)), right: pressed[15] || (!vert && on(nx, h.right)),
+      const on = (v: number, held: boolean) => v > (held ? 0.35 : 0.6);
+      const hs = this.navHeld;
+      const stick = {
+        up: vert && on(ny, hs.up), down: vert && on(-ny, hs.down),
+        left: !vert && on(-nx, hs.left), right: !vert && on(nx, hs.right),
       };
-      const now = performance.now();
-      for (const k of ['up', 'down', 'left', 'right'] as const) {
-        if (nav[k] && !h[k]) { this.edges.add(k); this.navNext[k] = now + 420; }
-        else if (nav[k] && now >= this.navNext[k]) { this.edges.add(k); this.navNext[k] = now + 130; } // held: repeat
-        h[k] = !!nav[k];
-      }
+      this.pulseDir(dpad, this.dpadHeld, this.dpadNext, (k) => this.edges.add(k));
+      const stickEdge = { up: 'stickUp', down: 'stickDown', left: 'stickLeft', right: 'stickRight' } as const;
+      this.pulseDir(stick, this.navHeld, this.navNext, (k) => this.edges.add(stickEdge[k]));
       this.prevButtons = pressed;
     } else { this.diag.rawX = 0; this.diag.rawY = 0; }
 
@@ -156,7 +180,7 @@ class Controller {
   }
 
   /** True once per press. */
-  took(a: ActionId | 'confirm' | 'back' | 'up' | 'down' | 'left' | 'right'): boolean { return this.edges.delete(a); }
+  took(a: ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight'): boolean { return this.edges.delete(a); }
   flushEdges() { this.edges.clear(); }
 
   /** Which roll actions exist for the device in use (the guide only suggests buttons the player has). */

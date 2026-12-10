@@ -204,7 +204,7 @@ function renderMenu() {
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
     </nav>
     <div class="meta"><span>${t('menu.record')} · ${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}: <b class="num">${store.getRecord(p.level, p.guideMode)}</b></span>
-    <span id="menu-device">${deviceLine()}</span></div>
+    <span id="menu-device">${deviceLine()}</span><span class="dim">${navHint()}</span></div>
   </div>
   <aside class="corner"><strong>${t('credits.by')}</strong><button class="link" data-act="credits">${t('credits.sources')}</button></aside>`;
   focusFirst($('menu'));
@@ -342,8 +342,10 @@ function renderResult() {
         ? `<button class="btn primary" data-act="next" data-focus>${t(last ? 'res.finish' : 'res.next')}</button>`
         : `<button class="btn primary" data-act="retry" data-focus>${t('res.retry')}</button>`}
       <button class="btn" data-act="review">${t('res.review')}</button>
-      ${r.kind === 'timed' ? `<button class="btn" data-act="timed-exit">${t('common.back')}</button>` : ''}
-    </div></div>`;
+      ${r.kind === 'arcade' ? `<button class="btn" data-act="retry">${t('res.retry')}</button>` : ''}
+      ${r.kind === 'timed' ? `<button class="btn" data-act="timed-exit" data-back>${t('common.back')}</button>` : ''}
+    </div>
+    <p class="msg">${t('res.switch', ...menuGlyphs())}</p></div>`;
   show('result', true);
   focusFirst($('result'));
 }
@@ -353,6 +355,16 @@ function nextRound() {
   if (match.idx >= ROUNDS_PER_MATCH - 1) return showSummary();
   match.idx++;
   beginRound('arcade', match.spec.rounds[match.idx], match.spec.rounds[match.idx].thresholdPct);
+}
+
+function retryRound() {
+  if (!round || round.phase !== 'result' || round.t < 0.8) return;
+  const setup = round.setup, threshold = round.thresholdPct;
+  if (round.kind === 'arcade') {
+    if (!match?.scorer.undo(match.idx)) return;
+    beginRound('arcade', setup, threshold);
+  } else beginRound('timed', setup, threshold);
+  renderHud();
 }
 
 function showSummary() {
@@ -387,8 +399,9 @@ function showSummary() {
     <div class="row">
       <button class="btn primary" data-act="again" data-focus>${t('sum.again')}</button>
       ${m.endless ? '' : `<button class="btn" data-act="repeat">${t('sum.repeat')}</button>`}
-      <button class="btn" data-act="menu">${t('sum.menu')}</button>
-    </div></div>`;
+      <button class="btn" data-act="menu" data-back>${t('sum.menu')}</button>
+    </div>
+    <p class="msg">${navHint()}</p></div>`;
   focusFirst($('summary'));
 }
 
@@ -535,7 +548,7 @@ function openReview() {
   const col = (id: string, title: string, cls = '') => `<div class="rev-col ${cls}"><div class="row"><b>${title}</b><span class="msg" id="rv-note-${id}"></span></div><div class="vp" id="rv-view-${id}"></div>
     <div class="foot"><canvas id="rv-stick-${id}" width="92" height="92"></canvas><div class="data"><div class="chips" id="rv-chips-${id}"></div>
     <div>${t('hud.error')} <b class="num" id="rv-err-${id}"></b> · ${t('rev.atContact')} <b class="num" id="rv-final-${id}"></b></div></div></div></div>`;
-  $('review').innerHTML = `<header><h2>${t('rev.title')}</h2><button class="btn small" data-act="rev-done">${t('rev.done')}</button></header>
+  $('review').innerHTML = `<header><h2>${t('rev.title')}</h2><button class="btn small" data-act="rev-done" data-back>${t('rev.done')}</button></header>
     <div class="rev-views">${col('a', t('rev.attempt'))}${col('b', t('rev.correction'), 'corr')}</div>
     <div class="rev-bar"><input type="range" id="rv-time" min="0" max="${review.rec.length}" step="1" value="0" data-in="rv-time" aria-label="${t('rev.tick')}">
       <div class="row"><button class="btn small primary" data-act="rev-play" id="rv-play" data-focus>${t('rev.play')}</button>
@@ -800,7 +813,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   again: () => (match?.endless ? startEndless(match.endless.touch) : startMatch()),
   repeat: () => startMatch(match?.spec.seed, match?.spec.seconds), // same poses, same timer
   review: () => { if (round?.phase === 'result') openReview(); },
-  retry: () => { if (round) { beginRound('timed', round.setup, round.thresholdPct); renderHud(); } },
+  retry: () => retryRound(),
   'timed-exit': () => { round = null; setScreen('practice'); estimate(); },
   'rev-done': () => closeReview(),
   'rev-play': (el) => { const v = review!; if (v.t >= v.rec.length) v.t = 0; v.playing = !v.playing; el.textContent = t(v.playing ? 'rev.pause' : 'rev.play'); },
@@ -880,31 +893,98 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
 function uiRoot(): HTMLElement | null {
   if (overlays.length) return $('overlay');
   if (review) return $('review');
+  if (screen === 'loading' && !$('load-retry').hidden) return $('loading');
   if (screen === 'menu') return $('menu');
   if (screen === 'summary') return $('summary');
   if (round?.phase === 'result') return $('result');
+  if (screen === 'practice' && !round) return $('practice');
   return null;
 }
-function focusFirst(root: HTMLElement) { (root.querySelector<HTMLElement>('[data-focus]') ?? root.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true }); }
+
+/** Face buttons that match T / X / back on the device in hand. Keyboard names stay in front. */
+function menuGlyphs(): [string, string, string] {
+  const k = controller.lastDevice === 'pad' ? controller.deviceKind() : null;
+  if (k === 'xbox') return ['T · Y', 'X · A', 'B'];
+  if (k === 'ps4' || k === 'ps5') return ['T · △', 'X · ✕', '○'];
+  return ['T', 'X', 'Esc'];
+}
+function navHint(): string { return t('menu.nav', ...menuGlyphs()); }
+
+function menuItems(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>('button, input, select, a')].filter((e) => {
+    if ((e as HTMLButtonElement).disabled) return false;
+    return e.getClientRects().length > 0;
+  });
+}
+
+/**
+ * The result card and the free-practice panel ignore the analog stick. The D-pad, arrows and T
+ * still move. After an aerial the stick is often still pushed, and in practice it flies the car.
+ */
+function stickLocked(): boolean {
+  if (review || overlays.length) return false;
+  if (round?.phase === 'result') return true;
+  return screen === 'practice' && !round;
+}
+
+function markNav(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'nearest' });
+}
+function focusFirst(root: HTMLElement) {
+  const el = root.querySelector<HTMLElement>('[data-focus]') ?? menuItems(root)[0];
+  if (el) markNav(el);
+}
+function nudge(el: HTMLElement, h: number): boolean {
+  if (el instanceof HTMLInputElement && (el.type === 'range' || el.type === 'number')) {
+    el.value = String(+el.value + h * (+el.step || 1));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+  if (el instanceof HTMLSelectElement) {
+    el.selectedIndex = Math.max(0, Math.min(el.options.length - 1, el.selectedIndex + h));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+  return false;
+}
+function activate(el: HTMLElement) {
+  if (el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement) el.click();
+  else if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) el.click();
+}
 function navigate() {
+  const cycle = controller.took('cycle');
+  const confirm = controller.took('confirm');
+  const back = controller.took('back');
+  const stickOn = !stickLocked();
+  const dirs = {
+    up: controller.took('up') || (stickOn && controller.took('stickUp')),
+    down: controller.took('down') || (stickOn && controller.took('stickDown')),
+    left: controller.took('left') || (stickOn && controller.took('stickLeft')),
+    right: controller.took('right') || (stickOn && controller.took('stickRight')),
+  };
+  if (!stickOn) { controller.took('stickUp'); controller.took('stickDown'); controller.took('stickLeft'); controller.took('stickRight'); }
   const root = uiRoot();
-  const dirs = { up: controller.took('up'), down: controller.took('down'), left: controller.took('left'), right: controller.took('right') };
-  const confirm = controller.took('confirm'), back = controller.took('back');
   if (!root || controller.capturing) return;
-  const items = [...root.querySelectorAll<HTMLElement>('button, input, select, a')].filter((e) => e.offsetParent !== null);
-  const cur = document.activeElement as HTMLElement;
-  let i = items.indexOf(cur);
-  const d = (dirs.down ? 1 : 0) - (dirs.up ? 1 : 0);
-  if (d && items.length) { i = i < 0 ? 0 : (i + d + items.length) % items.length; items[i].focus(); items[i].scrollIntoView({ block: 'nearest' }); }
-  const h = (dirs.right ? 1 : 0) - (dirs.left ? 1 : 0);
-  if (h && cur instanceof HTMLInputElement && (cur.type === 'range' || cur.type === 'number')) {
-    cur.value = String(+cur.value + h * (+cur.step || 1));
-    cur.dispatchEvent(new Event('input', { bubbles: true }));
-  } else if (h && cur instanceof HTMLSelectElement) {
-    cur.selectedIndex = Math.max(0, Math.min(cur.options.length - 1, cur.selectedIndex + h));
-    cur.dispatchEvent(new Event('input', { bubbles: true }));
-  } else if (h && items.length) { i = i < 0 ? 0 : (i + h + items.length) % items.length; items[i].focus(); }
-  if (confirm && i >= 0) cur.click();
+  const items = menuItems(root);
+  if (!items.length) return;
+  let cur = items.find((e) => e === document.activeElement) ?? null;
+  const step = (delta: number) => { cur = items[((cur ? items.indexOf(cur) : -1) + delta + items.length) % items.length]; markNav(cur!); };
+  const vert = (dirs.down ? 1 : 0) - (dirs.up ? 1 : 0);
+  const horiz = (dirs.right ? 1 : 0) - (dirs.left ? 1 : 0);
+  if (vert) step(vert);
+  if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }
+  else if (horiz) step(horiz);
+  if (cycle) step(1);
+  if (confirm) {
+    if (cur) activate(cur);
+    else {
+      // Focus may have been dropped on the backdrop. X still confirms the default option.
+      const fallback = items.find((e) => e.hasAttribute('data-focus'));
+      if (fallback) { markNav(fallback); activate(fallback); }
+      else markNav(items[0]);
+    }
+  }
   if (back) root.querySelector<HTMLElement>('[data-back]')?.click();
 }
 
@@ -1025,6 +1105,7 @@ function frame(now: number) {
   if (controller.took('pause')) {
     if (overlays.length) { if (!controller.capturing) closeOverlay(); }
     else if (review) closeReview();
+    else if (screen === 'summary') $('summary').querySelector<HTMLElement>('[data-back]')?.click();
     else pause();
   }
   navigate();
@@ -1073,6 +1154,12 @@ export function boot() {
   $('load-retry').addEventListener('click', loadAll);
 
   const ui = $('ui');
+  ui.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLElement) || !el.matches('button, input, select, a')) return;
+    document.querySelectorAll('.nav-on').forEach((n) => { if (n !== el) n.classList.remove('nav-on'); });
+    el.classList.add('nav-on');
+  });
   ui.addEventListener('click', (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
     if (el && !controller.capturing) actions[el.dataset.act!]?.(el);

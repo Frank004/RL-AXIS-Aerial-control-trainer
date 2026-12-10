@@ -27,7 +27,7 @@ p { margin: 0; line-height: 1.5; }
 .btn { font: 600 15px var(--body); color: var(--ink); background: var(--hull-2); border: 1px solid var(--line); border-radius: 4px; padding: 10px 16px; cursor: pointer; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 14px; transition: background .12s, border-color .12s, transform .08s; }
 .btn:hover { background: #26315c; border-color: #46548f; }
 .btn:active { transform: translateY(1px); }
-.btn:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ghost); outline-offset: 2px; }
+.btn:focus-visible, input:focus-visible, select:focus-visible, .nav-on { outline: 2px solid var(--ghost); outline-offset: 2px; }
 .btn.primary { background: var(--amber); color: #1a1204; border-color: var(--amber); }
 .btn.primary:hover { background: #ffc45e; }
 .btn.small { padding: 6px 10px; font-size: 13px; }

@@ -114,6 +114,23 @@ describe('milestone 2: rounds and scoring', () => {
     const sum = sc.summary();
     expect(sum.hits).toBe(6); expect(sum.rounds).toBe(7);
   });
+  it('undo removes only the latest round so it can be scored again', () => {
+    const sc = new Scorer('medium');
+    sc.apply(0, 1.8);
+    sc.apply(1, 1.8);
+    const before = sc.score;
+    const third = sc.apply(2, 1.8);
+    expect(third.bonus).toBe(50); expect(third.streak).toBe(3);
+    expect(sc.undo(2)).toBe(true);
+    expect(sc.score).toBe(before); expect(sc.streak).toBe(2); expect(sc.results.length).toBe(2); expect(sc.bestStreak).toBe(2);
+    expect(sc.undo(2)).toBe(false); // already gone; an earlier round is not undone out of order
+    const miss = sc.apply(1, 60);
+    expect(miss).toBe(sc.results[1]); expect(sc.score).toBe(before); // round 1 was already scored
+    const again = sc.apply(2, 60);
+    expect(again.hit).toBe(false); expect(again.streak).toBe(0); expect(sc.score).toBe(before);
+    expect(sc.undo(2)).toBe(true);
+    expect(sc.streak).toBe(2); expect(sc.bestStreak).toBe(2);
+  });
   it('same seed, level and version give the same session', () => {
     for (const level of ['easy', 'medium', 'hard'] as const) {
       const a = generateSession(12345, level), b = generateSession(12345, level), c = generateSession(999, level);
