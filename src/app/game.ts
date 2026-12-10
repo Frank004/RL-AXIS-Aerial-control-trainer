@@ -7,11 +7,11 @@ import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
 import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat, type RotState } from '../core/physics.ts';
 import { angleBetweenDeg, qFromPYR, pyrFromQ, qRotate, qSlerp, DEG, type Quat, type Vec3 } from '../core/math.ts';
-import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
+import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
 import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition, REACTION_SEC, type SessionSpec } from '../core/rounds.ts';
 import { Rng } from '../core/rng.ts';
 import { RoundSim, type Recording, type RoundSetup } from '../core/roundsim.ts';
-import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidedRun, type RollSet } from '../core/guide.ts';
+import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, v: boolean) => { $(id).hidden = !v; };
@@ -25,7 +25,7 @@ interface RoundCtx {
   result?: RoundResult;
 }
 interface ReviewCtx {
-  rec: Recording; setup: RoundSetup; thresholdPct: number;
+  rec: Recording; setup: RoundSetup; thresholdPct: number; rolls: RollSet;
   branchStart: number; branch: GuidedRun; t: number; playing: boolean; speed: number;
 }
 
@@ -55,17 +55,15 @@ const showcase = { state: makeState(), target: qFromPYR(30, 20, 40), tick: 0, ac
 
 const guide = {
   shown: null as GuideAction | null, phase: 'rotate' as GuidePhase, lastSwitch: -999, next: 0,
-  visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0, ms: 0,
+  visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0, ms: 0, plan: null as GuidePlan | null,
 };
-function resetGuide() { Object.assign(guide, { shown: null, phase: 'rotate', lastSwitch: -999, next: 0, visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0 }); }
+function resetGuide() { Object.assign(guide, { shown: null, phase: 'rotate', lastSwitch: -999, next: 0, visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0, plan: null }); }
 
 /** Roll inputs the guide may suggest: the ones the player says they use, if the device in use has them bound. */
 function guideRolls(): RollSet {
   const b = controller.boundRolls(), u = store.prefs.rolls;
   return { left: b.left && u.left, right: b.right && u.right, mod: b.mod && u.mod };
 }
-/** Inside the safe zone the guide stops asking for small corrections. */
-const holdDegFor = (thresholdPct: number) => Math.max(2.5, thresholdDeg(thresholdPct) * 0.35);
 const PRACTICE_PCT = LEVEL_CONFIG.medium.thresholdPct;
 
 function updateGuide(tick: number, state: RotState, target: Quat, remaining: number | null, mode: GuideMode | 'off', thresholdPct: number) {
@@ -73,7 +71,8 @@ function updateGuide(tick: number, state: RotState, target: Quat, remaining: num
   if (err < guide.bestErr - 1) { guide.bestErr = err; guide.lastImprove = tick; }
   if (tick >= guide.next) {
     const t0 = performance.now();
-    const r = recommend(state, target, { tuning: store.profile.tuning, rolls: guideRolls(), holdDeg: holdDegFor(thresholdPct), remainingTicks: remaining, prev: guide.shown });
+    const r = recommend(state, target, { tuning: store.profile.tuning, rolls: guideRolls(), ...hintLimits(thresholdPct), remainingTicks: remaining, prev: guide.shown, plan: guide.plan });
+    guide.plan = r.plan;
     guide.ms = guide.ms * 0.9 + (performance.now() - t0) * 0.1; // measured apart from rendering
     guide.next = tick + 12; // about 10 times per second
     const urgent = remaining !== null && remaining < 36;
@@ -451,7 +450,8 @@ function exportCalibration() {
 let revSticks: [StickWidget, StickWidget];
 function openReview() {
   const r = round!;
-  review = { rec: r.sim.rec, setup: r.setup, thresholdPct: r.thresholdPct, branchStart: 0, branch: null as unknown as GuidedRun, t: 0, playing: false, speed: 0.5 };
+  // The correction uses the roll inputs the round was built for, not whatever device was touched last.
+  review = { rec: r.sim.rec, setup: r.setup, thresholdPct: r.thresholdPct, rolls: r.kind === 'arcade' && match ? match.rolls : guideRolls(), branchStart: 0, branch: null as unknown as GuidedRun, t: 0, playing: false, speed: 0.5 };
   computeBranch();
   show('result', false); show('hud', false); show('padpanel', false);
   const col = (id: string, title: string, cls = '') => `<div class="rev-col ${cls}"><div class="row"><b>${title}</b><span class="msg" id="rv-note-${id}"></span></div><div class="vp" id="rv-view-${id}"></div>
@@ -473,7 +473,7 @@ function computeBranch() {
   const v = review!;
   const left = v.rec.length - v.branchStart;
   // Same core simulator, starting from the recorded orientation and angular velocity at that tick.
-  v.branch = simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: guideRolls(), clocked: true });
+  v.branch = simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: v.rolls, clocked: true });
 }
 function closeReview() {
   review = null;

@@ -6,6 +6,17 @@ export const LEVELS: Level[] = ['easy', 'medium', 'hard'];
 export const GUIDE_MODES: GuideMode[] = ['learn', 'brief', 'eval'];
 export const ROUNDS_PER_MATCH = 10;
 
+/**
+ * Guide limits for a pass threshold, shared by the live hints and round validation so a round
+ * that validates is one the on-screen hints can finish: inside `holdDeg` the guide stops asking
+ * for small corrections; above `planMinDeg` a car that cannot roll the needed way goes round
+ * through intermediate poses.
+ */
+export const hintLimits = (thresholdPct: number) => {
+  const thr = thresholdDeg(thresholdPct);
+  return { holdDeg: Math.max(2.5, thr * 0.35), planMinDeg: Math.max(8, thr * 0.6) };
+};
+
 export interface LevelConfig { arrivalSec: number; thresholdPct: number; multiplier: number }
 export const LEVEL_CONFIG: Record<Level, LevelConfig> = {
   // Safe zone: 27, 21.6 and 16.2 degrees of total orientation error.

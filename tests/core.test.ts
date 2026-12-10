@@ -181,6 +181,24 @@ describe('milestone 3: guide', () => {
     const run = simulateGuided(makeState(), qFromPYR(40, 60, 0), 480, { tuning: DEFAULT_TUNING, rolls: { left: false, right: false, mod: false }, clocked: false });
     expect(run.finalErrDeg).toBeLessThan(6);
   });
+  it('limited roll inputs: goes round through intermediate poses instead of stalling', () => {
+    const NONE = { left: false, right: false, mod: false }, LEFT = { left: true, right: false, mod: false }, RIGHT = { left: false, right: true, mod: false };
+    // Poses whose remaining error is roll: with the stick alone the error cannot drop until the car turns away first.
+    for (const pyr of [[0, 0, 180], [0, 0, -90], [0, 0, 90], [40, 0, 60], [30, -50, 120], [0, 180, 0]] as [number, number, number][]) {
+      for (const rolls of [NONE, LEFT, RIGHT]) {
+        const run = simulateGuided(makeState(), qFromPYR(...pyr), 720, { tuning: DEFAULT_TUNING, rolls, clocked: true });
+        expect(run.finalErrDeg, `${pyr} ${JSON.stringify(rolls)}`).toBeLessThan(9);
+      }
+    }
+    // The first instruction is a real move, not "centre the stick".
+    const r = recommend(makeState(), qFromPYR(0, 0, 180), { tuning: DEFAULT_TUNING, rolls: NONE, remainingTicks: null });
+    expect(r.plan).not.toBeNull(); expect(r.action).not.toEqual(NEUTRAL_ACTION);
+    // No manoeuvre is started when it cannot finish before contact.
+    const late = recommend(makeState(), qFromPYR(0, 0, 180), { tuning: DEFAULT_TUNING, rolls: NONE, remainingTicks: 120 });
+    expect(late.plan).toBeNull();
+    // With roll both ways nothing changes: the direct search is used.
+    expect(recommend(makeState(), qFromPYR(0, 0, 180), { tuning: DEFAULT_TUNING, rolls: ROLLS, remainingTicks: null }).plan).toBeNull();
+  }, 60000);
   it('brakes when the car is already spinning through the target', () => {
     const target = qFromPYR(0, 0, 0);
     const s = makeState(qFromPYR(-10, 0, 0), [-5, 0, 0]); // pitching up fast through target (pitch+ is about -X)

@@ -33,6 +33,9 @@ export const MAX_ANG_SPEED = 5.5; // CAR_MAX_ANG_SPEED, rad/s, on the whole vect
 const TP = AIR_TORQUE.pitch * TORQUE_SCALE, TY = AIR_TORQUE.yaw * TORQUE_SCALE, TR = AIR_TORQUE.roll * TORQUE_SCALE;
 const DP = AIR_DAMPING.pitch * TORQUE_SCALE, DY = AIR_DAMPING.yaw * TORQUE_SCALE, DR = AIR_DAMPING.roll * TORQUE_SCALE;
 
+/** Angular acceleration (rad/s^2) at full input, per axis. */
+export const AIR_ACCEL = { pitch: TP, yaw: TY, roll: TR };
+
 /** State layout: [qx, qy, qz, qw, wx, wy, wz]; q is body->world, w is world angular velocity (rad/s). */
 export type RotState = Float64Array;
 export const STATE_SIZE = 7;

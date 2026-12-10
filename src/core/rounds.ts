@@ -1,12 +1,12 @@
 import { Rng } from './rng.ts';
 import { qFromPYR, qMul, qNormalize, angleBetweenDeg, type Quat, type Vec3, RAD } from './math.ts';
-import { LEVEL_CONFIG, ROUNDS_PER_MATCH, thresholdDeg, type Level } from './scoring.ts';
+import { LEVEL_CONFIG, ROUNDS_PER_MATCH, thresholdDeg, hintLimits, type Level } from './scoring.ts';
 import { makeState, TICK_RATE, type RotState } from './physics.ts';
 import { simulateGuided, ALL_ROLLS, type RollSet } from './guide.ts';
 import { DEFAULT_TUNING } from './input.ts';
 
 /** Bump when anything that changes generated rounds changes. Stored with every result. */
-export const GENERATOR_VERSION = 'gen-2';
+export const GENERATOR_VERSION = 'gen-3';
 export const GHOST_DISTANCE = 46;
 /** Margin left for the human to read the pose before the validated manoeuvre must start. */
 export const REACTION_SEC = 0.7;
@@ -78,7 +78,7 @@ export function generateSession(seed: number, level: Level, count = ROUNDS_PER_M
       if (sep < SEP[level][0] || sep > SEP[level][1]) continue;
       if (prevTarget && angleBetweenDeg(prevTarget, target) < 20) continue; // no near-repeats
       // Reachable inside the time budget, checked with the simulator itself.
-      const run = simulateGuided(makeState(start), target, budget, { tuning: DEFAULT_TUNING, rolls, fast: true, clocked: true });
+      const run = simulateGuided(makeState(start), target, budget, { tuning: DEFAULT_TUNING, rolls, fast: true, clocked: true, ...hintLimits(cfg.thresholdPct) });
       if (run.finalErrDeg > tol) continue;
       chosen = { index: i, seed: roundSeed, start, target, ghostFrom, durationTicks, thresholdPct: cfg.thresholdPct, separationDeg: sep };
     }
@@ -112,7 +112,7 @@ export function nextWave(r: Rng, level: Level, state: RotState, index: number, r
     const ghostFrom = ghostStart(r);
     const sep = angleBetweenDeg(start, target);
     if (sep < SEP[level][0] || sep > SEP[level][1]) continue;
-    const run = simulateGuided(makeState(start, startW), target, budget, { tuning, rolls, fast: true, clocked: true });
+    const run = simulateGuided(makeState(start, startW), target, budget, { tuning, rolls, fast: true, clocked: true, ...hintLimits(cfg.thresholdPct) });
     if (run.finalErrDeg > tol) continue;
     return { ...base, target, ghostFrom, separationDeg: sep };
   }
