@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="AXIS — a browser trainer for aerial car control. Match the ghost car's orientation with your controller." />
+    <meta name="theme-color" content="#0a0e1c" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>AXIS — Aerial control trainer</title>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="3D arena"></canvas>
+    <main id="ui">
+      <section id="loading" class="screen center">
+        <div class="load-card">
+          <h1 class="logo">AXIS</h1>
+          <p id="load-label">Loading</p>
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="load-bar"></i></div>
+          <p id="load-error" class="error" hidden></p>
+          <button id="load-retry" class="btn primary" hidden>Retry</button>
+        </div>
+      </section>
+      <section id="menu" hidden></section>
+      <section id="hud" hidden></section>
+      <section id="practice" hidden></section>
+      <section id="padpanel" hidden></section>
+      <section id="result" hidden></section>
+      <section id="summary" class="screen center" hidden></section>
+      <section id="review" hidden></section>
+      <div id="overlay" class="screen center" hidden></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
