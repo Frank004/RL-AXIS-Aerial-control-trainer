@@ -1,0 +1,20 @@
+// Bakes the procedural cars to public/models/<kind>.glb.  Usage: npm run cars
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { buildCar, CAR_KINDS } from '../src/app/cars.ts';
+
+// GLTFExporter's binary path uses the browser FileReader; give Node a minimal one.
+(globalThis as any).FileReader = class {
+  result: ArrayBuffer | string | null = null;
+  onloadend: (() => void) | null = null;
+  readAsArrayBuffer(b: Blob) { b.arrayBuffer().then((buf) => { this.result = buf; this.onloadend?.(); }); }
+  readAsDataURL(b: Blob) { b.arrayBuffer().then((buf) => { this.result = `data:${b.type};base64,${Buffer.from(buf).toString('base64')}`; this.onloadend?.(); }); }
+};
+
+mkdirSync(new URL('../public/models/', import.meta.url), { recursive: true });
+for (const kind of CAR_KINDS) {
+  const glb = (await new GLTFExporter().parseAsync(buildCar(kind), { binary: true })) as ArrayBuffer;
+  const out = new URL(`../public/models/${kind}.glb`, import.meta.url);
+  writeFileSync(out, Buffer.from(glb));
+  console.log(`${kind}.glb  ${(glb.byteLength / 1024).toFixed(1)} kB`);
+}
