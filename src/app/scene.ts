@@ -10,6 +10,11 @@ export interface View { el: HTMLElement | null; cam: CamId; before?: () => void 
 export type ZoneState = 'out' | 'in' | 'fail';
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
+/** Ball radius as a share of the car's half length. */
+const BALL_SIZE = 0.9;
+const BALL = { body: 0xe9edf5, line: 0x26304f };
+const PATCH = { out: 0xffb238, in: 0x3ddc97 };
+export interface BallView { part: 'nose' | 'roof' | 'wheels'; dir: Vec3 }
 
 export class Scene3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -35,6 +40,8 @@ export class Scene3D {
   private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   private zoneLine = new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.45 });
   private halfExtents = {} as Record<CarKind, THREE.Vector3>;
+  /** How far each touching part really sits from the car's centre. */
+  private reach = {} as Record<CarKind, Record<BallView['part'], number>>;
   /** Outline on the player's car: green inside the safe zone, red on a miss. */
   private playerLine = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
@@ -45,6 +52,10 @@ export class Scene3D {
   private bursts: THREE.Mesh[] = [];
   private fx: { hit: boolean; start: number; still: boolean } | null = null;
   private car: CarKind = 'rally';
+  /** Ball that comes in with the ghost, and the copy that flies off after contact. */
+  private ball = this.makeBall();
+  private ballOut = this.makeBall();
+  private ballFxState: { hit: boolean; start: number; from: THREE.Vector3; vel: THREE.Vector3 } | null = null;
   private arrival = new THREE.Group();
   private arena = new THREE.Group();
 
@@ -74,7 +85,7 @@ export class Scene3D {
     const rim = new THREE.DirectionalLight(0x4fe3ff, 1.0);
     rim.position.set(-6, 2, 8);
     this.scene.add(rim);
-    this.scene.add(this.player, this.ghost);
+    this.scene.add(this.player, this.ghost, this.ball, this.ballOut);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
     zm.renderOrder = 4;
@@ -133,6 +144,7 @@ export class Scene3D {
       const bb = new THREE.Box3().setFromObject(gltf.scene);
       // The car turns about the origin, so measure the box from there.
       this.halfExtents[kind] = new THREE.Vector3(Math.max(-bb.min.x, bb.max.x), Math.max(-bb.min.y, bb.max.y), Math.max(-bb.min.z, bb.max.z));
+      this.reach[kind] = { nose: bb.max.z, roof: bb.max.y, wheels: -bb.min.y };
       this.playerModels[kind] = this.makePlayer(gltf.scene);
       this.ghostModels[kind] = this.makeGhost(gltf.scene);
       // Back-face shell a little larger than the car: it shows only around the silhouette.
@@ -233,6 +245,83 @@ export class Scene3D {
     this.zone.scale.set(h.x * c + Math.max(h.y, h.z) * s, h.y * c + Math.max(h.x, h.z) * s, h.z * c + Math.max(h.x, h.y) * s);
     this.zone.quaternion.set(z.q[0], z.q[1], z.q[2], z.q[3]);
   }
+  /** A plain panelled ball in the same low-poly style as the cars. */
+  private makeBall() {
+    const geo = new THREE.IcosahedronGeometry(1, 1);
+    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: BALL.body, roughness: 0.6, flatShading: true, transparent: true }));
+    const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: BALL.line, transparent: true }));
+    lines.scale.setScalar(1.004);
+    // Painted contact zone: a cap on the side that meets the car. Hidden unless asked for.
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(1.02, 24, 6, 0, Math.PI * 2, 0, 0.62), new THREE.MeshBasicMaterial({ color: PATCH.out, transparent: true, opacity: 0.92 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(Math.sin(0.62) * 1.02, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = Math.cos(0.62) * 1.02;
+    patch.add(rim);
+    patch.visible = false;
+    const g = new THREE.Group();
+    g.add(body, lines, patch);
+    g.visible = false;
+    return g;
+  }
+  private ballRadius() { return (this.halfExtents[this.car]?.z ?? 2.4) * BALL_SIZE; }
+  /** Centre of a ball resting on the given part of a car that sits at the origin. */
+  private ballOffset(b: BallView): THREE.Vector3 {
+    return new THREE.Vector3(...b.dir).multiplyScalar(this.ballRadius() + (this.reach[this.car]?.[b.part] ?? 1));
+  }
+  /**
+   * Show the ball next to a ghost at `at`, or hide it. It turns as it travels.
+   * `patch` paints the zone the car has to meet: amber, or green once the car is lined up.
+   */
+  setBall(b: BallView | null, at: Vec3 = [0, 0, 0], patch: 'out' | 'in' | null = null) {
+    this.ball.visible = !!b;
+    if (!b) return;
+    this.ball.position.copy(this.ballOffset(b)).add(new THREE.Vector3(...at));
+    this.ball.scale.setScalar(this.ballRadius());
+    const d = Math.hypot(at[0], at[1], at[2]);
+    const [body, lines, mark] = this.ball.children as [THREE.Mesh, THREE.LineSegments, THREE.Mesh];
+    body.rotation.set(d * 0.16, d * 0.05, 0); lines.rotation.copy(body.rotation);
+    mark.visible = !!patch;
+    if (!patch) return;
+    mark.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-b.dir[0], -b.dir[1], -b.dir[2]));
+    (mark.material as THREE.MeshBasicMaterial).color.setHex(PATCH[patch]);
+  }
+  /** Screen point just above the ball in the play view (CSS pixels), for its label. Call after render. */
+  ballAnchor(): { x: number; y: number } | null {
+    if (!this.ball.visible) return null;
+    const p = this.ball.position.clone();
+    p.y += this.ballRadius() * 1.12;
+    p.project(this.cams.main);
+    if (p.z > 1) return null;
+    return { x: (p.x * 0.5 + 0.5) * this.canvas.clientWidth, y: (-p.y * 0.5 + 0.5) * this.canvas.clientHeight };
+  }
+  /**
+   * What the ball does after contact: on a hit it is knocked away along the contact line,
+   * on a miss it drops away and fades in red.
+   */
+  ballFx(hit: boolean, b: BallView) {
+    const vel = new THREE.Vector3(...b.dir).multiplyScalar(hit ? 40 : 5);
+    if (!hit) vel.y -= 15;
+    this.ballFxState = { hit, start: performance.now(), from: this.ballOffset(b), vel };
+    this.ballOut.scale.setScalar(this.ballRadius());
+    this.ballOut.children[0].rotation.copy(this.ball.children[0].rotation);
+    this.ballOut.children[1].rotation.copy(this.ball.children[0].rotation);
+  }
+  clearBallFx() { this.ballFxState = null; this.ballOut.visible = false; }
+  /** Called for every view: the outgoing ball belongs to the play view only. */
+  showBallFx(v: boolean) {
+    const f = this.ballFxState;
+    const DUR = 0.75;
+    const t = f ? (performance.now() - f.start) / 1000 : DUR;
+    if (f && t >= DUR) this.ballFxState = null;
+    this.ballOut.visible = v && !!f && t < DUR;
+    if (!this.ballOut.visible || !f) return;
+    const k = t / DUR;
+    this.ballOut.position.copy(f.from).addScaledVector(f.vel, t * (1 - 0.35 * k));
+    const [body, lines] = this.ballOut.children as unknown as [THREE.Mesh, THREE.LineSegments];
+    const bm = body.material as THREE.MeshStandardMaterial, lm = lines.material as THREE.LineBasicMaterial;
+    bm.color.setHex(f.hit ? ZONE.in : ZONE.fail).lerp(new THREE.Color(BALL.body), f.hit ? Math.min(1, k * 1.6) : 0);
+    bm.opacity = lm.opacity = 1 - k * k;
+    bm.depthWrite = k < 0.5;
+  }
   /** Start the contact effect. `still` keeps it to a colour flash (reduced motion). */
   ringFx(hit: boolean, still = false) { this.fx = { hit, start: performance.now(), still }; }
   private updateFx() {
@@ -280,10 +369,12 @@ export class Scene3D {
   setTint(t: Tint) {
     this.ghostLine.color.setHex(COLORS[t]); this.ghostFill.color.setHex(COLORS[t]); this.ghostMark.color.setHex(COLORS[t]);
   }
-  setPath(from: Vec3 | null) {
+  /** Dashed approach line. With `ball` it follows the ball instead of the ghost car. */
+  setPath(from: Vec3 | null, ball: BallView | null = null) {
     this.path.visible = !!from;
     if (!from) return;
-    this.path.geometry.setFromPoints([new THREE.Vector3(...from), new THREE.Vector3(0, 0, 0)]);
+    const end = ball ? this.ballOffset(ball) : new THREE.Vector3();
+    this.path.geometry.setFromPoints([new THREE.Vector3(...from).add(end), end]);
     this.path.computeLineDistances();
   }
   setEnv(v: boolean) { this.arena.visible = v; this.arrival.visible = v; }

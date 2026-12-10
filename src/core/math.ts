@@ -41,6 +41,17 @@ export function qRotate(q: Quat, v: Vec3): Vec3 {
   ];
 }
 
+/** Shortest rotation that carries unit vector `a` onto unit vector `b` (world frame). */
+export function qBetween(a: Vec3, b: Vec3): Quat {
+  const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (d < -0.999999) {
+    // Opposite: half a turn about any axis square to `a`.
+    const p: Vec3 = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    return qAxisAngle([a[1] * p[2] - a[2] * p[1], a[2] * p[0] - a[0] * p[2], a[0] * p[1] - a[1] * p[0]], Math.PI);
+  }
+  return qNormalize([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], 1 + d]);
+}
+
 export const qDot = (a: Quat, b: Quat) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 
 /** Minimum angle between two full orientations, degrees. q and -q are the same orientation. */

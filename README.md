@@ -76,9 +76,23 @@ docs/         asset inventory, calibration report
   mode as soon as the car is inside the tolerance.
 - Endless run: poses keep coming with no stop between them. Each one is judged at contact
   (green or red) and the next starts from wherever the car is, spin included. The run
-  starts on easy, moves to medium after 12 poses and to hard after 24, and ends on the
+  starts at the chosen difficulty, steps up every 12 poses until hard, and ends on the
   third miss with a summary and a top-10 score board (one board per guide mode, kept in
   the browser). Runs with no points are not listed.
+- Ball touches: an endless run where a ball comes down with every ghost. The ghost shows
+  the pose that meets the ball with the nose (easy), the nose or roof (medium), or the
+  nose, roof or wheels (hard); the HUD names the part. The pass rule is still the full
+  orientation angle against the ghost, so the ball is a reading aid, not a physics check.
+  On a hit the ball is knocked away along the contact line; on a miss it drops away in
+  red. It has its own top-10 board per guide mode.
+- Ball touches opens on a setup screen: difficulty, ghost car on or off, and the timer
+  (seconds per touch, 2 to 6, or each difficulty's own time). With the ghost off only the
+  ball comes in, with the contact zone painted on it and a label above it naming the part
+  of the car to use (both amber, green once that part is lined up), and the pass rule is the angle between that part and the ball, so any roll
+  about the contact line counts. Those runs go on a separate board.
+- Difficulty is shared by every mode: endless and ball-touch runs start at the chosen
+  level and step up from there every 12 poses, and free practice uses that level's safe
+  zone.
 - The arrival ring is hidden; it appears only at contact on a hit, as a green burst (a
   plain green flash with reduced motion).
 - The ghost's nose arrow is always red so the front of the car is never in doubt.

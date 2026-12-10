@@ -12,6 +12,11 @@ describe('endless run', () => {
     expect(endlessLevel(2 * n - 1)).toBe('medium');
     expect(endlessLevel(2 * n)).toBe('hard');
     expect(endlessLevel(500)).toBe('hard');
+    // the chosen difficulty is where the run starts
+    expect(endlessLevel(0, 'medium')).toBe('medium');
+    expect(endlessLevel(n, 'medium')).toBe('hard');
+    expect(endlessLevel(0, 'hard')).toBe('hard');
+    expect(endlessLevel(5 * n, 'hard')).toBe('hard');
   });
 
   it('keeps the board sorted, capped, and reports the rank', () => {

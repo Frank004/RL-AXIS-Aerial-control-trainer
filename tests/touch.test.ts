@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { qBetween, qFromPYR, qRotate, angleBetweenDeg, type Quat, type Vec3 } from '../src/core/math.ts';
+import { makeState, STATE_SIZE } from '../src/core/physics.ts';
+import { DEFAULT_TUNING } from '../src/core/input.ts';
+import { thresholdDeg, LEVEL_CONFIG } from '../src/core/scoring.ts';
+import { Rng } from '../src/core/rng.ts';
+import { simulateGuided } from '../src/core/guide.ts';
+import { nextTouch, touchPose, PART_AXIS, TOUCH_PARTS, TOUCH_SECONDS } from '../src/core/touch.ts';
+import { RoundSim, poseErrorDeg } from '../src/core/roundsim.ts';
+import { qAxisAngle, qMul } from '../src/core/math.ts';
+
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
+
+describe('ball touches', () => {
+  it('qBetween carries one direction onto another, opposite ones included', () => {
+    const pairs: [Vec3, Vec3][] = [[[0, 0, 1], [0, 1, 0]], [[1, 0, 0], unit([1, 2, -3])], [[0, 0, 1], [0, 0, -1]], [[1, 0, 0], [-1, 0, 0]], [[0, 1, 0], [0, 1, 0]]];
+    for (const [a, b] of pairs) expect(dot(qRotate(qBetween(a, b), a), b)).toBeCloseTo(1, 9);
+  });
+
+  it('the pose puts the chosen part on the ball from any start, with or without twist', () => {
+    const starts: Quat[] = [qFromPYR(0, 0, 0), qFromPYR(0, 0, 180), qFromPYR(60, -120, -45)];
+    const dir = unit([0.4, 0.5, 0.7]);
+    for (const s of starts) for (const part of ['nose', 'roof', 'wheels'] as const) for (const tw of [0, 70]) {
+      expect(dot(qRotate(touchPose(s, part, dir, tw), PART_AXIS[part]), dir)).toBeCloseTo(1, 9);
+    }
+    // without twist it is the shortest way there
+    const s = starts[2];
+    expect(angleBetweenDeg(s, touchPose(s, 'nose', dir))).toBeCloseTo(Math.acos(dot(qRotate(s, [0, 0, 1]), dir)) * 180 / Math.PI, 6);
+  });
+
+  it('is the same sequence for the same seed', () => {
+    const a = nextTouch(new Rng(7), 'medium', makeState(), 0), b = nextTouch(new Rng(7), 'medium', makeState(), 0);
+    expect(a).toEqual(b);
+  });
+
+  it('without a ghost only the contact counts, at any timer length', () => {
+    for (const speed of [0, ...TOUCH_SECONDS]) for (const level of ['easy', 'medium', 'hard'] as const) {
+      const thr = thresholdDeg(LEVEL_CONFIG[level].thresholdPct);
+      const rng = new Rng(31);
+      let state = makeState();
+      let fallbacks = 0;
+      const N = 25;
+      for (let i = 0; i < N; i++) {
+        const w = nextTouch(rng, level, state, i, undefined, DEFAULT_TUNING, { free: true, seconds: speed });
+        expect(w.ball!.free).toBe(true);
+        expect(w.durationTicks).toBe(Math.round((speed || LEVEL_CONFIG[level].arrivalSec) * 120));
+        // any turn about the contact line is still a perfect touch; the start pose is not one
+        const twisted = qMul(qAxisAngle(w.ball!.dir, 1.3), w.target);
+        expect(poseErrorDeg(w, twisted)).toBeLessThan(1e-4);
+        expect(angleBetweenDeg(twisted, w.target)).toBeGreaterThan(60);
+        expect(poseErrorDeg(w, w.start)).toBeGreaterThan(thr);
+        const sim = new RoundSim(w, DEFAULT_TUNING);
+        const run = simulateGuided(sim.state, w.target, w.durationTicks, { tuning: DEFAULT_TUNING, rolls: { left: true, right: true, mod: true }, clocked: true });
+        if (w.separationDeg === 50) fallbacks++; else expect(run.finalErrDeg, `${level} x${speed} wave ${i}`).toBeLessThan(thr);
+        state = run.states.slice(run.ticks * STATE_SIZE, (run.ticks + 1) * STATE_SIZE);
+      }
+      console.log(`touch free ${level} ${speed || 'auto'} s:${fallbacks}/${N} fallbacks`);
+      expect(fallbacks).toBeLessThanOrEqual(N * 0.15);
+    }
+  }, 120000);
+
+  it('a long chain stays reachable, touching, and in front of the camera', () => {
+    const SETS = [{ left: true, right: true, mod: true }, { left: false, right: true, mod: false }, { left: false, right: false, mod: true }, { left: false, right: false, mod: false }];
+    for (const level of ['easy', 'medium', 'hard'] as const) for (const rolls of SETS) {
+      const thr = thresholdDeg(LEVEL_CONFIG[level].thresholdPct);
+      const rng = new Rng(4242);
+      let state = makeState();
+      let fallbacks = 0, worstMs = 0;
+      const N = 70;
+      for (let i = 0; i < N; i++) {
+        const t0 = performance.now();
+        const w = nextTouch(rng, level, state, i, rolls);
+        worstMs = Math.max(worstMs, performance.now() - t0);
+        const ball = w.ball!;
+        expect(TOUCH_PARTS[level]).toContain(ball.part);
+        expect(dot(qRotate(w.target, PART_AXIS[ball.part]), ball.dir)).toBeCloseTo(1, 6);
+        expect(w.separationDeg).toBeGreaterThan(thr); // holding still never scores
+        if (w.separationDeg === 50) fallbacks++; else expect(ball.dir[2]).toBeGreaterThan(0);
+        const run = simulateGuided(makeState(w.start, w.startW), w.target, w.durationTicks, { tuning: DEFAULT_TUNING, rolls, clocked: true });
+        if (w.separationDeg !== 50) expect(run.finalErrDeg, `${level} ${JSON.stringify(rolls)} wave ${i}`).toBeLessThan(thr);
+        state = run.states.slice(run.ticks * STATE_SIZE, (run.ticks + 1) * STATE_SIZE);
+      }
+      console.log(`touch ${level} ${Object.entries(rolls).filter(([, v]) => v).map(([k]) => k).join('+') || 'stick only'}: ${fallbacks}/${N} fallbacks, worst generation ${worstMs.toFixed(1)} ms`);
+      expect(fallbacks).toBeLessThanOrEqual(N * 0.1);
+      expect(worstMs).toBeLessThan(350);
+    }
+  }, 120000);
+});

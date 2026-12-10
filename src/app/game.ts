@@ -1,7 +1,7 @@
-import { Scene3D, type View, type Tint, type CamId } from './scene.ts';
+import { Scene3D, type View, type Tint, type CamId, type BallView } from './scene.ts';
 import { StickWidget } from './stick.ts';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
-import { store, ACTIONS, type ActionId } from './store.ts';
+import { store, ACTIONS, type ActionId, type RunKind } from './store.ts';
 import { t, fmt, setLang, getLang, type Key } from './i18n.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
@@ -11,14 +11,15 @@ import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPerce
 import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition, REACTION_SEC, type SessionSpec } from '../core/rounds.ts';
 import { Rng } from '../core/rng.ts';
 import { ENDLESS_LIVES, endlessLevel } from '../core/endless.ts';
-import { RoundSim, type Recording, type RoundSetup } from '../core/roundsim.ts';
+import { nextTouch, TOUCH_PARTS, TOUCH_SECONDS } from '../core/touch.ts';
+import { RoundSim, poseErrorDeg, type Recording, type RoundSetup } from '../core/roundsim.ts';
 import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, v: boolean) => { $(id).hidden = !v; };
 
 type Screen = 'loading' | 'menu' | 'arcade' | 'summary' | 'practice';
-type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'levels';
+type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'levels' | 'touch';
 interface RoundCtx {
   kind: 'arcade' | 'timed';
   setup: RoundSetup; thresholdPct: number;
@@ -40,7 +41,7 @@ let raw: RawInput = { ...NEUTRAL_RAW };
 let eff: Effective = { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
 let round: RoundCtx | null = null;
 let review: ReviewCtx | null = null;
-let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number } } | null = null;
+let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number } } | null = null;
 let spin = 0;
 let padStick: StickWidget, diagStick: StickWidget | null = null;
 
@@ -65,7 +66,10 @@ function guideRolls(): RollSet {
   const b = controller.boundRolls(), u = store.prefs.rolls;
   return { left: b.left && u.left, right: b.right && u.right, mod: b.mod && u.mod };
 }
-const PRACTICE_PCT = LEVEL_CONFIG.medium.thresholdPct;
+/** Free practice uses the safe zone of the chosen difficulty. */
+const practicePct = () => LEVEL_CONFIG[store.prefs.level].thresholdPct;
+/** Which board the ball-touch run goes on with the current settings. */
+const touchKind = (): RunKind => (store.prefs.touchGhost ? 'touch' : 'touchFree');
 
 function updateGuide(tick: number, state: RotState, target: Quat, remaining: number | null, mode: GuideMode | 'off', thresholdPct: number) {
   const err = angleBetweenDeg(stateQuat(state), target);
@@ -157,6 +161,7 @@ function renderMenu() {
     <nav>
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}</span></button>
       <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}</span></button>
+      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="levels">${t('menu.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
@@ -177,11 +182,12 @@ function renderHud() {
     <div class="stat"><label>${t('hud.streak')}</label><b id="h-streak"></b></div>
     <div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>
     ${match?.endless ? `<div class="stat"><label>${t('hud.level')}</label><b id="h-level"></b></div>
-    <div class="stat"><label>${t('hud.lives')}</label><b id="h-lives" class="lives"></b></div>` : ''}` : ''}
+    <div class="stat"><label>${t('hud.lives')}</label><b id="h-lives" class="lives"></b></div>` : ''}
+    ${match?.endless?.touch ? `<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
     <div class="clock" id="h-clockbox"><div class="stat"><label>${t('hud.contact')}</label></div><b id="h-clock" class="num"></b><div class="bar"><i id="h-bar"></i></div></div>
     <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
     <button class="btn small" data-act="pause">${t('hud.pause')}</button>
-  </div><div class="banner" id="h-banner"></div>`;
+  </div><div class="banner" id="h-banner"></div><div class="balltag" id="h-balltag" hidden></div>`;
 }
 
 function updateHud() {
@@ -193,6 +199,7 @@ function updateHud() {
     if (match.endless) {
       const left = ENDLESS_LIVES - match.endless.misses;
       set('h-level', t(`level.${match.spec.level}` as Key)); set('h-lives', '●'.repeat(left) + '○'.repeat(ENDLESS_LIVES - left));
+      if (round.setup.ball) set('h-touch', t(`touch.${round.setup.ball.part}` as Key));
     }
   }
   const rem = Math.max(0, round.sim.remainingTicks() - (round.phase === 'active' ? round.alpha : 0)) / TICK_RATE;
@@ -225,16 +232,20 @@ function startMatch(seed?: number) {
 /**
  * Endless run: waves keep coming and are judged on contact without stopping the game.
  * It starts on easy, steps up to medium and then hard, and ends on the third miss.
+ * With `touch`, a ball comes in with every ghost and the pose is the one that meets it.
  */
-function startEndless() {
+function startEndless(touch = false) {
   const p = store.prefs;
   const seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
   const rolls = guideRolls();
   const rng = new Rng(seed);
-  const level = endlessLevel(0);
-  const first = nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning);
+  const run: RunKind = touch ? touchKind() : 'endless';
+  const seconds = touch ? p.touchSec : 0;
+  const level = endlessLevel(0, p.level); // the chosen difficulty is where the run starts
+  const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning);
+  scene.clearBallFx();
   match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
-    record: store.endlessBest(p.guideMode), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1 } };
+    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds } };
   beginRound('arcade', first, first.thresholdPct);
   setScreen('arcade');
 }
@@ -244,11 +255,13 @@ function nextEndlessWave() {
   const res = m.scorer.apply(m.idx, r.sim.finalErrorDeg);
   e.flash = { hit: res.hit, pct: res.pct, t: 0 };
   scene.ringFx(res.hit, store.prefs.reducedMotion);
+  const b = r.setup.ball;
+  if (b && !store.prefs.reducedMotion) scene.ballFx(res.hit, b);
   if (!res.hit && ++e.misses >= ENDLESS_LIVES) return showSummary();
   m.idx++;
-  const level = endlessLevel(m.idx);
+  const level = endlessLevel(m.idx, e.start);
   if (level !== m.spec.level) { m.spec.level = level; e.levelUp = 2.4; }
-  const w = nextWave(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning);
+  const w = e.touch ? nextTouch(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning, { free: e.run === 'touchFree', seconds: e.seconds }) : nextWave(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning);
   m.spec.rounds = [w]; // only the live wave is kept
   beginRound('arcade', w, w.thresholdPct);
   round!.phase = 'active';
@@ -309,17 +322,17 @@ function showSummary() {
   const sum = m.scorer.summary();
   const log = {
     date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
-    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless,
+    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless?.seconds,
   };
   if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
   else m.isNewRecord = store.finishSession(log);
-  const board = m.endless ? store.endlessBoard(m.mode) : [];
+  const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];
   const day = (iso: string) => new Date(iso).toLocaleDateString(getLang(), { day: 'numeric', month: 'short' });
   round = null;
   setScreen('summary');
   const tile = (label: string, v: string, cls = '') => `<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   $('summary').innerHTML = `<div class="card wide">
-    <header><h2>${t(m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}</span></header>
+    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}${m.endless.seconds ? ` · ${fmt(m.endless.seconds, 1)} s` : ''}` : ''}</span></header>
     <div class="tiles">
       ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
       ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
@@ -443,7 +456,7 @@ function updatePractice(dt: number) {
       });
     }
   }
-  updateGuide(prac.tick, prac.state, prac.target, null, prac.guideOn ? 'learn' : 'off', PRACTICE_PCT);
+  updateGuide(prac.tick, prac.state, prac.target, null, prac.guideOn ? 'learn' : 'off', practicePct());
   const err = angleBetweenDeg(stateQuat(prac.state), prac.target);
   $('p-err').textContent = `${fmt(err, 1)}°`;
   $('p-pct').textContent = `${fmt(matchPercent(err), 2)}%`;
@@ -584,7 +597,7 @@ function renderOverlay() {
       <div class="stack">
         <button class="btn primary" data-act="close" data-back data-focus>${t('pause.continue')}</button>
         <button class="btn" data-act="cars">${t('pause.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
-        ${arcade && !match?.endless ? `<button class="btn" data-act="levels-pause">${t('pause.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>` : ''}
+        ${arcade ? `<button class="btn" data-act="levels-pause">${t('pause.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>` : ''}
         <button class="btn" data-act="settings">${t('pause.settings')}</button>
         ${arcade && match?.endless ? `<button class="btn" data-act="end-run">${t('pause.endRun')}</button>` : ''}
         ${arcade ? `<button class="btn" data-act="restart">${t('pause.restart')}</button>` : ''}
@@ -598,6 +611,21 @@ function renderOverlay() {
       ${levelsFromPause ? '' : `<h3>${t('menu.guide')}</h3>
       <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
         <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}</div>`;
+  } else if (top === 'touch') {
+    const secs = (l: Level) => fmt(p.touchSec || LEVEL_CONFIG[l].arrivalSec, 1);
+    const sec = (v: number, label: string) => `<button class="btn small${p.touchSec === v ? ' sel' : ''}" data-act="touch-sec" data-v="${v}" aria-pressed="${p.touchSec === v}">${label}</button>`;
+    const pick = (act: string, v: string, on: boolean, title: string, sub: string) => `<button class="btn${on ? ' sel' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}"><span class="opt">${title}<small>${sub}</small></span></button>`;
+    el.innerHTML = `<div class="card wide"><header><h2>${t('menu.touch')}</h2>${back}</header>
+      <p class="msg">${t('touch.intro')}</p>
+      <h3>${t('menu.difficulty')}</h3>
+      <div class="stack">${LEVELS.map((l) => pick('set-level', l, p.level === l, t(`level.${l}` as Key), `${TOUCH_PARTS[l].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${secs(l)} s · ${t('level.zone')} ${fmt(thresholdDeg(LEVEL_CONFIG[l].thresholdPct), 1)}°`)).join('')}</div>
+      <p class="msg">${t('touch.steps')}</p>
+      <h3>${t('touch.ghost')}</h3>
+      <div class="grid2">${pick('touch-ghost', 'on', p.touchGhost, t('touch.ghost.on'), t('touch.ghost.on.d'))}${pick('touch-ghost', 'off', !p.touchGhost, t('touch.ghost.off'), t('touch.ghost.off.d'))}</div>
+      <h3>${t('touch.speed')}</h3>
+      <div class="row">${sec(0, t('touch.speed.auto'))}${TOUCH_SECONDS.map((v) => sec(v, `${fmt(v, 1)} s`)).join('')}</div>
+      <p class="msg">${p.touchSec ? t('touch.speed.fixed', fmt(p.touchSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
+      <div class="row" style="margin-top:14px"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`;
   } else if (top === 'cars') {
     el.innerHTML = `<div class="card wide"><header><h2>${t('menu.car')}</h2>${back}</header>
       <div class="grid2">${CAR_KINDS.map((k) => `<div class="carpick"><div class="vp" data-car="${k}"></div>
@@ -689,6 +717,10 @@ function updateSettingsDiag() {
 const actions: Record<string, (el: HTMLElement) => void> = {
   start: () => startMatch(),
   endless: () => startEndless(),
+  touch: () => openOverlay('touch'),
+  'touch-ghost': (el) => { store.prefs.touchGhost = el.dataset.v === 'on'; store.savePrefs(); renderOverlay(); },
+  'touch-sec': (el) => { store.prefs.touchSec = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
+  'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
   practice: () => startPractice(),
   levels: () => openOverlay('levels'),
@@ -701,7 +733,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   hint: () => { if (round) guide.hintUntil = round.sim.tick + 2 * TICK_RATE; },
   'set-level': (el) => {
     store.prefs.level = el.dataset.v as Level; store.savePrefs();
-    if (levelsFromPause) { overlays.length = 0; levelsFromPause = false; renderOverlay(); if (match?.endless) startEndless(); else startMatch(); awaitNeutral = true; } // new match keeps records comparable
+    if (levelsFromPause) { overlays.length = 0; levelsFromPause = false; renderOverlay(); if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; } // new match keeps records comparable
     else renderOverlay();
   },
   'set-mode': (el) => {
@@ -710,10 +742,10 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   },
   'set-car': (el) => { store.prefs.car = el.dataset.v as CarKind; store.savePrefs(); renderOverlay(); }, // round and score are untouched
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); setLang(store.prefs.lang); renderOverlay(); },
-  restart: () => { overlays.length = 0; renderOverlay(); if (match?.endless) startEndless(); else startMatch(); awaitNeutral = true; },
+  restart: () => { overlays.length = 0; renderOverlay(); if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; },
   menu: () => { overlays.length = 0; renderOverlay(); round = null; match = null; review = null; prac.cal = null; setScreen('menu'); },
   next: () => nextRound(),
-  again: () => (match?.endless ? startEndless() : startMatch()),
+  again: () => (match?.endless ? startEndless(match.endless.touch) : startMatch()),
   repeat: () => startMatch(match?.spec.seed),
   review: () => { if (round?.phase === 'result') openReview(); },
   retry: () => { if (round) { beginRound('timed', round.setup, round.thresholdPct); renderHud(); } },
@@ -727,7 +759,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'p-demo': (el) => { if (prac.demo) prac.demo = null; else startDemo(); el.textContent = t(prac.demo ? 'prac.demoStop' : 'prac.demo'); },
   'p-timed': () => {
     const setup: RoundSetup = { start: stateQuat(prac.state), target: prac.target, durationTicks: Math.round(store.prefs.practiceArrivalSec * TICK_RATE), ghostFrom: [0, 5, 45], seed: 0, index: 0 };
-    beginRound('timed', setup, PRACTICE_PCT);
+    beginRound('timed', setup, practicePct());
     setScreen('practice');
   },
   'p-cal': (el) => { if (prac.cal) exportCalibration(); else prac.cal = { samples: [], started: new Date().toISOString() }; el.textContent = t(prac.cal ? 'prac.recStop' : 'prac.rec'); },
@@ -823,17 +855,20 @@ function navigate() {
 }
 
 // ---------- render ----------
-function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; playerPos?: Vec3; ghost?: { q: Quat; pos: Vec3 } | null; path?: Vec3 | null; tint?: Tint; zone?: { q: Quat; pct: number; err: number; final?: boolean } | null }) {
+function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; playerPos?: Vec3; ghost?: { q: Quat; pos: Vec3 } | null; path?: Vec3 | null; tint?: Tint; zone?: { q: Quat; pct: number; err: number; final?: boolean; box?: boolean } | null; ball?: (BallView & { at: Vec3; patch?: boolean }) | null; ballFx?: boolean }) {
   scene.setCar(o.car ?? store.prefs.car);
   scene.setEnv(o.env ?? true);
   scene.setPlayer(o.player ?? IDENT, o.player !== null, o.playerPos);
   scene.setGhost(o.ghost?.q ?? IDENT, o.ghost?.pos ?? [0, 0, 0], !!o.ghost);
-  scene.setPath(o.path ?? null);
+  scene.setPath(o.path ?? null, o.ghost ? null : o.ball ?? null);
+  scene.showBallFx(o.ballFx ?? false);
   scene.setTint(o.tint ?? 'ghost');
   const z = o.zone;
   const tol = z ? thresholdDeg(z.pct) : 0;
   // Same rule as the score: inside means the angle is within the level's tolerance.
-  scene.setZone(z && store.prefs.zoneBox ? { q: z.q, tolDeg: tol } : null);
+  scene.setZone(z && store.prefs.zoneBox && z.box !== false ? { q: z.q, tolDeg: tol } : null);
+  // The painted zone on the ball follows the same rule as the outline.
+  scene.setBall(o.ball ?? null, o.ball?.at, o.ball?.patch ? (z && z.err <= tol ? 'in' : 'out') : null);
   scene.setOutline(z ? (z.err <= tol ? 'in' : z.final ? 'fail' : 'out') : 'out');
 }
 const STATIC_GHOST: Vec3 = [-5.2, 0.6, 2];
@@ -857,8 +892,10 @@ function buildViews(): View[] {
     const reduced = store.prefs.reducedMotion;
     const gp = reduced ? (r.phase === 'result' ? [0, 0, 0] as Vec3 : STATIC_GHOST) : ghostPosition(r.setup, r.sim.tick + (active ? r.alpha : 0));
     const tint: Tint = r.phase === 'result' ? (r.result!.hit ? 'pass' : 'fail') : 'ghost';
-    const zone = { q: r.setup.target, pct: r.thresholdPct, err: r.phase === 'result' ? r.result!.errorDeg : angleBetweenDeg(q, r.setup.target), final: r.phase === 'result' };
-    views.push({ el: null, cam: 'main', before: () => sceneState({ player: q, ghost: { q: r.setup.target, pos: gp }, path: reduced || r.phase === 'result' ? null : r.setup.ghostFrom, tint, zone }) });
+    const free = !!r.setup.ball?.free; // ball touches without the ghost car
+    const zone = { q: r.setup.target, pct: r.thresholdPct, err: r.phase === 'result' ? r.result!.errorDeg : poseErrorDeg(r.setup, q), final: r.phase === 'result', box: !free };
+    const ball = r.setup.ball ? { ...r.setup.ball, at: gp, patch: free } : null;
+    views.push({ el: null, cam: 'main', before: () => sceneState({ player: q, ghost: free ? null : { q: r.setup.target, pos: gp }, path: reduced || r.phase === 'result' ? null : r.setup.ghostFrom, tint, zone, ball, ballFx: true }) });
     if (r.phase === 'result' && !$('result').hidden) {
       // same camera for both thumbnails so the two poses can be compared directly
       views.push({ el: $('th-you'), cam: 'thumb', before: () => sceneState({ env: false, player: q, ghost: null, zone }) });
@@ -869,7 +906,7 @@ function buildViews(): View[] {
     const q = qSlerp(stateQuat(prac.prev), stateQuat(prac.state), Math.min(1, a));
     const gpos: Vec3 = prac.side ? [0, 0, 5.6] : [-4.8, 0, 0];
     const cam: CamId = prac.side ? 'side' : 'practice';
-    views.push({ el: null, cam, before: () => sceneState({ player: q, ghost: { q: prac.target, pos: gpos }, zone: { q: prac.target, pct: PRACTICE_PCT, err: angleBetweenDeg(q, prac.target) } }) });
+    views.push({ el: null, cam, before: () => sceneState({ player: q, ghost: { q: prac.target, pos: gpos }, zone: { q: prac.target, pct: practicePct(), err: angleBetweenDeg(q, prac.target) } }) });
     const d = prac.demo;
     if (d) {
       const i = Math.min(d.run.ticks, Math.floor(d.t)) * STATE_SIZE, s = d.run.states;
@@ -906,6 +943,20 @@ function updateShowcase(dt: number) {
   }
 }
 
+/** Without the ghost car, a label rides above the ball naming the part of the car to hit it with. */
+function placeBallTag() {
+  const el = document.getElementById('h-balltag');
+  if (!el) return;
+  const b = round?.setup.ball;
+  const at = b?.free && !review && !$('hud').hidden ? scene.ballAnchor() : null;
+  el.hidden = !at;
+  if (!at || !b) return;
+  const text = t(`touch.${b.part}` as Key);
+  if (el.textContent !== text) el.textContent = text;
+  el.style.transform = `translate(-50%, -100%) translate(${Math.round(at.x)}px, ${Math.round(Math.max(96, at.y))}px)`;
+  el.classList.toggle('ok', round!.phase === 'active' && round!.sim.errorDeg() <= thresholdDeg(round!.thresholdPct));
+}
+
 let last = 0;
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
@@ -929,6 +980,7 @@ function frame(now: number) {
   if (screen === 'menu' || screen === 'summary') { if (!store.prefs.reducedMotion) updateShowcase(dt); }
   controller.flushEdges();
   scene.render(buildViews());
+  placeBallTag();
   requestAnimationFrame(frame);
 }
 

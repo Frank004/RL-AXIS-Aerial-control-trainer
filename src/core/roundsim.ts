@@ -1,6 +1,8 @@
 import { DT, SIM_VERSION, STATE_SIZE, makeState, stepRotation, stateQuat, type RotState } from './physics.ts';
 import { processInput, type Effective, type InputTuning, type RawInput } from './input.ts';
-import { angleBetweenDeg, type Quat, type Vec3 } from './math.ts';
+import { angleBetweenDeg, qRotate, DEG, type Quat, type Vec3 } from './math.ts';
+import type { BallSetup } from './rounds.ts';
+import { PART_AXIS } from './touch.ts';
 
 /**
  * Per-tick record of one attempt (pattern adapted from NetickRocketCars' goal replay:
@@ -44,6 +46,18 @@ export interface RoundSetup {
   ghostFrom: Vec3; seed: number; index: number;
   /** Angular velocity carried in from the previous wave (endless run). */
   startW?: Vec3;
+  ball?: BallSetup;
+}
+
+/**
+ * Error a pose is judged by. Normally the full orientation against the target; for a ball
+ * touch without a ghost car, only how far the touching part points away from the ball.
+ */
+export function poseErrorDeg(setup: Pick<RoundSetup, 'target' | 'ball'>, q: Quat): number {
+  const b = setup.ball;
+  if (!b?.free) return angleBetweenDeg(q, setup.target);
+  const a = qRotate(q, PART_AXIS[b.part]);
+  return Math.acos(Math.max(-1, Math.min(1, a[0] * b.dir[0] + a[1] * b.dir[1] + a[2] * b.dir[2]))) * DEG;
 }
 
 /**
@@ -85,7 +99,7 @@ export class RoundSim {
     this.rec.length = this.tick;
     if (this.tick >= this.setup.durationTicks) {
       this.done = true;
-      this.finalErrorDeg = angleBetweenDeg(stateQuat(this.state), this.setup.target);
+      this.finalErrorDeg = poseErrorDeg(this.setup, stateQuat(this.state));
     }
   }
 
@@ -100,6 +114,6 @@ export class RoundSim {
     return this.acc / DT;
   }
 
-  errorDeg(): number { return angleBetweenDeg(stateQuat(this.state), this.setup.target); }
+  errorDeg(): number { return poseErrorDeg(this.setup, stateQuat(this.state)); }
   remainingTicks(): number { return this.setup.durationTicks - this.tick; }
 }

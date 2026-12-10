@@ -96,6 +96,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .banner .wave.hit { color: var(--pass); } .banner .wave.miss { color: var(--fail); }
 .banner small.up { color: var(--amber); }
 .stat b.lives { color: var(--fail); letter-spacing: .12em; }
+.balltag { position: absolute; left: 0; top: 0; padding: 3px 12px 2px; border-radius: 4px; background: var(--amber); color: #0a0e1c; font: 700 20px var(--display); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 2px 14px #000a; }
+.balltag::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--amber); }
+.balltag.ok { background: var(--pass); } .balltag.ok::after { border-top-color: var(--pass); }
+.stat b.touch { color: var(--ghost); font-family: var(--display); text-transform: uppercase; letter-spacing: .08em; }
 .banner small { display: block; font: 500 18px var(--display); letter-spacing: .3em; color: var(--ghost); }
 
 #padpanel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); }

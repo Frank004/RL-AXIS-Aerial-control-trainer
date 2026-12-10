@@ -35,20 +35,27 @@ export interface Prefs {
   rolls: RollSet;
   /** Draw the see-through safe zone box around the car. */
   zoneBox: boolean;
+  /** Ball touches: show the ghost car (full pose) or only the ball with its painted contact zone. */
+  touchGhost: boolean;
+  /** Ball touches: seconds per touch; 0 keeps each difficulty's own time. */
+  touchSec: number;
 }
+/** Runs that keep a top-score board. Touches without the ghost are judged by another rule, so they have their own. */
+export type RunKind = 'endless' | 'touch' | 'touchFree';
 const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, touchSec: 0,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
 export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
-  score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean;
+  score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
 }
-interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Partial<Record<GuideMode, BoardEntry[]>> }
+interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards }
+type Boards = Partial<Record<GuideMode, BoardEntry[]>>;
 
 const K = { prefs: 'axis.prefs.v1', profile: 'axis.profile.v1', stats: 'axis.stats.v1' };
 
@@ -71,24 +78,24 @@ function loadProfile(): Profile {
 export const store = {
   prefs: load<Prefs>(K.prefs, defaultPrefs()),
   profile: loadProfile(),
-  stats: load<Stats>(K.stats, { records: {}, sessions: [], endless: {} }),
+  stats: load<Stats>(K.stats, { records: {}, sessions: [], endless: {}, touch: {}, touchFree: {} }),
 
   savePrefs() { save(K.prefs, this.prefs); },
   saveProfile() { save(K.profile, this.profile); },
   resetProfile() { this.profile = defaultProfile(); this.saveProfile(); },
-  resetStats() { this.stats = { records: {}, sessions: [], endless: {} }; save(K.stats, this.stats); },
+  resetStats() { this.stats = { records: {}, sessions: [], endless: {}, touch: {}, touchFree: {} }; save(K.stats, this.stats); },
 
   recordKey: (level: Level, mode: GuideMode) => `${level}:${mode}`,
   getRecord(level: Level, mode: GuideMode): number { return this.stats.records[this.recordKey(level, mode)]?.score ?? 0; },
-  /** Endless top scores for a guide mode, best first. */
-  endlessBoard(mode: GuideMode): BoardEntry[] { return this.stats.endless[mode] ?? []; },
-  endlessBest(mode: GuideMode): number { return this.endlessBoard(mode)[0]?.score ?? 0; },
+  /** Endless top scores for a guide mode, best first. Ball touches keep their own board. */
+  endlessBoard(mode: GuideMode, run: RunKind = 'endless'): BoardEntry[] { return this.stats[run][mode] ?? []; },
+  endlessBest(mode: GuideMode, run: RunKind = 'endless'): number { return this.endlessBoard(mode, run)[0]?.score ?? 0; },
   /** Called once when an endless run ends. Returns its place on the board, or -1 if it missed the cut. */
   finishEndless(log: SessionLog, waves: number): number {
     this.stats.sessions = [log, ...this.stats.sessions].slice(0, 30);
     if (log.score <= 0) { save(K.stats, this.stats); return -1; } // a run with no points never takes a place
-    const { board, rank } = insertScore(this.endlessBoard(log.guideMode), { score: log.score, waves, level: log.level, bestStreak: log.bestStreak, date: log.date });
-    this.stats.endless[log.guideMode] = board;
+    const { board, rank } = insertScore(this.endlessBoard(log.guideMode, log.run), { score: log.score, waves, level: log.level, bestStreak: log.bestStreak, date: log.date });
+    this.stats[log.run ?? 'endless'][log.guideMode] = board;
     save(K.stats, this.stats);
     return rank;
   },

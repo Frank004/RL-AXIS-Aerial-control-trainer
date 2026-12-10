@@ -11,6 +11,14 @@ export const GHOST_DISTANCE = 46;
 /** Margin left for the human to read the pose before the validated manoeuvre must start. */
 export const REACTION_SEC = 0.7;
 
+export type TouchPart = 'nose' | 'roof' | 'wheels';
+/** `dir` is the world direction from the car's centre to the ball's centre at contact. */
+export interface BallSetup {
+  part: TouchPart; dir: Vec3;
+  /** No ghost car: only the contact counts, so the car may be turned any way about the contact line. */
+  free?: boolean;
+}
+
 export interface Round {
   index: number;
   seed: number;
@@ -22,6 +30,8 @@ export interface Round {
   thresholdPct: number;
   separationDeg: number;
   startW?: Vec3;
+  /** Ball touches: the ball that comes in with the ghost. */
+  ball?: BallSetup;
 }
 
 export interface SessionSpec { seed: number; level: Level; generator: string; rounds: Round[] }

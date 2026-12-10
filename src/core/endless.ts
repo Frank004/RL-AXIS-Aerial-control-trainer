@@ -1,4 +1,4 @@
-import type { Level } from './scoring.ts';
+import { LEVELS, type Level } from './scoring.ts';
 
 /** Misses that end an endless run. */
 export const ENDLESS_LIVES = 3;
@@ -6,9 +6,9 @@ export const ENDLESS_LIVES = 3;
 export const ENDLESS_STAGE_WAVES = 12;
 export const ENDLESS_BOARD_SIZE = 10;
 
-/** Difficulty of a wave by its position in the run: easy, then medium, then hard for good. */
-export function endlessLevel(waveIndex: number): Level {
-  return waveIndex < ENDLESS_STAGE_WAVES ? 'easy' : waveIndex < ENDLESS_STAGE_WAVES * 2 ? 'medium' : 'hard';
+/** Difficulty of a wave by its position in the run: it starts at `start` and steps up every stage until hard, for good. */
+export function endlessLevel(waveIndex: number, start: Level = 'easy'): Level {
+  return LEVELS[Math.min(LEVELS.length - 1, LEVELS.indexOf(start) + Math.floor(waveIndex / ENDLESS_STAGE_WAVES))];
 }
 
 export interface BoardEntry { score: number; waves: number; level: Level; bestStreak: number; date: string }
