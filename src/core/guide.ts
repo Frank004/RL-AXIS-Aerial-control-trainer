@@ -2,7 +2,7 @@
  * Stick guidance: beam search over physical controller actions, evaluated with the
  * same stepRotation() that drives the player's car.
  */
-import { DT, TICK_RATE, STATE_SIZE, MAX_ANG_SPEED, AIR_ACCEL, stepRotation, errRad, type RotState } from './physics.ts';
+import { DT, TICK_RATE, STATE_SIZE, MAX_ANG_SPEED, AIR_ACCEL, AIR_DAMP, stepRotation, errRad, type RotState } from './physics.ts';
 import { processInput, type InputTuning, type RawInput } from './input.ts';
 import { qMul, qConj, qAxisAngle, qNormalize, DEG, type Quat, type Vec3 } from './math.ts';
 
@@ -64,7 +64,9 @@ export const ALL_ROLLS: RollSet = { left: true, right: true, mod: true };
 
 export const NEUTRAL_ACTION: GuideAction = { sx: 0, sy: 0, roll: 'none' };
 export const SEG_TICKS = 15; // 125 ms
-const HOLD_ERR_DEG = 2.5, HOLD_SPEED = 0.25;
+const HOLD_ERR_DEG = 2.5, HOLD_SPEED = 0.4;
+/** Below this error (deg) and spin (rad/s) the search plans in 2-tick taps: one 4-tick roll tap flips a small spin instead of killing it. */
+const FINE_ERR_DEG = 4, FINE_SPEED = 1.2;
 const PLAN_MIN_DEG = 8;
 
 export function actionToRaw(a: GuideAction): RawInput {
@@ -113,6 +115,32 @@ function brakedErr(s: RotState, t: Quat): number {
   const k = Math.sin(ang / 2) / sp, dw = Math.cos(ang / 2);
   const dx = wx * k, dy = wy * k, dz = wz * k;
   const x = s[0], y = s[1], z = s[2], w = s[3];
+  const nx = dw * x + dx * w + dy * z - dz * y;
+  const ny = dw * y - dx * z + dy * w + dz * x;
+  const nz = dw * z + dx * y - dy * x + dz * w;
+  const nw = dw * w - dx * x - dy * y - dz * z;
+  let d = Math.abs(nx * t[0] + ny * t[1] + nz * t[2] + nw * t[3]);
+  if (d > 1) d = 1;
+  return 2 * Math.acos(d);
+}
+
+/** Error (rad) to `t` once the current spin has died out on its own, with no input: each body axis coasts about w/damping. */
+function coastErr(s: RotState, t: Quat): number {
+  const x = s[0], y = s[1], z = s[2], w = s[3];
+  const ax = s[4], ay = s[5], az = s[6];
+  if (ax * ax + ay * ay + az * az < 1e-12) return errRad(s, t[0], t[1], t[2], t[3]);
+  // body axes in world, as in stepRotation
+  const m00 = 1 - 2 * (y * y + z * z), m10 = 2 * (x * y + w * z), m20 = 2 * (x * z - w * y);
+  const m01 = 2 * (x * y - w * z), m11 = 1 - 2 * (x * x + z * z), m21 = 2 * (y * z + w * x);
+  const m02 = 2 * (x * z + w * y), m12 = 2 * (y * z - w * x), m22 = 1 - 2 * (x * x + y * y);
+  const lx = (m00 * ax + m10 * ay + m20 * az) / AIR_DAMP.pitch;
+  const ly = (m01 * ax + m11 * ay + m21 * az) / AIR_DAMP.yaw;
+  const lz = (m02 * ax + m12 * ay + m22 * az) / AIR_DAMP.roll;
+  // coasted turn (body frame) back to world, then applied to the pose
+  const rx = m00 * lx + m01 * ly + m02 * lz, ry = m10 * lx + m11 * ly + m12 * lz, rz = m20 * lx + m21 * ly + m22 * lz;
+  const ang = Math.sqrt(rx * rx + ry * ry + rz * rz);
+  const k = Math.sin(ang / 2) / ang, dw = Math.cos(ang / 2);
+  const dx = rx * k, dy = ry * k, dz = rz * k;
   const nx = dw * x + dx * w + dy * z - dz * y;
   const ny = dw * y - dx * z + dy * w + dz * x;
   const nz = dw * z + dx * y - dy * x + dz * w;
@@ -211,7 +239,9 @@ export function recommend(state: RotState, target: Quat, o: GuideOptions): Guide
   const errNow = errDegTo(state, target);
   const speed = Math.hypot(state[4], state[5], state[6]);
   const urgent = o.remainingTicks !== null && o.remainingTicks <= SEG_TICKS * 2;
-  if (errNow < (o.holdDeg ?? HOLD_ERR_DEG) && speed < HOLD_SPEED && !urgent) {
+  const holdDeg = o.holdDeg ?? HOLD_ERR_DEG;
+  // Hold only when the car also stays inside once the spin has died out: a slow drift would otherwise wake the guide for a tap, again and again.
+  if (errNow < holdDeg && speed < HOLD_SPEED && !urgent && coastErr(state, target) * DEG < holdDeg) {
     return { action: NEUTRAL_ACTION, phase: 'hold', predictedErrDeg: errNow, errDeg: errNow, sequence: [NEUTRAL_ACTION], segTicks: 6, plan: null };
   }
 
@@ -225,7 +255,7 @@ export function recommend(state: RotState, target: Quat, o: GuideOptions): Guide
     const errGoal = goal === target ? errNow : errDegTo(state, goal);
     let depth = maxDepth;
     // Roll torque is strong (about 38 rad/s^2): close to the goal, plan in short taps.
-    const SEG = errGoal < 10 && speed < 2 ? 4 : errGoal < 30 && speed < 3.5 ? 8 : SEG_TICKS;
+    const SEG = errGoal < FINE_ERR_DEG && speed < FINE_SPEED ? 2 : errGoal < 10 && speed < 2 ? 4 : errGoal < 30 && speed < 3.5 ? 8 : SEG_TICKS;
     let horizon = depth * SEG;
     let atContact = false;
     if (o.remainingTicks !== null && o.remainingTicks <= horizon) {

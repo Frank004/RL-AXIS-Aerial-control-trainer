@@ -35,6 +35,8 @@ const DP = AIR_DAMPING.pitch * TORQUE_SCALE, DY = AIR_DAMPING.yaw * TORQUE_SCALE
 
 /** Angular acceleration (rad/s^2) at full input, per axis. */
 export const AIR_ACCEL = { pitch: TP, yaw: TY, roll: TR };
+/** Damping rate (1/s) per axis with no input on it: the spin decays as e^(-rate*t) and coasts about w/rate. */
+export const AIR_DAMP = { pitch: DP, yaw: DY, roll: DR };
 
 /** State layout: [qx, qy, qz, qw, wx, wy, wz]; q is body->world, w is world angular velocity (rad/s). */
 export type RotState = Float64Array;

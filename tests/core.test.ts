@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { qFromPYR, qRotate, angleBetweenDeg, qMul, type Quat, pyrFromQ } from '../src/core/math.ts';
 import { makeState, stepRotation, DT, MAX_ANG_SPEED, stateQuat, angSpeed, STATE_SIZE } from '../src/core/physics.ts';
 import { processInput, DEFAULT_TUNING, applyDeadzone, NEUTRAL_RAW, type RawInput } from '../src/core/input.ts';
-import { Scorer, matchPercent, thresholdDeg, LEVEL_CONFIG } from '../src/core/scoring.ts';
+import { Scorer, matchPercent, thresholdDeg, LEVEL_CONFIG, hintLimits } from '../src/core/scoring.ts';
 import { generateSession, nextWave } from '../src/core/rounds.ts';
 import { Rng } from '../src/core/rng.ts';
 import { RoundSim } from '../src/core/roundsim.ts';
@@ -201,6 +201,21 @@ describe('milestone 3: guide', () => {
   it('works with no roll buttons bound (stick only)', () => {
     const run = simulateGuided(makeState(), qFromPYR(40, 60, 0), 480, { tuning: DEFAULT_TUNING, rolls: { left: false, right: false, mod: false }, clocked: false });
     expect(run.finalErrDeg).toBeLessThan(6);
+  });
+  it('settles at the target instead of tapping roll back and forth', () => {
+    // A 4-tick full-roll tap flips a small residual spin instead of killing it; the correction used to chatter until contact.
+    for (const rolls of [ROLLS, { left: true, right: true, mod: false }, { left: false, right: false, mod: true }]) {
+      for (const seed of [4, 5, 9]) {
+        for (const rd of generateSession(seed, 'easy', 10, rolls).rounds) {
+          const run = simulateGuided(makeState(rd.start), rd.target, rd.durationTicks, { tuning: DEFAULT_TUNING, rolls, clocked: true, ...hintLimits(rd.thresholdPct) });
+          let settled = -1;
+          for (let t = 0; t <= run.ticks && settled < 0; t++) if (angleBetweenDeg(stateQuat(run.states.subarray(t * STATE_SIZE, t * STATE_SIZE + 7)), rd.target) < 3) settled = t;
+          let tail = 0;
+          for (let t = Math.max(1, settled); t < run.ticks; t++) if (run.actions[t].roll !== run.actions[t - 1].roll) tail++;
+          expect(tail, `seed ${seed} round ${rd.index} ${JSON.stringify(rolls)}`).toBeLessThanOrEqual(12);
+        }
+      }
+    }
   });
   it('limited roll inputs: goes round through intermediate poses instead of stalling', () => {
     const NONE = { left: false, right: false, mod: false }, LEFT = { left: true, right: false, mod: false }, RIGHT = { left: false, right: true, mod: false };

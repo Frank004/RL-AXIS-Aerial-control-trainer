@@ -53,7 +53,7 @@ const prac = {
   demo: null as null | { run: GuidedRun; t: number },
   cal: null as null | { samples: unknown[]; started: string },
 };
-const showcase = { state: makeState(), target: qFromPYR(30, 20, 40), tick: 0, act: NEUTRAL_ACTION as GuideAction, settled: 0, seed: 1 };
+const showcase = { state: makeState(), target: qFromPYR(30, 20, 40), tick: 0, act: NEUTRAL_ACTION as GuideAction, until: 0, settled: 0, seed: 1 };
 
 const guide = {
   shown: null as GuideAction | null, phase: 'rotate' as GuidePhase, lastSwitch: -999, next: 0,
@@ -488,7 +488,7 @@ function startDemo() {
   const snap = makeState(stateQuat(prac.state), [prac.state[4], prac.state[5], prac.state[6]]);
   const o = { tuning: store.profile.tuning, rolls: guideRolls() };
   const ticks = Math.min(720, estimateTicksToReach(snap, prac.target, 3, o) + 90);
-  prac.demo = { run: simulateGuided(snap, prac.target, ticks, { ...o, clocked: false }), t: 0 };
+  prac.demo = { run: simulateGuided(snap, prac.target, ticks, { ...o, clocked: false, ...hintLimits(practicePct()) }), t: 0 };
 }
 
 function updatePractice(dt: number) {
@@ -564,7 +564,7 @@ function computeBranch() {
   const v = review!;
   const left = v.rec.length - v.branchStart;
   // Same core simulator, starting from the recorded orientation and angular velocity at that tick.
-  v.branch = simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: v.rolls, clocked: true });
+  v.branch = simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: v.rolls, clocked: true, ...hintLimits(v.thresholdPct) });
 }
 function closeReview() {
   review = null;
@@ -597,11 +597,12 @@ function updateReview(dt: number) {
   const on = { l: ra.rollLeft > 0.05, m: ra.airRoll, r: ra.rollRight > 0.05 };
   const pressed = chipsHtml(on, null, { left: v.rolls.left || on.l, mod: v.rolls.mod || on.m, right: v.rolls.right || on.r }, false);
   $('rv-chips-a').innerHTML = pressed;
-  const inBranch = tick >= v.branchStart && tick < v.rec.length;
+  // At the contact tick the last action of the correction stays up, not what the player pressed.
+  const inBranch = tick >= v.branchStart && v.branch.ticks > 0;
   const act = inBranch ? v.branch.actions[Math.min(v.branch.ticks - 1, tick - v.branchStart)] : null;
   if (act) {
-    const e = processInput(actionToRaw(act), v.rec.meta.tuning);
-    revSticks[1].draw({ x: e.ex, y: e.ey }, null);
+    // The suggestion is drawn as in the HUD: hollow ring and arrow, with the centre mark when the stick should rest.
+    revSticks[1].draw(null, { x: act.sx, y: act.sy }, { center: true });
     $('rv-chips-b').innerHTML = chipsHtml({ l: act.roll === 'left', m: act.roll === 'mod', r: act.roll === 'right' }, null, v.rolls, false);
   } else { revSticks[1].draw({ x: ea.ex, y: ea.ey }, null); $('rv-chips-b').innerHTML = pressed; }
   $('rv-err-a').textContent = `${fmt(angleBetweenDeg(q.a, v.setup.target), 1)}°`;
@@ -1064,7 +1065,8 @@ function updateShowcase(dt: number) {
   for (let k = 0; k < steps; k++) {
     if (sc.tick % 12 === 0) {
       const r = recommend(sc.state, sc.target, { tuning: { sensitivity: 1, deadzone: 0.05, invertPitch: false }, rolls: { left: true, right: true, mod: false }, remainingTicks: null, prev: sc.act, fast: true });
-      sc.act = r.action;
+      // Hold the action only as long as it was planned for: close to the pose the guide plans short taps, and a tap held for the whole 12 ticks spins the car past it and keeps it twitching.
+      sc.act = r.action; sc.until = sc.tick + Math.min(12, r.segTicks);
       sc.settled = r.phase === 'hold' ? sc.settled + 1 : 0;
       if (sc.settled > 14) { // rest on the pose, then pick another one
         sc.seed = (sc.seed * 1664525 + 1013904223) >>> 0;
@@ -1073,7 +1075,7 @@ function updateShowcase(dt: number) {
         sc.settled = 0;
       }
     }
-    const e = processInput(actionToRaw(sc.act), { sensitivity: 1, deadzone: 0.05, invertPitch: false });
+    const e = processInput(actionToRaw(sc.tick < sc.until ? sc.act : NEUTRAL_ACTION), { sensitivity: 1, deadzone: 0.05, invertPitch: false });
     stepRotation(sc.state, e.pitch * 0.55, e.yaw * 0.55, e.roll * 0.3, DT);
     sc.tick++;
   }
