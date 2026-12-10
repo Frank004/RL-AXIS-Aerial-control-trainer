@@ -41,6 +41,8 @@ class Controller {
   private prevButtons: boolean[] = [];
   private edges = new Set<ActionId | 'confirm' | 'back' | 'up' | 'down' | 'left' | 'right'>();
   private navHeld = { up: false, down: false, left: false, right: false };
+  /** When a held direction next repeats. Infinity: held since before the menu opened, so it never does. */
+  private navNext = { up: 0, down: 0, left: 0, right: 0 };
   onDisconnect: (() => void) | null = null;
   onChange: (() => void) | null = null;
   capturing = false;
@@ -82,6 +84,14 @@ class Controller {
     // treat everything as already held so a button still down does not fire again
     this.prevButtons = Array.from({ length: 32 }, () => true);
     this.navHeld = { up: true, down: true, left: true, right: true };
+    this.navNext = { up: Infinity, down: Infinity, left: Infinity, right: Infinity };
+  }
+
+  /** A menu just appeared: a direction still held from play must be let go before it moves anything. */
+  holdNav() {
+    this.navHeld = { up: true, down: true, left: true, right: true };
+    this.navNext = { up: Infinity, down: Infinity, left: Infinity, right: Infinity };
+    for (const k of ['up', 'down', 'left', 'right'] as const) this.edges.delete(k);
   }
 
   private bindValue(p: Gamepad, b: PadBinding): number {
@@ -111,8 +121,26 @@ class Controller {
       }
       if (edge(0)) this.edges.add('confirm');
       if (edge(1)) this.edges.add('back');
-      const nav = { up: pressed[12] || y > 0.6, down: pressed[13] || y < -0.6, left: pressed[14] || x < -0.6, right: pressed[15] || x > 0.6 };
-      for (const k of ['up', 'down', 'left', 'right'] as const) { if (nav[k] && !this.navHeld[k]) this.edges.add(k); this.navHeld[k] = !!nav[k]; }
+      // Menus follow the D-pad and either stick, whichever one is set for pitch and yaw.
+      // A stick counts in one direction at a time (its stronger axis), so a slanted push
+      // cannot move twice or cancel itself out.
+      let nx = p.axes[0] ?? 0, ny = -(p.axes[1] ?? 0);
+      const rx = p.axes[2] ?? 0, ry = -(p.axes[3] ?? 0);
+      if (p.mapping === 'standard' && Math.hypot(rx, ry) > Math.hypot(nx, ny)) { nx = rx; ny = ry; }
+      if (Math.hypot(x, y) > Math.hypot(nx, ny)) { nx = x; ny = y; }
+      const vert = Math.abs(ny) >= Math.abs(nx);
+      const on = (v: number, held: boolean) => v > (held ? 0.35 : 0.6); // let go well below the push point
+      const h = this.navHeld;
+      const nav = {
+        up: pressed[12] || (vert && on(ny, h.up)), down: pressed[13] || (vert && on(-ny, h.down)),
+        left: pressed[14] || (!vert && on(-nx, h.left)), right: pressed[15] || (!vert && on(nx, h.right)),
+      };
+      const now = performance.now();
+      for (const k of ['up', 'down', 'left', 'right'] as const) {
+        if (nav[k] && !h[k]) { this.edges.add(k); this.navNext[k] = now + 420; }
+        else if (nav[k] && now >= this.navNext[k]) { this.edges.add(k); this.navNext[k] = now + 130; } // held: repeat
+        h[k] = !!nav[k];
+      }
       this.prevButtons = pressed;
     } else { this.diag.rawX = 0; this.diag.rawY = 0; }
 

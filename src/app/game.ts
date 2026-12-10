@@ -66,6 +66,16 @@ function guideRolls(): RollSet {
   const b = controller.boundRolls(), u = store.prefs.rolls;
   return { left: b.left && u.left, right: b.right && u.right, mod: b.mod && u.mod };
 }
+/** The ticked air rolls changed: drop hints made with the old ones, and the rounds still to come in a match. */
+function applyRolls() {
+  resetGuide(); prac.demo = null;
+  const demoBtn = document.getElementById('p-demo');
+  if (demoBtn) demoBtn.textContent = t('prac.demo');
+  if (!match) return;
+  match.rolls = guideRolls();
+  const { spec, idx } = match;
+  if (!match.endless) spec.rounds = [...spec.rounds.slice(0, idx + 1), ...generateSession(spec.seed, spec.level, ROUNDS_PER_MATCH, match.rolls).rounds.slice(idx + 1)];
+}
 /** Free practice uses the safe zone of the chosen difficulty. */
 const practicePct = () => LEVEL_CONFIG[store.prefs.level].thresholdPct;
 /** Which board the ball-touch run goes on with the current settings. */
@@ -105,12 +115,13 @@ function instruction(a: GuideAction, phase: GuidePhase, holdingRoll: boolean): s
   else if (holdingRoll) parts.push(t('guide.release'));
   return parts.join(' + ');
 }
-function chipsHtml(on: { l: boolean; m: boolean; r: boolean }, rec: GuideAction | null, labels = true) {
+/** One chip per roll input in `rolls`: the ones unticked in Settings are left out. */
+function chipsHtml(on: { l: boolean; m: boolean; r: boolean }, rec: GuideAction | null, rolls: RollSet, labels = true) {
   const chip = (a: ActionId, isOn: boolean, isRec: boolean) => {
     const k = labels ? controller.actionLabel(a) : null;
     return `<span class="chip${isOn ? ' on' : ''}${isRec ? ' rec' : ''}">${t(`act.${a}` as Key)}${k ? `<span class="kbd">${k}</span>` : ''}</span>`;
   };
-  return chip('rollLeft', on.l, rec?.roll === 'left') + chip('airRoll', on.m, rec?.roll === 'mod') + chip('rollRight', on.r, rec?.roll === 'right');
+  return (rolls.left ? chip('rollLeft', on.l, rec?.roll === 'left') : '') + (rolls.mod ? chip('airRoll', on.m, rec?.roll === 'mod') : '') + (rolls.right ? chip('rollRight', on.r, rec?.roll === 'right') : '');
 }
 let padKey = '';
 function renderPadPanel() {
@@ -125,19 +136,21 @@ function drawPad(hintButton: boolean) {
   const rec = guide.visible ? guide.shown : null;
   padStick.draw({ x: eff.ex, y: eff.ey }, rec ? { x: rec.sx, y: rec.sy } : null, { center: true });
   const on = { l: raw.rollLeft > 0.05, m: raw.airRoll, r: raw.rollRight > 0.05 };
+  const rolls = guideRolls();
   const text = rec ? instruction(rec, guide.phase, on.l || on.m || on.r) : '';
-  const key = `${text}|${rec ? guide.phase : ''}|${on.l}${on.m}${on.r}|${rec?.roll}|${controller.lastDevice}|${hintButton}`;
+  const key = `${text}|${rec ? guide.phase : ''}|${on.l}${on.m}${on.r}|${rec?.roll}|${rolls.left}${rolls.mod}${rolls.right}|${controller.lastDevice}|${hintButton}`;
   if (key === padKey) return;
   padKey = key;
   $('g-phase').textContent = rec ? t(`guide.${guide.phase}` as Key) : '';
   $('g-text').textContent = text;
-  $('g-chips').innerHTML = chipsHtml(on, rec);
+  $('g-chips').innerHTML = chipsHtml(on, rec, rolls);
   $('g-hint').hidden = !hintButton;
 }
 
 // ---------- screens ----------
 function setScreen(s: Screen) {
   screen = s;
+  controller.holdNav();
   show('loading', s === 'loading'); show('menu', s === 'menu'); show('summary', s === 'summary');
   show('hud', s === 'arcade' || (s === 'practice' && !!round));
   show('practice', s === 'practice' && !round);
@@ -281,6 +294,7 @@ function finishRound() {
   if (r.kind === 'arcade') r.result = match!.scorer.apply(match!.idx, err); // applied once per round
   else { const pct = matchPercent(err); r.result = { round: 0, errorDeg: err, pct, hit: pct >= r.thresholdPct, points: 0, bonus: 0, streak: 0 }; }
   scene.ringFx(r.result!.hit, store.prefs.reducedMotion);
+  controller.holdNav();
   renderResult();
 }
 
@@ -542,14 +556,17 @@ function updateReview(dt: number) {
   const q = reviewQuats(v);
   const ea = v.rec.effAt(tick), ra = v.rec.rawAt(tick);
   revSticks[0].draw({ x: ea.ex, y: ea.ey }, null);
-  $('rv-chips-a').innerHTML = chipsHtml({ l: ra.rollLeft > 0.05, m: ra.airRoll, r: ra.rollRight > 0.05 }, null, false);
+  // What the player pressed is always shown, even a roll that is not ticked in Settings.
+  const on = { l: ra.rollLeft > 0.05, m: ra.airRoll, r: ra.rollRight > 0.05 };
+  const pressed = chipsHtml(on, null, { left: v.rolls.left || on.l, mod: v.rolls.mod || on.m, right: v.rolls.right || on.r }, false);
+  $('rv-chips-a').innerHTML = pressed;
   const inBranch = tick >= v.branchStart && tick < v.rec.length;
   const act = inBranch ? v.branch.actions[Math.min(v.branch.ticks - 1, tick - v.branchStart)] : null;
   if (act) {
     const e = processInput(actionToRaw(act), v.rec.meta.tuning);
     revSticks[1].draw({ x: e.ex, y: e.ey }, null);
-    $('rv-chips-b').innerHTML = chipsHtml({ l: act.roll === 'left', m: act.roll === 'mod', r: act.roll === 'right' }, null, false);
-  } else { revSticks[1].draw({ x: ea.ex, y: ea.ey }, null); $('rv-chips-b').innerHTML = chipsHtml({ l: ra.rollLeft > 0.05, m: ra.airRoll, r: ra.rollRight > 0.05 }, null, false); }
+    $('rv-chips-b').innerHTML = chipsHtml({ l: act.roll === 'left', m: act.roll === 'mod', r: act.roll === 'right' }, null, v.rolls, false);
+  } else { revSticks[1].draw({ x: ea.ex, y: ea.ey }, null); $('rv-chips-b').innerHTML = pressed; }
   $('rv-err-a').textContent = `${fmt(angleBetweenDeg(q.a, v.setup.target), 1)}°`;
   $('rv-err-b').textContent = `${fmt(angleBetweenDeg(q.b, v.setup.target), 1)}°`;
   $('rv-final-a').textContent = `${fmt(v.rec.errorAt(v.rec.length), 2)}°`;
@@ -583,11 +600,18 @@ function pause(reason: Key | null = null) {
   openOverlay('pause');
 }
 
+let overlayShown = '';
 function renderOverlay() {
   const top = overlays[overlays.length - 1];
   show('overlay', !!top);
   const el = $('overlay');
-  if (!top) { el.innerHTML = ''; return; }
+  if (!top) { el.innerHTML = ''; overlayShown = ''; return; }
+  // Re-rendering the same overlay (an option was picked) keeps the focus and scroll where they were.
+  const same = overlayShown === `${overlays.length}:${top}`;
+  overlayShown = `${overlays.length}:${top}`;
+  const NAV = 'button, input, select, a';
+  const keepIdx = same ? [...el.querySelectorAll(NAV)].indexOf(document.activeElement as Element) : -1;
+  const keepScroll = same ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
   const back = `<button class="btn small" data-act="close" data-back>${t(overlays.length > 1 || top !== 'pause' ? 'common.back' : 'pause.continue')}</button>`;
   const p = store.prefs;
   if (top === 'pause') {
@@ -643,7 +667,9 @@ function renderOverlay() {
       <p class="msg">${t('credits.disclaimer')}</p></div>`;
   } else el.innerHTML = settingsHtml(back);
   if (top === 'settings') diagStick = new StickWidget($<HTMLCanvasElement>('diag-stick'));
-  focusFirst(el);
+  const kept = keepIdx >= 0 ? el.querySelectorAll<HTMLElement>(NAV)[keepIdx] : null;
+  if (keepScroll) { el.scrollTop = keepScroll[0]; if (el.firstElementChild) el.firstElementChild.scrollTop = keepScroll[1]; }
+  if (kept) kept.focus({ preventScroll: true }); else focusFirst(el);
 }
 
 function rollsNote(): string {
@@ -804,6 +830,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   'use-roll': (el) => {
     store.prefs.rolls = { ...store.prefs.rolls, [el.dataset.k as keyof RollSet]: el.checked }; store.savePrefs();
     $('rolls-note').textContent = rollsNote();
+    applyRolls();
     if (screen === 'practice') estimate();
   },
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
