@@ -253,7 +253,7 @@ function updateHud() {
     : awaitNeutral && round.phase === 'active' ? `<small>${t('pause.neutral')}</small>`
     : `${fl ? `<span class="wave ${fl.hit ? 'hit' : 'miss'}">${fl.hit ? '✓' : '✕'} ${fmtPct(fl.pct, 0)}%</span>` : ''}${up ? `<small class="up">${t('hud.levelUp')} · ${t(`level.${match!.spec.level}` as Key)}</small>` : ''}`;
   const b = $('h-banner');
-  b.classList.toggle('side', !!round.setup.ball?.free); // out of the way of the label on the ball
+  b.classList.toggle('side', !!round.setup.ball); // out of the way of the label on the ball
   if (b.innerHTML !== banner) b.innerHTML = banner;
 }
 
@@ -1081,12 +1081,12 @@ function updateShowcase(dt: number) {
   }
 }
 
-/** Without the ghost car, a label rides above the ball naming the part of the car to hit it with. */
+/** A label rides above the ball naming the part of the car to hit it with. */
 function placeBallTag() {
   const el = document.getElementById('h-balltag');
   if (!el) return;
   const b = round?.setup.ball;
-  const at = b?.free && !review && !$('hud').hidden ? scene.ballAnchor() : null;
+  const at = b && !review && !$('hud').hidden ? scene.ballAnchor() : null;
   el.hidden = !at;
   if (!at || !b) return;
   const text = t(`touch.${b.part}` as Key);

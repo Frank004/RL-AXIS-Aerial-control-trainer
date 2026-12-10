@@ -82,7 +82,8 @@ docs/         asset inventory, calibration report
 - Ball touches: an endless run where a ball comes down with every ghost. The ghost shows
   the pose that meets the ball with the nose (easy), the nose or roof (medium), or any of
   six touches (hard): nose, roof, back, reset (all four wheels, as in a flip reset), front
-  wheels, back wheels. The tyres a wheel touch uses light up, and the HUD names the part.
+  wheels, back wheels. The tyres a wheel touch uses light up, and the HUD and
+  a label above the ball name the part (amber, green once the touch is good).
   Touches are judged on Rocket League's Octane hitbox, to scale with the ball and with the
   car turning about the same point as in the game (sizes from RocketSim). Both cars share
   it, and Settings can draw it around yours (off by default): the ball may meet the part
@@ -95,8 +96,8 @@ docs/         asset inventory, calibration report
   each difficulty's own time) once, for every mode.
 - Ball touches opens on a setup screen with one choice, ghost car on or off, and shows
   the difficulty and timer in use. With the ghost off only the
-  ball comes in, with the contact zone painted on it and a label above it naming the part
-  of the car to use (both amber, green once that part is lined up), and the pass rule is the angle between that part and the ball, so any roll
+  ball comes in, with the contact zone painted on it (amber, green once the part is lined up),
+  and the pass rule is the angle between that part and the ball, so any roll
   about the contact line counts. Those runs go on a separate board.
 - Difficulty is shared by every mode: endless and ball-touch runs start at the chosen
   level and step up from there every 12 poses, and free practice uses that level's safe
