@@ -72,11 +72,13 @@ docs/         asset inventory, calibration report
   it; the box is a visual aid and the angle is the rule.
 - Easy rounds use 40° to 70° on one axis (the plan said 15° to 45°), so holding still
   never lands inside the safe zone.
-- The safe zone box can be switched off in Settings. In Evaluation mode it stays neutral
-  until contact, like the rest of the live feedback.
+- The safe zone box is hidden by default and can be switched on in Settings. The car gets a green outline live in every guide
+  mode as soon as the car is inside the tolerance.
 - Endless run: poses keep coming with no stop between them. Each one is judged at contact
   (green or red) and the next starts from wherever the car is, spin included. End it from
   the pause menu to see the summary. It has its own records.
+- The arrival ring is hidden; it appears only at contact on a hit, as a green burst (a
+  plain green flash with reduced motion).
 - The ghost's nose arrow is always red so the front of the car is never in doubt.
 - Settings has "Air rolls you use" (Air Roll Left, Air Roll Right, Air Roll with the
   stick, any combination). Hints only suggest those, and arcade rounds are checked as

@@ -231,6 +231,7 @@ function nextEndlessWave() {
   const m = match!, e = m.endless!, r = round!;
   const res = m.scorer.apply(m.idx, r.sim.finalErrorDeg);
   e.flash = { hit: res.hit, pct: res.pct, t: 0 };
+  scene.ringFx(res.hit, store.prefs.reducedMotion);
   m.idx++;
   const w = nextWave(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning);
   m.spec.rounds = [w]; // only the live wave is kept
@@ -251,6 +252,7 @@ function finishRound() {
   const err = r.sim.finalErrorDeg;
   if (r.kind === 'arcade') r.result = match!.scorer.apply(match!.idx, err); // applied once per round
   else { const pct = matchPercent(err); r.result = { round: 0, errorDeg: err, pct, hit: pct >= r.thresholdPct, points: 0, bonus: 0, streak: 0 }; }
+  scene.ringFx(r.result!.hit, store.prefs.reducedMotion);
   renderResult();
 }
 
@@ -638,7 +640,7 @@ function settingsHtml(back: string): string {
     <div class="diag"><canvas id="diag-stick" width="110" height="110"></canvas><dl>
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
     <h3>${t('set.game')}</h3>
-    <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.showZone)}</div></div>
+    <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
     <div class="field"><label>${t('set.ghostSpeed')}</label><div class="ctl msg">${lv}</div></div>
     <div class="field"><label>${t('set.practiceArrival')}</label><div class="ctl"><input type="number" min="1" max="10" step="0.5" value="${p.practiceArrivalSec}" data-in="p-arrival"></div></div>
     <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
@@ -747,7 +749,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     $('rolls-note').textContent = rollsNote();
     if (screen === 'practice') estimate();
   },
-  zone: (el) => { store.prefs.showZone = el.checked; store.savePrefs(); },
+  zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
   reduced: (el) => { store.prefs.reducedMotion = el.checked; store.savePrefs(); },
   pyr: (el) => {
@@ -806,7 +808,8 @@ function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; pla
   const z = o.zone;
   const tol = z ? thresholdDeg(z.pct) : 0;
   // Same rule as the score: inside means the angle is within the level's tolerance.
-  scene.setZone(z && store.prefs.showZone ? { q: z.q, tolDeg: tol, state: z.err <= tol ? 'in' : z.final ? 'fail' : 'out' } : null);
+  scene.setZone(z && store.prefs.zoneBox ? { q: z.q, tolDeg: tol } : null);
+  scene.setOutline(z ? (z.err <= tol ? 'in' : z.final ? 'fail' : 'out') : 'out');
 }
 const STATIC_GHOST: Vec3 = [-5.2, 0.6, 2];
 
@@ -829,7 +832,7 @@ function buildViews(): View[] {
     const reduced = store.prefs.reducedMotion;
     const gp = reduced ? (r.phase === 'result' ? [0, 0, 0] as Vec3 : STATIC_GHOST) : ghostPosition(r.setup, r.sim.tick + (active ? r.alpha : 0));
     const tint: Tint = r.phase === 'result' ? (r.result!.hit ? 'pass' : 'fail') : 'ghost';
-    const zone = { q: r.setup.target, pct: r.thresholdPct, err: r.phase === 'result' ? r.result!.errorDeg : r.kind === 'arcade' && match!.mode === 'eval' ? Infinity : angleBetweenDeg(q, r.setup.target), final: r.phase === 'result' };
+    const zone = { q: r.setup.target, pct: r.thresholdPct, err: r.phase === 'result' ? r.result!.errorDeg : angleBetweenDeg(q, r.setup.target), final: r.phase === 'result' };
     views.push({ el: null, cam: 'main', before: () => sceneState({ player: q, ghost: { q: r.setup.target, pos: gp }, path: reduced || r.phase === 'result' ? null : r.setup.ghostFrom, tint, zone }) });
     if (r.phase === 'result' && !$('result').hidden) {
       // same camera for both thumbnails so the two poses can be compared directly

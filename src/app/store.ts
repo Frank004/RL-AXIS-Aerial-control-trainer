@@ -33,13 +33,13 @@ export interface Prefs {
   /** Roll inputs the player actually uses; hints and generated rounds stick to these. */
   rolls: RollSet;
   /** Draw the see-through safe zone box around the car. */
-  showZone: boolean;
+  zoneBox: boolean;
 }
 const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, showZone: true,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }

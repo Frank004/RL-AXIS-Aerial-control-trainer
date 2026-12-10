@@ -19,6 +19,10 @@ export class Scene3D {
   private ghost = new THREE.Group();
   private playerModels = {} as Record<CarKind, THREE.Object3D>;
   private ghostModels = {} as Record<CarKind, THREE.Object3D>;
+  /** Full-colour copy of the car shown on the ghost while it is far away, so front and back read at once. */
+  private ghostSolid = {} as Record<CarKind, THREE.Object3D>;
+  private solidMats: THREE.Material[] = [];
+  private solidAmount = 0;
   private ghostLine = new THREE.LineBasicMaterial({ color: COLORS.ghost });
   private ghostFill = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
   private ghostMark = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.9 });
@@ -31,6 +35,15 @@ export class Scene3D {
   private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   private zoneLine = new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.45 });
   private halfExtents = {} as Record<CarKind, THREE.Vector3>;
+  /** Outline on the player's car: green inside the safe zone, red on a miss. */
+  private playerLine = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
+  private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
+  private hulls = {} as Record<CarKind, THREE.Object3D>;
+  private outline: ZoneState = 'out';
+  /** The arrival ring stays hidden and only appears as the success burst at contact. */
+  private ring: THREE.Mesh | null = null;
+  private bursts: THREE.Mesh[] = [];
+  private fx: { hit: boolean; start: number; still: boolean } | null = null;
   private car: CarKind = 'rally';
   private arrival = new THREE.Group();
   private arena = new THREE.Group();
@@ -98,6 +111,13 @@ export class Scene3D {
     stem.position.y = -3.5;
     const pad = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.3, 48), new THREE.MeshBasicMaterial({ color: 0xffb238, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
     pad.rotation.x = -Math.PI / 2; pad.position.y = -6.98;
+    this.ring = r1;
+    for (let i = 0; i < 2; i++) {
+      const b = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.05, 6, 72), new THREE.MeshBasicMaterial({ color: ZONE.in, transparent: true, opacity: 0, depthWrite: false }));
+      b.visible = false;
+      this.bursts.push(b);
+      this.arrival.add(b);
+    }
     this.arrival.add(r1, stem, pad);
     this.scene.add(this.arena, this.arrival);
   }
@@ -115,8 +135,15 @@ export class Scene3D {
       this.halfExtents[kind] = new THREE.Vector3(Math.max(-bb.min.x, bb.max.x), Math.max(-bb.min.y, bb.max.y), Math.max(-bb.min.z, bb.max.z));
       this.playerModels[kind] = this.makePlayer(gltf.scene);
       this.ghostModels[kind] = this.makeGhost(gltf.scene);
-      this.player.add(this.playerModels[kind]);
-      this.ghost.add(this.ghostModels[kind]);
+      // Back-face shell a little larger than the car: it shows only around the silhouette.
+      const hull = gltf.scene.clone(true);
+      hull.traverse((o) => { if (o instanceof THREE.Mesh) o.material = this.hullMat; });
+      hull.scale.setScalar(1.028);
+      hull.visible = false;
+      this.hulls[kind] = hull;
+      this.player.add(this.playerModels[kind], hull);
+      this.ghostSolid[kind] = this.makeSolidGhost(gltf.scene);
+      this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
       onProgress(++done, total, 'cars');
     }
     if (!this.arena.children.length) this.buildArena();
@@ -126,7 +153,7 @@ export class Scene3D {
 
   private makePlayer(src: THREE.Object3D) {
     const m = src.clone(true);
-    const line = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
+    const line = this.playerLine;
     m.traverse((o) => {
       if (o instanceof THREE.Mesh && !o.name.startsWith('wheel')) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 32), line));
     });
@@ -154,8 +181,23 @@ export class Scene3D {
     return m;
   }
 
+  private makeSolidGhost(src: THREE.Object3D) {
+    const m = src.clone(true);
+    m.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const mat = (o.material as THREE.Material).clone();
+      mat.transparent = true;
+      o.material = mat;
+      o.renderOrder = 1;
+      this.solidMats.push(mat);
+    });
+    return m;
+  }
+
   setCar(kind: CarKind) {
     this.car = kind;
+    for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
+    for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
     for (const k of CAR_KINDS) {
       if (this.playerModels[k]) this.playerModels[k].visible = k === kind;
       if (this.ghostModels[k]) this.ghostModels[k].visible = k === kind;
@@ -170,22 +212,70 @@ export class Scene3D {
     this.ghost.visible = visible;
     this.ghost.quaternion.set(q[0], q[1], q[2], q[3]);
     this.ghost.position.set(...pos);
+    const d = Math.hypot(pos[0], pos[1], pos[2]);
+    const k = Math.min(1, Math.max(0, (d - 4) / 12)), s = k * k * (3 - 2 * k);
+    // Far: the car in its real colours. Near: the cyan see-through ghost.
+    this.solidAmount = s;
+    this.ghostFill.opacity = 0.28 * (1 - s);
+    for (const m of this.solidMats) { m.opacity = s; m.depthWrite = s > 0.6; }
+    for (const kind of CAR_KINDS) if (this.ghostSolid[kind]) this.ghostSolid[kind].visible = kind === this.car && s > 0.02;
   }
   /**
    * Show the safe zone for a target pose. The box is the car's own box grown by what a turn
    * of `tolDeg` can add on each side. It is a visual aid: the pass rule is the angle, and the
    * colour follows that same rule.
    */
-  setZone(z: { q: Quat; tolDeg: number; state: ZoneState } | null) {
+  setZone(z: { q: Quat; tolDeg: number } | null) {
     const h = this.halfExtents[this.car];
     this.zone.visible = !!z && !!h;
     if (!z || !h) return;
     const a = (z.tolDeg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
     this.zone.scale.set(h.x * c + Math.max(h.y, h.z) * s, h.y * c + Math.max(h.x, h.z) * s, h.z * c + Math.max(h.x, h.y) * s);
     this.zone.quaternion.set(z.q[0], z.q[1], z.q[2], z.q[3]);
-    this.zoneFill.color.setHex(ZONE[z.state]); this.zoneLine.color.setHex(ZONE[z.state]);
-    this.zoneFill.opacity = z.state === 'out' ? 0.07 : 0.13;
-    this.zoneLine.opacity = z.state === 'out' ? 0.45 : 0.8;
+  }
+  /** Start the contact effect. `still` keeps it to a colour flash (reduced motion). */
+  ringFx(hit: boolean, still = false) { this.fx = { hit, start: performance.now(), still }; }
+  private updateFx() {
+    const r = this.ring;
+    if (!r) return;
+    const m = r.material as THREE.MeshBasicMaterial;
+    const f = this.fx, t = f ? (performance.now() - f.start) / 1000 : 9;
+    const DUR = 0.7;
+    r.visible = !!f && f.hit && t < DUR;
+    if (!f || t >= DUR) {
+      this.fx = null;
+      m.color.setHex(0xffb238); m.opacity = 0.55;
+      r.position.set(0, 0, 0); r.rotation.z = 0; r.scale.setScalar(1);
+      for (const b of this.bursts) b.visible = false;
+      return;
+    }
+    const k = t / DUR;
+    m.color.setHex(f.hit ? ZONE.in : ZONE.fail); m.opacity = 0.55 + 0.45 * (1 - k);
+    if (f.still) return;
+    if (f.hit) {
+      // pop, then two rings blow outwards and fade
+      r.scale.setScalar(1 + 0.14 * Math.sin(Math.min(1, k * 2.2) * Math.PI));
+      this.bursts.forEach((b, i) => {
+        const kb = Math.min(1, Math.max(0, (t - i * 0.12) / (DUR - 0.12)));
+        const e = 1 - (1 - kb) * (1 - kb) * (1 - kb);
+        b.visible = kb > 0 && kb < 1;
+        b.scale.setScalar(1 + 1.7 * e);
+        (b.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - kb);
+      });
+    } else {
+      // quick decaying shake
+      const d = (1 - k) * (1 - k);
+      r.position.x = Math.sin(t * 62) * 0.34 * d;
+      r.rotation.z = Math.sin(t * 47) * 0.05 * d;
+    }
+  }
+  setOutline(state: ZoneState) {
+    this.outline = state;
+    const on = state !== 'out';
+    this.playerLine.color.setHex(on ? ZONE[state] : COLORS.player);
+    this.playerLine.opacity = on ? 1 : 0.55;
+    this.hullMat.color.setHex(on ? ZONE[state] : ZONE.in);
+    for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = on && k === this.car;
   }
   setTint(t: Tint) {
     this.ghostLine.color.setHex(COLORS[t]); this.ghostFill.color.setHex(COLORS[t]); this.ghostMark.color.setHex(COLORS[t]);
@@ -204,6 +294,7 @@ export class Scene3D {
    * HTML panels. Full-screen views are drawn last.
    */
   render(views: View[]) {
+    this.updateFx();
     const r = this.renderer, pr = r.getPixelRatio();
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (this.canvas.width !== Math.floor(w * pr) || this.canvas.height !== Math.floor(h * pr)) r.setSize(w, h, false);
