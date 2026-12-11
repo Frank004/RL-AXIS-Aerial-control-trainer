@@ -41,7 +41,7 @@ export interface Prefs {
   timerSec: number;
   /** Ball touches: draw the car's hitbox. Off by default. */
   showHitbox: boolean;
-  /** Where the stick guide sits while playing. Narrow screens always use the bottom. */
+  /** Where the stick guide sits while playing. An upright phone always uses the bottom; a sideways one always uses a side. */
   guidePos: GuidePos;
   /** What is printed on the ball's hexagons. */
   ballSkin: BallSkin;
