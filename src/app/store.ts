@@ -43,7 +43,12 @@ export interface Prefs {
   showHitbox: boolean;
   /** Where the stick guide sits while playing. Narrow screens always use the bottom. */
   guidePos: GuidePos;
+  /** What is printed on the ball's hexagons. */
+  ballSkin: BallSkin;
 }
+/** Ball skins: the classic white ball, or a flag on every hexagon. */
+export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
+export type BallSkin = (typeof BALL_SKINS)[number];
 export const GUIDE_POS = ['left', 'bottom', 'right'] as const;
 export type GuidePos = (typeof GUIDE_POS)[number];
 /** Runs that keep a top-score board. Touches without the ghost are judged by another rule, so they have their own. */
@@ -52,7 +57,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic',
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }

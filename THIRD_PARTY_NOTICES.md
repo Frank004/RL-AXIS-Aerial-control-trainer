@@ -52,3 +52,11 @@ No code or assets were used. https://bakkesplugins.com/plugin/924
 
 - Three.js, MIT License
 - Saira Condensed, IBM Plex Sans, IBM Plex Mono, SIL Open Font License 1.1 (via Fontsource)
+
+## Flags
+
+The ball skins print a flag on every hexagon. The images in `public/flags/` come from
+Wikimedia Commons and are in the public domain.
+
+- Puerto Rico: https://commons.wikimedia.org/wiki/File:Flag_of_Puerto_Rico.svg
+- United States: https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg

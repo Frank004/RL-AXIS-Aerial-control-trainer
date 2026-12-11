@@ -64,6 +64,7 @@ p { margin: 0; line-height: 1.5; }
 .opt { display: grid; gap: 2px; }
 .opt small { color: var(--dim); font-weight: 400; font-size: 12.5px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 .field { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(44, 55, 101, .5); }
 .field label { font-weight: 600; }
 .field .ctl { display: flex; gap: 8px; align-items: center; }
@@ -81,6 +82,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .diag dt { color: var(--dim); font-family: var(--body); }
 .diag dd { margin: 0; }
 .carpick { display: grid; gap: 8px; }
+.skinpick .vp { height: 130px; }
 .carpick .vp { height: 190px; border: 1px solid var(--line); border-radius: 4px; background: rgba(10, 14, 28, .4); }
 .credits li { margin-bottom: 8px; line-height: 1.45; }
 .credits ul { padding-left: 18px; margin: 0; }

@@ -5,8 +5,9 @@ import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
+import type { BallSkin } from './store.ts';
 
-export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview';
+export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview' | 'ballpick';
 export type Tint = 'ghost' | 'pass' | 'fail';
 export interface View { el: HTMLElement | null; cam: CamId; before?: () => void }
 
@@ -23,6 +24,8 @@ const EDGE_ANGLE = 36;
 /** A wider painted zone for the parts that may meet the ball off-centre. */
 const WIDE: Partial<Record<TouchPart, true>> = { roof: true, reset: true };
 const BALL = { body: 0xffffff, line: 0x26304f };
+/** Flag printed on every hexagon, by skin. The classic ball has none. */
+const SKIN_FLAG: Record<Exclude<BallSkin, 'classic'>, string> = { pr: 'flags/pr.svg', us: 'flags/us.svg' };
 const PATCH = { out: 0xffb238, in: 0x3ddc97 };
 /** With `car`, the pose the ball really meets; without it, the ball rests on a perfect touch. */
 export interface BallView { part: TouchPart; dir: Vec3; car?: Quat }
@@ -68,6 +71,9 @@ export class Scene3D {
   private fx: { hit: boolean; start: number; still: boolean } | null = null;
   private car: CarKind = 'rally';
   /** Ball that comes in with the ghost, and the copy that flies off after contact. */
+  private ballSkin: BallSkin = 'classic';
+  /** One hexagon texture per skin: plain white for the classic ball, a flag otherwise. Loaded on first use. Declared before the balls, which take it. */
+  private skinMaps: Partial<Record<BallSkin, THREE.Texture>> = { classic: whiteTexture() };
   private ball = this.makeBall();
   private ballOut = this.makeBall();
   private ballFxState: { hit: boolean; start: number; from: THREE.Vector3; vel: THREE.Vector3 } | null = null;
@@ -99,6 +105,7 @@ export class Scene3D {
       practice: mk(40, [2.6, 3.4, -12.5], [-2.4, 0, 0]),
       side: mk(38, [-15, 1.4, 2.8], [0, 0, 2.8]),
       preview: mk(30, [-4.6, 3.2, 6.6], [0, 0.5, 0.3]),
+      ballpick: mk(30, [1.6, 1.5, 13.8], [0, 0, 0]), // a lone ball at the origin, filling the tile
     };
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x141a30, 1.5));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -306,7 +313,8 @@ export class Scene3D {
    */
   private makeBall() {
     const { geo, seams } = ballGeometry();
-    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.05, transparent: true }));
+    // The map multiplies the vertex colours: white hexagons show it, black pentagons stay black.
+    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.skinMaps.classic, vertexColors: true, roughness: 0.45, metalness: 0.05, transparent: true }));
     const lines = new THREE.LineSegments(seams, new THREE.LineBasicMaterial({ color: BALL.line, transparent: true, opacity: 0.8 }));
     lines.scale.setScalar(1.004);
     // Painted contact zone: a cap on the side that meets the car. Hidden unless asked for.
@@ -322,6 +330,34 @@ export class Scene3D {
     g.add(body, lines, cap(0.62), cap(0.95));
     g.visible = false;
     return g;
+  }
+  /** Print `skin` on both balls. A flag still loading shows the classic ball until it is ready. */
+  setBallSkin(skin: BallSkin) {
+    this.ballSkin = skin;
+    let map = this.skinMaps[skin];
+    if (!map) { this.loadSkin(skin as Exclude<BallSkin, 'classic'>); map = this.skinMaps.classic!; }
+    for (const g of [this.ball, this.ballOut]) ((g.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).map = map;
+  }
+  private loadSkin(skin: Exclude<BallSkin, 'classic'>) {
+    this.skinMaps[skin] = this.skinMaps.classic; // one request only
+    const img = new Image();
+    img.onload = () => {
+      this.skinMaps[skin] = flagTexture(img, this.renderer.capabilities.getMaxAnisotropy());
+      if (this.ballSkin === skin) this.setBallSkin(skin);
+    };
+    img.src = `${import.meta.env.BASE_URL}${SKIN_FLAG[skin]}`;
+  }
+  /** A skin tile: only the ball, at the origin, turned by `spin`, for the `ballpick` camera. */
+  previewBall(skin: BallSkin, spin: number) {
+    this.setBallSkin(skin);
+    this.setEnv(false);
+    this.player.visible = this.ghost.visible = this.path.visible = this.zone.visible = this.ballOut.visible = false;
+    this.ball.visible = true;
+    this.ball.position.set(0, 0, 0);
+    this.ball.scale.setScalar(BALL_RADIUS);
+    const [body, lines, small, wide] = this.ball.children as [THREE.Mesh, THREE.LineSegments, THREE.Mesh, THREE.Mesh];
+    small.visible = wide.visible = false;
+    body.rotation.set(0.35, spin, 0); lines.rotation.copy(body.rotation);
   }
   /** Centre of a ball resting on the hitbox of a car at the origin; `real` goes from a perfect touch (0) to the pose the car is in (1). */
   private ballOffset(b: BallView, real = 1): THREE.Vector3 {
@@ -557,9 +593,13 @@ function ballGeometry() {
     if (!(near(V[i], V[j]) && near(V[j], V[k]) && near(V[i], V[k]))) continue;
     panels.push({ idx: [i, j, k].flatMap((a) => [i, j, k].filter((b) => b !== a).map((b) => cornerAt.get(`${a}-${b}`)!)), black: false });
   }
-  const pos: number[] = [], col: number[] = [], seam: number[] = [];
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], seam: number[] = [];
   const WHITE = [0.94, 0.95, 0.98], BLACK = [0.08, 0.09, 0.13];
-  const push = (p: THREE.Vector3, c: number[]) => { const n = p.clone().normalize(); pos.push(n.x, n.y, n.z); col.push(...c); };
+  // Texture frame of the panel being built: a hexagon's bounding box (2R across a pair of
+  // corners, root-3 R the other way) maps onto the whole texture; a pentagon reads one pixel of
+  // the white band above the flag, so its black is not tinted by whatever sits at the flag's middle.
+  let frame: ((p: THREE.Vector3) => [number, number]) | null = null;
+  const push = (p: THREE.Vector3, c: number[]) => { const n = p.clone().normalize(); pos.push(n.x, n.y, n.z); col.push(...c); uv.push(...(frame ? frame(p) : [0.5, 0.99])); };
   const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: number[], depth = 2) => {
     // two subdivisions: sixteen triangles per fan slice, so the panel bulges with the sphere
     if (depth === 0) { for (const p of [a, b, c]) push(p, color); return; }
@@ -576,6 +616,9 @@ function ballGeometry() {
     const u = pts[0].clone().sub(centre).projectOnPlane(n).normalize(), v = n.clone().cross(u);
     const sorted = pts.map((p) => ({ p, a: Math.atan2(p.clone().sub(centre).dot(v), p.clone().sub(centre).dot(u)) })).sort((x, y) => x.a - y.a).map((x) => x.p);
     const c = black ? BLACK : WHITE;
+    const R = pts[0].distanceTo(centre);
+    // Seen from outside, u points right and v up, so the flag is not mirrored.
+    frame = black ? null : (p) => { const d = p.clone().sub(centre); return [0.5 + d.dot(u) / (2 * R), 0.5 + d.dot(v) / (Math.sqrt(3) * R)]; };
     for (let i = 0; i < sorted.length; i++) {
       const a = sorted[i], b = sorted[(i + 1) % sorted.length];
       tri(centre, a, b, c);
@@ -595,8 +638,32 @@ function ballGeometry() {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3)); // unit sphere: normal is the position
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   const seams = new THREE.BufferGeometry();
   seams.setAttribute('position', new THREE.Float32BufferAttribute(seam, 3));
   ballGeo = { geo, seams };
   return ballGeo;
+}
+
+function whiteTexture(): THREE.Texture {
+  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+/**
+ * A hexagon's texture: the flag, at its own proportions, as wide as the panel's bounding box
+ * and centred on white. The box is 2 : root 3, so the top and bottom corners of the panel stay white.
+ */
+function flagTexture(img: HTMLImageElement, anisotropy: number): THREE.Texture {
+  const W = 1024, H = Math.round((W * Math.sqrt(3)) / 2);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  const fh = (W * img.naturalHeight) / img.naturalWidth;
+  g.drawImage(img, 0, (H - fh) / 2, W, fh);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = anisotropy;
+  return t;
 }

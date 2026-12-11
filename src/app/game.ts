@@ -1,7 +1,7 @@
 import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneState } from './scene.ts';
 import { StickWidget } from './stick.ts';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
-import { store, ACTIONS, GUIDE_POS, type ActionId, type GuidePos, type RunKind } from './store.ts';
+import { store, ACTIONS, GUIDE_POS, BALL_SKINS, type ActionId, type GuidePos, type RunKind, type BallSkin } from './store.ts';
 import { t, fmt, fmtPct, setLang, getLang, type Key } from './i18n.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
@@ -685,6 +685,9 @@ function renderOverlay() {
       <p class="msg">${t('touch.intro')}</p>
       <h3>${t('touch.ghost')}</h3>
       <div class="grid2">${pick('touch-ghost', 'on', p.touchGhost, t('touch.ghost.on'), t('touch.ghost.on.d'))}${pick('touch-ghost', 'off', !p.touchGhost, t('touch.ghost.off'), t('touch.ghost.off.d'))}</div>
+      <h3>${t('skin.title')}</h3>
+      <div class="grid3">${BALL_SKINS.map((k) => `<div class="skinpick"><div class="vp" data-skin="${k}"></div>
+        <button class="btn small${p.ballSkin === k ? ' sel' : ''}" data-act="set-skin" data-v="${k}" aria-pressed="${p.ballSkin === k}">${t(`skin.${k}` as Key)}</button></div>`).join('')}</div>
       <p class="msg" style="margin-top:14px">${t('touch.using', now)}</p>
       <div class="row"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`;
   } else if (top === 'cars') {
@@ -806,6 +809,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     renderOverlay();
   },
   'set-car': (el) => { store.prefs.car = el.dataset.v as CarKind; store.savePrefs(); renderOverlay(); }, // round and score are untouched
+  'set-skin': (el) => { store.prefs.ballSkin = el.dataset.v as BallSkin; store.savePrefs(); renderOverlay(); },
   'guide-pos': (el) => { store.prefs.guidePos = el.dataset.v as GuidePos; store.savePrefs(); placeGuide(); renderOverlay(); },
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); setLang(store.prefs.lang); renderOverlay(); },
   restart: () => { overlays.length = 0; renderOverlay(); if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; },
@@ -992,6 +996,7 @@ function navigate() {
 // ---------- render ----------
 function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; playerPos?: Vec3; ghost?: { q: Quat; pos: Vec3 } | null; path?: Vec3 | null; tint?: Tint; zone?: { q: Quat; pct: number; err: number; final?: boolean; box?: boolean } | null; ball?: (BallView & { at: Vec3; patch?: boolean }) | null; ballFx?: boolean }) {
   scene.setCar(o.car ?? store.prefs.car);
+  scene.setBallSkin(store.prefs.ballSkin);
   scene.setEnv(o.env ?? true);
   scene.setPlayer(o.player ?? IDENT, o.player !== null, o.playerPos);
   scene.setGhost(o.ghost?.q ?? IDENT, o.ghost?.pos ?? [0, 0, 0], !!o.ghost);
@@ -1049,6 +1054,11 @@ function buildViews(): View[] {
       const i = Math.min(d.run.ticks, Math.floor(d.t)) * STATE_SIZE, s = d.run.states;
       views.push({ el: $('p-demoview'), cam: 'thumb', before: () => sceneState({ env: false, player: [s[i], s[i + 1], s[i + 2], s[i + 3]], ghost: { q: prac.target, pos: [0, 0, 0] } }) });
     }
+  }
+  if (overlays[overlays.length - 1] === 'touch') {
+    document.querySelectorAll<HTMLElement>('#overlay [data-skin]').forEach((el) => {
+      views.push({ el, cam: 'ballpick', before: () => scene.previewBall(el.dataset.skin as BallSkin, spin * 0.7) });
+    });
   }
   if (overlays[overlays.length - 1] === 'cars') {
     const q = qFromPYR(0, spin * 40, 0);
