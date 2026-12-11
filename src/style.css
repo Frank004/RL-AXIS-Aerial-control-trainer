@@ -84,7 +84,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .diag dt { color: var(--dim); font-family: var(--body); }
 .diag dd { margin: 0; }
 .carpick { display: grid; gap: 8px; }
-.skinpick .vp { height: 130px; }
+.skinpick { display: block; width: 100%; height: 130px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: rgba(10, 14, 28, .4); cursor: pointer; }
+.skinpick.sel { border-color: var(--ghost); box-shadow: inset 0 0 0 1px var(--ghost); }
 .carpick .vp { height: 190px; border: 1px solid var(--line); border-radius: 4px; background: rgba(10, 14, 28, .4); }
 .credits li { margin-bottom: 8px; line-height: 1.45; }
 .credits ul { padding-left: 18px; margin: 0; }

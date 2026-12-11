@@ -688,8 +688,7 @@ function renderOverlay() {
       <h3>${t('touch.ghost')}</h3>
       <div class="grid2">${pick('touch-ghost', 'on', p.touchGhost, t('touch.ghost.on'), t('touch.ghost.on.d'))}${pick('touch-ghost', 'off', !p.touchGhost, t('touch.ghost.off'), t('touch.ghost.off.d'))}</div>
       <h3>${t('skin.title')}</h3>
-      <div class="grid3">${BALL_SKINS.map((k) => `<div class="skinpick"><div class="vp" data-skin="${k}"></div>
-        <button class="btn small${p.ballSkin === k ? ' sel' : ''}" data-act="set-skin" data-v="${k}" aria-pressed="${p.ballSkin === k}">${t(`skin.${k}` as Key)}</button></div>`).join('')}</div>
+      <div class="grid3">${BALL_SKINS.map((k) => `<button class="vp skinpick${p.ballSkin === k ? ' sel' : ''}" data-act="set-skin" data-v="${k}" data-skin="${k}" aria-pressed="${p.ballSkin === k}" aria-label="${t(`skin.${k}` as Key)}" title="${t(`skin.${k}` as Key)}"></button>`).join('')}</div>
       <p class="msg" style="margin-top:14px">${t('touch.using', now)}</p>
       <div class="row"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`;
   } else if (top === 'cars') {
