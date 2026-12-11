@@ -207,8 +207,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .menu-col nav .btn { padding: 10px 12px; font-size: 15px; }
 }
 
-/* upright phone */
-@media (max-width: 600px) {
+/* upright phone or narrow tablet */
+@media (max-width: 860px) and (orientation: portrait) {
   .center { padding: max(10px, var(--sat)) max(10px, var(--sar)) max(10px, var(--sab)) max(10px, var(--sal)); }
   .card, .card.wide { width: 100%; padding: 18px; max-height: calc(100dvh - 20px); }
   .credits { overflow-wrap: anywhere; }
@@ -265,7 +265,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 }
 
 /* sideways phone: little height, so panels go to the sides and the middle stays for the car */
-@media (max-height: 520px) and (min-width: 560px) {
+@media (max-height: 520px) and (orientation: landscape) {
   .center { padding: max(8px, var(--sat)) max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal)); }
   .card, .card.wide { width: min(760px, 100%); max-height: calc(100dvh - 16px); padding: 14px 18px 18px; gap: 8px; }
   .card header { top: -14px; margin: -14px -18px 0; padding: 10px 18px 8px; }
@@ -288,7 +288,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .clock { min-width: 100px; margin: 0 auto; } .clock b { font-size: 26px; }
   .banner { font-size: 26px; top: 18%; } .banner.side { top: 56px; font-size: 24px; }
   /* guide: a narrow column on one side, whatever Settings says */
-  #padpanel { top: 50%; bottom: auto; left: auto; right: max(8px, var(--sar)); transform: translateY(-50%); width: auto; }
+  #padpanel { top: calc(max(6px, var(--sat)) + 46px); bottom: max(8px, var(--sab)); left: auto; right: max(8px, var(--sar)); transform: none; width: auto; display: flex; align-items: center; } /* under the HUD row, never over it */
+  .pad { max-height: 100%; overflow: hidden; }
   [data-guide=left] #padpanel { right: auto; left: max(8px, var(--sal)); }
   .pad { flex-direction: column; gap: 6px; width: 176px; padding: 10px; }
   .pad canvas { width: 92px; height: 92px; }
@@ -318,11 +319,16 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   /* review: both views side by side, the bar in one row */
   #review { padding: max(8px, var(--sat)) max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal)); gap: 6px; }
   .rev-views { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .rev-col { padding: 6px 8px; gap: 4px; } .rev-col .vp { min-height: 70px; }
+  #review { overflow: auto; } .rev-views { min-height: auto; } .rev-col { padding: 6px 8px; gap: 4px; } .rev-col .vp { min-height: 60px; }
   .rev-col .foot canvas { width: 56px; height: 56px; } .rev-col .foot .data { font-size: 12px; gap: 3px; }
   .rev-bar { padding: 6px 10px; gap: 4px; }
   /* summary */
   .tiles { grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { padding: 6px 10px; } .tile b { font-size: 20px; }
+}
+
+/* the shortest phones: a smaller stick so the three roll chips still fit beside the car */
+@media (max-height: 360px) and (orientation: landscape) {
+  .pad canvas { width: 68px; height: 68px; } .pad .text { min-height: 40px; }
 }
 
 /* fingers, not pointers: bigger targets, no sticky hover or focus ring after a tap, no zoom on inputs */
@@ -332,10 +338,11 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   input[type=checkbox] { width: 24px; height: 24px; }
   input[type=number], select { font-size: 16px; min-height: 40px; }
   input[type=range] { min-height: 40px; }
-  .nav-on:not(:focus-visible) { outline: none; }
-  .navhint { display: none; }
-  .chips .kbd { display: none; }
-  #menu-device.nopad { color: var(--amber); }
+  /* after a tap the ring would stick to the tapped button; the next pad or keyboard move brings it back */
+  html.touching .nav-on:not(:focus-visible) { outline: none; }
+  /* with no controller there is nothing the hints or the chip labels could name */
+  html.nopad .navhint, html.nopad .chips .kbd { display: none; }
+  html.nopad #menu-device { color: var(--amber); }
 }
 
 /* entrances: a screen change only (see enterScreen). Transform/opacity on children, never on

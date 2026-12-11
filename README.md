@@ -47,8 +47,8 @@ the top, the stick guide is a low bar along the bottom and the result comes up a
 the bottom, with the car in between. Held sideways, the guide is a column on one side (the
 side chosen in Settings; "Bottom" counts as right), the result is a column on the other, the
 menu lists its options in two columns and the review keeps both views side by side. Long
-menus scroll with the title and Back pinned. Touch targets are at least 40 px, the keyboard
-hints are hidden, and the Hint button of Brief help mode stays in the guide. Play still needs
+menus scroll with the title and Back pinned. Touch targets are at least 40 px, the menu
+hints are hidden until a controller is found, and the Hint button of Brief help mode stays in the guide. Play still needs
 a controller: pair one over Bluetooth, and the menu says so until one is found.
 
 ## How it is built

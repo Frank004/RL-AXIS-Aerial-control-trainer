@@ -187,6 +187,7 @@ function clearEnter() {
 const touchOnly = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 function deviceLine(): string {
   const k = controller.deviceKind();
+  document.documentElement.classList.toggle('nopad', !k);
   return k ? t(`dev.${k}` as Key) : t(touchOnly() ? 'dev.touchNone' : 'dev.none');
 }
 
@@ -205,7 +206,7 @@ function renderMenu() {
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
     </nav>
     <div class="meta"><span>${t('menu.record')} · ${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}: <b class="num">${store.getRecord(p.level, p.guideMode)}</b></span>
-    <span id="menu-device" class="${controller.deviceKind() ? '' : 'nopad'}">${deviceLine()}</span><span class="dim navhint">${navHint()}</span></div>
+    <span id="menu-device">${deviceLine()}</span><span class="dim navhint">${navHint()}</span></div>
   </div>
   <aside class="corner"><strong>${t('credits.by')}</strong><button class="link" data-act="credits">${t('credits.sources')}</button></aside>`;
   focusFirst($('menu'));
@@ -459,7 +460,7 @@ function renderPractice() {
   $('practice').innerHTML = `<div class="panel${prac.collapsed ? ' collapsed' : ''}">
     <div class="phead"><h2>${t('prac.title')}</h2><button class="btn small" data-act="p-toggle" aria-label="${t('prac.toggle')}" aria-expanded="${!prac.collapsed}">${prac.collapsed ? '▾' : '▴'}</button></div>
     <h3>${t('prac.library')}</h3>
-    <select id="p-lib" data-in="lib" style="width:100%">${POSE_LIBRARY.map((p, i) => `<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`).join('')}</select>
+    <select id="p-lib" data-in="lib" style="width:100%" data-focus>${POSE_LIBRARY.map((p, i) => `<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`).join('')}</select>
     <h3>${t('prac.editor')}</h3>
     ${s(0, 'prac.pitch')}${s(1, 'prac.yaw')}${s(2, 'prac.roll')}
     <p id="p-est" class="msg"></p>
@@ -975,6 +976,7 @@ function navigate() {
   const step = (delta: number) => { cur = items[((cur ? items.indexOf(cur) : -1) + delta + items.length) % items.length]; markNav(cur!); };
   const vert = (dirs.down ? 1 : 0) - (dirs.up ? 1 : 0);
   const horiz = (dirs.right ? 1 : 0) - (dirs.left ? 1 : 0);
+  if (vert || horiz || cycle || confirm) document.documentElement.classList.remove('touching'); // the pad or keyboard is in hand again: the ring comes back
   if (vert) step(vert);
   if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }
   else if (horiz) step(horiz);
@@ -1012,9 +1014,11 @@ function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; pla
 }
 const STATIC_GHOST: Vec3 = [-5.2, 0.6, 2];
 /** A screen taller than it is wide: the panels stack at the top and the scene is pushed down. */
-const upright = () => innerHeight > innerWidth;
+const UPRIGHT = matchMedia('(max-width: 860px) and (orientation: portrait)');
+const upright = () => UPRIGHT.matches;
 /** A phone held sideways: the menu list fills the left, so the cars move right (same test as the stylesheet). */
-const sideways = () => innerHeight <= 520 && innerWidth >= 560;
+const SIDEWAYS = matchMedia('(max-height: 520px) and (orientation: landscape)');
+const sideways = () => SIDEWAYS.matches;
 
 function buildViews(): View[] {
   const views: View[] = [];
@@ -1163,6 +1167,7 @@ export function boot() {
   $('load-retry').addEventListener('click', loadAll);
 
   const ui = $('ui');
+  ui.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.documentElement.classList.add('touching'); });
   ui.addEventListener('focusin', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLElement) || !el.matches('button, input, select, a')) return;
@@ -1183,7 +1188,7 @@ export function boot() {
   controller.onDisconnect = () => pause('pause.disc');
   controller.onChange = () => {
     const d = document.getElementById('menu-device');
-    if (d && screen === 'menu') { d.textContent = deviceLine(); d.classList.toggle('nopad', !controller.deviceKind()); }
+    if (d && screen === 'menu') d.textContent = deviceLine(); else deviceLine();
     if (overlays[overlays.length - 1] === 'settings' && !controller.capturing) renderOverlay();
     padKey = '';
   };
