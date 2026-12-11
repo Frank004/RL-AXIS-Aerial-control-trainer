@@ -314,7 +314,7 @@ export class Scene3D {
    */
   private makeBall() {
     const { geo, seams } = ballGeometry();
-    // The map multiplies the vertex colours: white hexagons show it, black pentagons stay black.
+    // The map multiplies the vertex colours: the pentagons show it once painted white, the hexagons read a white pixel.
     const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.skinMaps.classic, vertexColors: true, roughness: 0.45, metalness: 0.05, transparent: true }));
     const lines = new THREE.LineSegments(seams, new THREE.LineBasicMaterial({ color: BALL.line, transparent: true, opacity: 0.8 }));
     lines.scale.setScalar(1.004);
@@ -338,7 +338,11 @@ export class Scene3D {
     let map = this.skinMaps[skin];
     if (!map) { this.loadSkin(skin as Exclude<BallSkin, 'classic'>); map = this.skinMaps.classic!; }
     for (const g of [this.ball, this.ballOut]) ((g.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).map = map;
+    // Both balls share the geometry, so this paints the pentagons of both: black on the classic ball, white under a flag.
+    const want = map === this.skinMaps.classic ? BLACK : WHITE;
+    if (this.pentPaint !== want) { this.pentPaint = want; paintPentagons(ballGeometry(), want); }
   }
+  private pentPaint = BLACK;
   private loadSkin(skin: Exclude<BallSkin, 'classic'>) {
     this.skinMaps[skin] = this.skinMaps.classic; // one request only
     const img = new Image();
@@ -565,7 +569,10 @@ export class Scene3D {
   }
 }
 
-let ballGeo: { geo: THREE.BufferGeometry; seams: THREE.BufferGeometry } | null = null;
+let ballGeo: { geo: THREE.BufferGeometry; seams: THREE.BufferGeometry; pentVerts: number } | null = null;
+const WHITE = [0.94, 0.95, 0.98], BLACK = [0.08, 0.09, 0.13];
+/** A pentagon's bounding box with one corner up, in units of its circumradius. */
+const COS36 = Math.cos(Math.PI / 5), PENT_W = 2 * Math.sin((2 * Math.PI) / 5), PENT_H = 1 + COS36;
 /**
  * Truncated icosahedron on the unit sphere: 60 corners, 12 pentagons, 20 hexagons, 90 seams.
  * Each panel is fanned from its centre and split twice more, every point pushed back onto the
@@ -596,10 +603,9 @@ function ballGeometry() {
     panels.push({ idx: [i, j, k].flatMap((a) => [i, j, k].filter((b) => b !== a).map((b) => cornerAt.get(`${a}-${b}`)!)), black: false });
   }
   const pos: number[] = [], col: number[] = [], uv: number[] = [], seam: number[] = [];
-  const WHITE = [0.94, 0.95, 0.98], BLACK = [0.08, 0.09, 0.13];
-  // Texture frame of the panel being built: a hexagon's bounding box (2R across a pair of
-  // corners, root-3 R the other way) maps onto the whole texture; a pentagon reads one pixel of
-  // the white band above the flag, so its black is not tinted by whatever sits at the flag's middle.
+  let pentVerts = -1;
+  // Texture frame of the panel being built: a pentagon's bounding box, one corner up, maps onto
+  // the whole texture; a hexagon reads one pixel of the white band above the flag.
   let frame: ((p: THREE.Vector3) => [number, number]) | null = null;
   const push = (p: THREE.Vector3, c: number[]) => { const n = p.clone().normalize(); pos.push(n.x, n.y, n.z); col.push(...c); uv.push(...(frame ? frame(p) : [0.5, 0.99])); };
   const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: number[], depth = 2) => {
@@ -619,8 +625,10 @@ function ballGeometry() {
     const sorted = pts.map((p) => ({ p, a: Math.atan2(p.clone().sub(centre).dot(v), p.clone().sub(centre).dot(u)) })).sort((x, y) => x.a - y.a).map((x) => x.p);
     const c = black ? BLACK : WHITE;
     const R = pts[0].distanceTo(centre);
-    // Seen from outside, u points right and v up, so the flag is not mirrored.
-    frame = black ? null : (p) => { const d = p.clone().sub(centre); return [0.5 + d.dot(u) / (2 * R), 0.5 + d.dot(v) / (Math.sqrt(3) * R)]; };
+    // Pentagon frame: corner pts[0] points up (v2 = u), so right is u2 = -v. Seen from outside,
+    // u2 points right and v2 up, so the flag is not mirrored. The box is 2 sin 72° wide and 1 + cos 36° tall.
+    frame = !black ? null : (p) => { const d = p.clone().sub(centre); return [0.5 - d.dot(v) / (PENT_W * R), (d.dot(u) + COS36 * R) / (PENT_H * R)]; };
+    if (!black && pentVerts < 0) pentVerts = pos.length / 3; // pentagons come first: their vertices are a prefix
     for (let i = 0; i < sorted.length; i++) {
       const a = sorted[i], b = sorted[(i + 1) % sorted.length];
       tri(centre, a, b, c);
@@ -643,8 +651,14 @@ function ballGeometry() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   const seams = new THREE.BufferGeometry();
   seams.setAttribute('position', new THREE.Float32BufferAttribute(seam, 3));
-  ballGeo = { geo, seams };
+  ballGeo = { geo, seams, pentVerts };
   return ballGeo;
+}
+/** Vertex colour of the pentagons: black on the classic ball, white under a flag so the print shows true. */
+function paintPentagons(g: { geo: THREE.BufferGeometry; pentVerts: number }, c: number[]) {
+  const a = g.geo.getAttribute('color') as THREE.BufferAttribute;
+  for (let i = 0; i < g.pentVerts; i++) a.setXYZ(i, c[0], c[1], c[2]);
+  a.needsUpdate = true;
 }
 
 function whiteTexture(): THREE.Texture {
@@ -653,11 +667,11 @@ function whiteTexture(): THREE.Texture {
   return t;
 }
 /**
- * A hexagon's texture: the flag, at its own proportions, as wide as the panel's bounding box
- * and centred on white. The box is 2 : root 3, so the top and bottom corners of the panel stay white.
+ * A pentagon's texture: the flag, at its own proportions, as wide as the panel's bounding box
+ * and centred on white, so the top corner and the bottom edge of the panel stay white.
  */
 function flagTexture(img: HTMLImageElement, anisotropy: number): THREE.Texture {
-  const W = 1024, H = Math.round((W * Math.sqrt(3)) / 2);
+  const W = 1024, H = Math.round((W * PENT_H) / PENT_W);
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
