@@ -242,7 +242,7 @@ function updateHud() {
   const set = (id: string, v: string) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
   if (match && round.kind === 'arcade') {
     set('h-round', match.endless ? String(match.idx + 1) : `${match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-score', String(match.scorer.score));
-    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless && match.endless.lives > 0 ? match.scorer.score : 0))); // an infinite run never sets the record
+    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless && match.endless.lives > 0 && !match.boost ? match.scorer.score : 0))); // an infinite or boosted run never sets the record
     if (match.endless) {
       const lives = match.endless.lives, left = Math.max(0, lives - match.endless.misses);
       set('h-level', t(`level.${match.spec.level}` as Key)); set('h-lives', lives > 0 ? '●'.repeat(left) + '○'.repeat(lives - left) : '∞');
@@ -409,7 +409,8 @@ function showSummary() {
     ${m.endless ? `<h3>${t('sum.board')}${m.isNewRecord ? ` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
     ${board.length === 0 ? `<p class="msg">${t('sum.emptyBoard')}</p>` : `<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th>${t('sum.reached')}</th><th>${t('sum.best')}</th><th>${t('sum.date')}</th></tr></thead>
     <tbody>${board.map((b, i) => `<tr class="${i === m.endless!.rank ? 'me' : ''}"><td>${i + 1}</td><td>${b.score}</td><td>${b.waves}</td><td>${t(`level.${b.level}` as Key)}</td><td>${b.bestStreak}</td><td>${i === m.endless!.rank ? t('sum.thisRun') : day(b.date)}</td></tr>`).join('')}</tbody></table>`}
-    ${m.boost ? `<p class="msg">${t('sum.boostUnranked')}</p>` : !ranked ? `<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
+    ${m.boost ? '' : !ranked ? `<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
+    ${m.boost ? `<p class="msg">${t('sum.boostUnranked')}</p>` : ''}
     <div class="rounds">${m.scorer.results.slice(-40).map((r) => `<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`).join('')}</div>
     <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
     <div class="row">
@@ -519,7 +520,7 @@ function updatePractice(dt: number) {
     if (prac.cal && prac.cal.samples.length < TICK_RATE * 120) {
       prac.cal.samples.push({
         t: +(prac.tick * DT).toFixed(5), rawStick: [controller.diag.rawX, controller.diag.rawY], effStick: [eff.ex, eff.ey],
-        rollLeft: raw.rollLeft, rollRight: raw.rollRight, airRoll: raw.airRoll, controls: [eff.pitch, eff.yaw, eff.roll],
+        rollLeft: raw.rollLeft, rollRight: raw.rollRight, airRoll: raw.airRoll, boost: prac.boosting, controls: [eff.pitch, eff.yaw, eff.roll],
         angVel: [prac.state[4], prac.state[5], prac.state[6]], quat: Array.from(prac.state.slice(0, 4)), errorDeg: angleBetweenDeg(stateQuat(prac.state), prac.target),
       });
     }
@@ -822,7 +823,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     if (on === store.prefs.boost) return;
     store.prefs.boost = on; store.savePrefs();
     if (screen === 'arcade' && match) { overlays.length = 0; renderOverlay(); if (match.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; } // a run is either boosted or not, from its first pose
-    else { if (screen === 'practice') { prac.boost = makeBoost(); renderPractice(); } renderOverlay(); }
+    else { if (screen === 'practice') { if (round) { round = null; setScreen('practice'); estimate(); } prac.boost = makeBoost(); prac.boosting = false; renderPractice(); } renderOverlay(); }
   },
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
@@ -1173,7 +1174,7 @@ function frame(now: number) {
   else if (screen === 'practice') updatePractice(dt);
   if (screen === 'menu' || screen === 'summary') { if (!store.prefs.reducedMotion) updateShowcase(dt); }
   controller.flushEdges();
-  scene.setBoost(overlays.length ? false : review ? review.rec.boostAt(Math.floor(review.t)) : round ? round.phase === 'active' && round.sim.boosting : screen === 'practice' && prac.boosting);
+  scene.setBoost(overlays.length || review ? false : round ? round.phase === 'active' && round.sim.boosting : screen === 'practice' && prac.boosting); // the review draws the same car twice (attempt and correction), so no flame there
   scene.render(buildViews());
   placeBallTag();
   requestAnimationFrame(frame);

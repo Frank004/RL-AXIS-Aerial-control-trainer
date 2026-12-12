@@ -53,6 +53,7 @@ class Controller {
     addEventListener('keydown', (e) => {
       if (this.capturing) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) e.preventDefault();
+      if (this.isActionKey(e)) e.preventDefault();
       if (!e.repeat) {
         this.lastDevice = 'keyboard';
         for (const a of ACTIONS) if (store.profile.keys[a] === e.code) this.edges.add(a);
@@ -69,12 +70,19 @@ class Controller {
       }
       this.keys.add(e.code);
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
     addEventListener('gamepadconnected', (e) => { if (this.padIndex === null) this.padIndex = e.gamepad.index; this.onChange?.(); });
     addEventListener('gamepaddisconnected', (e) => {
       if (e.gamepad.index === this.padIndex) { this.padIndex = null; this.clear(); this.onDisconnect?.(); }
       this.onChange?.();
     });
+  }
+
+  /** A key bound to a play action, pressed over a button or select: it must play, not click or open the control. A text or number box keeps its keys. */
+  private isActionKey(e: KeyboardEvent): boolean {
+    const el = e.target;
+    if (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(el.type)) return false;
+    return ACTIONS.some((a) => store.profile.keys[a] === e.code && a !== 'pause' && a !== 'hint');
   }
 
   pad(): Gamepad | null {

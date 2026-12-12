@@ -89,9 +89,11 @@ never moves the car, so its boost is our own experiment: while the boost fires, 
 torque and the 5.5 rad/s cap are both scaled by `BOOST_ROTATION_GAIN` (1.25) in
 `src/core/physics.ts`. The meter itself is the RocketSim one: 100 units, 100/3 per second,
 0.1 s minimum burn, full at the start of every pose; free practice recharges it
-(10 per second after 0.25 s). The guide plans with the boost the player is holding, the
-review replays it, and a run played with boost on is logged but never sets a record or
-enters a top-score board. With the option off every result is bit-identical to before.
+(10 per second after 0.25 s). The guide plans with the boost the player is holding; the
+review shows the boosted attempt as recorded, while its correction branch is planned without
+boost. A run played with boost on is logged but never sets a record or enters a top-score
+board. When the boost ends, the cap drops back to 5.5 rad/s on the next tick, so a spin
+faster than that is clipped at once: a feel choice to revisit. With the option off every result is bit-identical to before.
 - A round passes from a 90% match, on every difficulty: 18° of total orientation error,
   the safe zone. Shown percentages round down, so a miss never reads 90%. The see-through box around your car shows
   it; the box is a visual aid and the angle is the rule.
