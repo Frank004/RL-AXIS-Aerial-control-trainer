@@ -1,3 +1,4 @@
+import { DynamicResolution } from './dynres.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -86,13 +87,15 @@ export class Scene3D {
   private view = new THREE.PerspectiveCamera(42, 1, 0.1, 1800);
   private viewCam: CamId | null = null;
   private themeKey = 'default';
+  private dynRes = new DynamicResolution();
+  private lastRenderAt = 0;
   /** Off (reduced motion): the camera cuts between views instead of flying. */
   motion = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
     this.scene.fog = new THREE.Fog(COLORS.bg, 40, 130);
@@ -575,7 +578,23 @@ export class Scene3D {
    * WebGL canvas and copied into a 2D canvas inside their element, so they sit above the
    * HTML panels. Full-screen views are drawn last.
    */
+  /** Share of full resolution being drawn right now (1 = full); below 1 the machine is struggling. */
+  get resolutionScale(): number {
+    return this.dynRes.scale;
+  }
+
+  /** The sharpest pixel ratio drawn: the display's own, capped at 2. */
+  private fullPixelRatio(): number {
+    return Math.min(devicePixelRatio, 2);
+  }
+
   render(views: View[]) {
+    // Draw fewer pixels when frames run long, so slower graphics hardware keeps its frame rate.
+    const now = performance.now();
+    if (this.dynRes.update(now - this.lastRenderAt)) {
+      this.renderer.setPixelRatio(Math.max(0.5, this.fullPixelRatio() * this.dynRes.scale));
+    }
+    this.lastRenderAt = now;
     this.updateFx();
     const r = this.renderer, pr = r.getPixelRatio();
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;

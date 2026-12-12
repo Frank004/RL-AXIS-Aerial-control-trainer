@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { RING_GEOM, type IceObstacle, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
+import { RING_GEOM, type RingsLevel, type RingsMapId } from '../../core/rings/index.ts';
+import { REDWOOD_TOP, worldKit } from './rings-props.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -145,197 +146,80 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
   },
 };
 
+/** Name of the ground-clutter mesh: the first thing dropped when a machine struggles. */
+export const GROUND_CLUTTER = 'ground-clutter';
+
+/** Stable 0..1 value from two numbers: scenery variation never touches the course generator. */
+function hash2(a: number, b: number): number {
+  const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+}
+
 /**
- * Populates lightweight instanced scenery for each world (2-4 draw calls total per level)
- * so every biome looks rich while staying locked at 60-120 FPS in the browser.
+ * Populates the instanced scenery of a level: four detailed landmark models per world plus one
+ * layer of low ground clutter (5 draw calls in all, whatever the number of props). The models
+ * are cached per world, so a level load only writes instance matrices.
  */
-export function buildWorldScenery(mapId: RingsMapId, props: readonly WorldProp[], target: THREE.Group): void {
-  if (!props.length) return;
+export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void {
+  const kit = worldKit(level.mapId);
   const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
 
-  if (mapId === 'beach') {
-    // 1. Sandy atoll islands + coastal rock stacks
-    const islandProps = props.filter((p) => p.variant < 0.72);
-    const rockProps = props.filter((p) => p.variant >= 0.72);
-
-    if (islandProps.length) {
-      const sandGeo = new THREE.CylinderGeometry(0.65, 1.0, 1, 7);
-      const sandMat = new THREE.MeshStandardMaterial({ color: 0xdec082, roughness: 0.85, flatShading: true });
-      const sandInst = new THREE.InstancedMesh(sandGeo, sandMat, islandProps.length);
-
-      const trunkGeo = new THREE.CylinderGeometry(0.45, 0.9, 1, 6);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5436, roughness: 0.9, flatShading: true });
-      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, islandProps.length);
-
-      const crownGeo = new THREE.ConeGeometry(1, 0.55, 7);
-      const crownMat = new THREE.MeshStandardMaterial({ color: 0x2ea85a, roughness: 0.65, flatShading: true });
-      const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, islandProps.length);
-
-      islandProps.forEach((p, i) => {
-        const duneH = 4 + (p.variant * 8);
-        dummy.position.set(p.pos[0], RING_GEOM.waterY + duneH * 0.35, p.pos[2]);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(p.radius * 0.95, duneH, p.radius * 0.95);
-        dummy.updateMatrix();
-        sandInst.setMatrixAt(i, dummy.matrix);
-
-        // Palm tree anchored slightly off center on the island
-        const treeH = 14 + p.height * 0.25;
-        const lean = 0.14;
-        dummy.position.set(p.pos[0] + Math.cos(p.yaw) * p.radius * 0.2, RING_GEOM.waterY + duneH * 0.7 + treeH * 0.5, p.pos[2] + Math.sin(p.yaw) * p.radius * 0.2);
-        dummy.rotation.set(lean * Math.sin(p.yaw), p.yaw, lean * Math.cos(p.yaw));
-        dummy.scale.set(1.2, treeH, 1.2);
-        dummy.updateMatrix();
-        trunkInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(
-          p.pos[0] + Math.cos(p.yaw) * (p.radius * 0.2 + treeH * lean),
-          RING_GEOM.waterY + duneH * 0.7 + treeH + 1.2,
-          p.pos[2] + Math.sin(p.yaw) * (p.radius * 0.2 + treeH * lean),
-        );
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(7.5 + p.variant * 4, 8, 7.5 + p.variant * 4);
-        dummy.updateMatrix();
-        crownInst.setMatrixAt(i, dummy.matrix);
-      });
-      sandInst.instanceMatrix.needsUpdate = true;
-      trunkInst.instanceMatrix.needsUpdate = true;
-      crownInst.instanceMatrix.needsUpdate = true;
-      target.add(sandInst, trunkInst, crownInst);
-    }
-
-    if (rockProps.length) {
-      const rockGeo = new THREE.ConeGeometry(1, 1, 6);
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f7c82, roughness: 0.8, flatShading: true });
-      const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockProps.length);
-      rockProps.forEach((p, i) => {
-        dummy.position.set(p.pos[0], RING_GEOM.waterY + p.height * 0.35, p.pos[2]);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(p.radius * 0.75, p.height * 0.75, p.radius * 0.75);
-        dummy.updateMatrix();
-        rockInst.setMatrixAt(i, dummy.matrix);
-      });
-      rockInst.instanceMatrix.needsUpdate = true;
-      target.add(rockInst);
-    }
-    return;
+  // 1. Landmarks: each prop picks a model by its variant and is clamped to a natural proportion.
+  const groups: (typeof level.props)[] = kit.props.map(() => []);
+  for (const p of level.props) {
+    const idx = kit.props.findIndex((m) => p.variant < m.upTo);
+    groups[idx < 0 ? kit.props.length - 1 : idx].push(p);
   }
-
-  if (mapId === 'forest') {
-    const treeProps = props.filter((p) => p.variant < 0.78);
-    const boulderProps = props.filter((p) => p.variant >= 0.78);
-
-    if (treeProps.length) {
-      const trunkGeo = new THREE.CylinderGeometry(0.45, 0.85, 1, 6);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x573923, roughness: 0.9, flatShading: true });
-      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeProps.length);
-
-      const lowerGeo = new THREE.ConeGeometry(1, 1, 6);
-      const lowerMat = new THREE.MeshStandardMaterial({ color: 0x1b5731, roughness: 0.75, flatShading: true });
-      const lowerInst = new THREE.InstancedMesh(lowerGeo, lowerMat, treeProps.length);
-
-      const upperGeo = new THREE.ConeGeometry(0.8, 1, 6);
-      const upperMat = new THREE.MeshStandardMaterial({ color: 0x2c7846, roughness: 0.7, flatShading: true });
-      const upperInst = new THREE.InstancedMesh(upperGeo, upperMat, treeProps.length);
-
-      treeProps.forEach((p, i) => {
-        const trunkH = p.height * 0.45;
-        const canopyW = p.radius * 0.55;
-        const canopyH = p.height * 0.55;
-
-        dummy.position.set(p.pos[0], RING_GEOM.waterY + trunkH * 0.5, p.pos[2]);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(canopyW * 0.25, trunkH, canopyW * 0.25);
-        dummy.updateMatrix();
-        trunkInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(p.pos[0], RING_GEOM.waterY + trunkH + canopyH * 0.35, p.pos[2]);
-        dummy.scale.set(canopyW, canopyH * 0.75, canopyW);
-        dummy.updateMatrix();
-        lowerInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(p.pos[0], RING_GEOM.waterY + trunkH + canopyH * 0.82, p.pos[2]);
-        dummy.scale.set(canopyW * 0.85, canopyH * 0.65, canopyW * 0.85);
-        dummy.updateMatrix();
-        upperInst.setMatrixAt(i, dummy.matrix);
-      });
-      trunkInst.instanceMatrix.needsUpdate = true;
-      lowerInst.instanceMatrix.needsUpdate = true;
-      upperInst.instanceMatrix.needsUpdate = true;
-      target.add(trunkInst, lowerInst, upperInst);
-    }
-
-    if (boulderProps.length) {
-      const bGeo = new THREE.DodecahedronGeometry(1, 0);
-      const bMat = new THREE.MeshStandardMaterial({ color: 0x4b5c50, roughness: 0.88, flatShading: true });
-      const bInst = new THREE.InstancedMesh(bGeo, bMat, boulderProps.length);
-      boulderProps.forEach((p, i) => {
-        const r = p.radius * 0.52;
-        dummy.position.set(p.pos[0], RING_GEOM.waterY + r * 0.55, p.pos[2]);
-        dummy.rotation.set(p.variant * 1.4, p.yaw, 0);
-        dummy.scale.set(r, r * 0.75, r);
-        dummy.updateMatrix();
-        bInst.setMatrixAt(i, dummy.matrix);
-      });
-      bInst.instanceMatrix.needsUpdate = true;
-      target.add(bInst);
-    }
-    return;
-  }
-
-  if (mapId === 'fire') {
-    // Jagged volcanic peaks with glowing lava crater rims
-    const peakGeo = new THREE.CylinderGeometry(0.24, 1.0, 1, 6);
-    const peakMat = new THREE.MeshStandardMaterial({
-      color: 0x291a1d,
-      emissive: 0x260804,
-      emissiveIntensity: 0.45,
-      roughness: 0.75,
-      flatShading: true,
-    });
-    const peakInst = new THREE.InstancedMesh(peakGeo, peakMat, props.length);
-
-    const craterGeo = new THREE.CylinderGeometry(0.22, 0.25, 0.08, 6);
-    const craterMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
-    const craterInst = new THREE.InstancedMesh(craterGeo, craterMat, props.length);
-
-    props.forEach((p, i) => {
-      const h = p.height * 1.1;
-      dummy.position.set(p.pos[0], RING_GEOM.waterY + h * 0.46, p.pos[2]);
+  kit.props.forEach((model, m) => {
+    const list = groups[m];
+    if (!list.length) return;
+    const inst = new THREE.InstancedMesh(model.geometry, kit.material, list.length);
+    list.forEach((p, i) => {
+      const r = p.radius * model.spread; // never wider than the prop's cleared footprint
+      const h = Math.max(r * model.aspect[0], Math.min(r * model.aspect[1], p.height));
+      dummy.position.set(p.pos[0], RING_GEOM.waterY - 0.25, p.pos[2]);
       dummy.rotation.set(0, p.yaw, 0);
-      dummy.scale.set(p.radius, h, p.radius);
+      dummy.scale.set(r, h, r);
       dummy.updateMatrix();
-      peakInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(p.pos[0], RING_GEOM.waterY + h * 0.96, p.pos[2]);
-      dummy.scale.set(p.radius * 0.96, 12, p.radius * 0.96);
-      dummy.updateMatrix();
-      craterInst.setMatrixAt(i, dummy.matrix);
+      inst.setMatrixAt(i, dummy.matrix);
+      const light = 0.86 + hash2(p.pos[0], p.pos[2]) * 0.2;
+      const warm = (hash2(p.pos[2], p.yaw) - 0.5) * 0.08;
+      inst.setColorAt(i, tint.setRGB(light * (1 + warm), light, light * (1 - warm)));
     });
-    peakInst.instanceMatrix.needsUpdate = true;
-    craterInst.instanceMatrix.needsUpdate = true;
-    target.add(peakInst, craterInst);
-    return;
-  }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    target.add(inst);
+  });
 
-  // Default: Ice — faceted glacial icebergs
-  const bergGeo = new THREE.ConeGeometry(1, 1, 5);
-  const bergMat = new THREE.MeshStandardMaterial({
-    color: 0x6ea8cf,
-    roughness: 0.55,
-    metalness: 0.08,
-    flatShading: true,
+  // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars). It stays
+  //    under a couple of units tall, below the camera floor, and clear of the platform columns.
+  const spots: [number, number, number, number][] = [];
+  level.rings.forEach((ring, i) => {
+    for (let k = 0; k < 4; k++) {
+      const ang = hash2(i * 3.1 + k, level.number * 1.7) * Math.PI * 2;
+      const dist = 16 + hash2(i + k * 5.3, level.number + 9) * 82;
+      const x = ring.center[0] + Math.cos(ang) * dist;
+      const z = ring.center[2] + Math.sin(ang) * dist;
+      const size = 4.5 + hash2(x, z) * 7;
+      const blocked = level.platforms.some((pl) => Math.hypot(x - pl.center[0], z - pl.center[2]) < Math.hypot(pl.halfWidth, pl.halfLength) + size + 4)
+        || level.obstacles.some((ob) => Math.hypot(x - ob.base[0], z - ob.base[2]) < ob.baseRadius * 1.3 + size);
+      if (!blocked) spots.push([x, z, size, ang * 3]);
+    }
   });
-  const inst = new THREE.InstancedMesh(bergGeo, bergMat, props.length);
-  props.forEach((b, i) => {
-    dummy.position.set(b.pos[0], b.pos[1] + b.height * 0.42, b.pos[2]);
-    dummy.rotation.set(0, b.yaw, 0);
-    dummy.scale.set(b.radius, b.height, b.radius);
-    dummy.updateMatrix();
-    inst.setMatrixAt(i, dummy.matrix);
-  });
-  inst.instanceMatrix.needsUpdate = true;
-  target.add(inst);
+  if (spots.length) {
+    const inst = new THREE.InstancedMesh(kit.scatter, kit.material, spots.length);
+    spots.forEach(([x, z, size, yaw], i) => {
+      dummy.position.set(x, RING_GEOM.waterY, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(size, 1, size);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.name = GROUND_CLUTTER;
+    target.add(inst);
+  }
 }
 
 export interface CameraOccluder {
@@ -347,64 +231,28 @@ export interface CameraOccluder {
   radius: number;
 }
 
-/** Builds themed hazard pillars (sea rocks, ice spires, giant redwood trunks, or obsidian magma spikes). */
-export function buildWorldObstacles(
-  mapId: RingsMapId,
-  obstacles: readonly IceObstacle[],
-  target: THREE.Group,
-  occluders: CameraOccluder[],
-): void {
-  if (!obstacles.length) return;
-
-  if (mapId === 'forest') {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3b22, roughness: 0.88, flatShading: true });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x25693c, roughness: 0.72, flatShading: true });
-    for (const ob of obstacles) {
-      const grp = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(ob.baseRadius * 0.55, ob.baseRadius, ob.height, 7), trunkMat);
-      trunk.position.set(ob.base[0], ob.base[1] + ob.height / 2, ob.base[2]);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(ob.baseRadius * 1.45, ob.baseRadius * 2.4, 6), leafMat);
-      cap.position.set(ob.base[0], ob.base[1] + ob.height + ob.baseRadius * 0.9, ob.base[2]);
-      grp.add(trunk, cap);
-      target.add(grp);
-      occluders.push({
-        obj: grp,
-        x: ob.base[0],
-        z: ob.base[2],
-        minY: ob.base[1],
-        maxY: ob.base[1] + ob.height + ob.baseRadius * 2.1,
-        radius: ob.baseRadius * 1.5,
-      });
-    }
-    return;
-  }
-
-  const style =
-    mapId === 'beach'
-      ? { color: 0x7a7669, emissive: 0x1a1814, intensity: 0.15 }
-      : mapId === 'fire'
-        ? { color: 0x26171a, emissive: 0x8a2208, intensity: 0.65 }
-        : { color: 0x8ad8ff, emissive: 0x0e3854, intensity: 0.35 };
-
-  const mat = new THREE.MeshStandardMaterial({
-    color: style.color,
-    emissive: style.emissive,
-    emissiveIntensity: style.intensity,
-    roughness: 0.35,
-    metalness: mapId === 'fire' ? 0.25 : 0.12,
-    flatShading: true,
-  });
-  for (const ob of obstacles) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(ob.baseRadius, ob.height, 6), mat);
-    cone.position.set(ob.base[0], ob.base[1] + ob.height / 2, ob.base[2]);
-    target.add(cone);
+/**
+ * Builds the themed hazard spires (sea stacks, ice crystals, redwoods, lava spikes). Each one is
+ * its own mesh, because the camera hides them one by one, but they all share two cached
+ * models and one material. The models follow the collision cone (see `lathe`).
+ */
+export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occluders: CameraOccluder[]): void {
+  if (!level.obstacles.length) return;
+  const kit = worldKit(level.mapId);
+  const forest = level.mapId === 'forest';
+  level.obstacles.forEach((ob, i) => {
+    const mesh = new THREE.Mesh(kit.obstacles[i % kit.obstacles.length], kit.material);
+    mesh.position.set(ob.base[0], ob.base[1], ob.base[2]);
+    mesh.rotation.y = hash2(ob.base[0], ob.base[2]) * Math.PI * 2;
+    mesh.scale.set(ob.baseRadius, ob.height, ob.baseRadius);
+    target.add(mesh);
     occluders.push({
-      obj: cone,
+      obj: mesh,
       x: ob.base[0],
       z: ob.base[2],
       minY: ob.base[1],
-      maxY: ob.base[1] + ob.height,
-      radius: ob.baseRadius,
+      maxY: ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
+      radius: ob.baseRadius * (forest ? 1.5 : 1.15),
     });
-  }
+  });
 }
