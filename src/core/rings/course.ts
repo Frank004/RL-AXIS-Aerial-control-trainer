@@ -201,6 +201,14 @@ function normalize3(v: Vec3): Vec3 {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
+function dist2DSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const abx = bx - ax, abz = bz - az;
+  const ab2 = abx * abx + abz * abz;
+  if (ab2 < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / ab2));
+  return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
+}
+
 function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): RingsLevel {
   const levelNum = index + 1;
   const rng = new Rng(MAP_SEED_BASE[mapId] + levelNum * 7919);
@@ -283,31 +291,63 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
   };
   const beaconPos: Vec3 = [endCenter[0], endSurfaceY + 11, endCenter[2]];
 
-  // Themed spire / trunk / sea-stack obstacles placed cleanly off the ring openings
+  // Themed spire / trunk / sea-stack obstacles placed cleanly off platforms, takeoff, rings, and flight corridors
   const obstacles: IceObstacle[] = [];
   const spireCount = bp.spires ?? 0;
+  const startClearR = Math.hypot(startPlatform.halfWidth, startPlatform.halfLength) + 12;
+  const endClearR = Math.hypot(endPlatform.halfWidth, endPlatform.halfLength) + 12;
   for (let s = 0; s < spireCount; s++) {
     const segIdx = Math.min(rings.length - 2, Math.max(1, Math.floor(((s + 0.5) / spireCount) * (rings.length - 1))));
     const a = rings[segIdx];
     const b = rings[segIdx + 1];
     const mid: Vec3 = [(a.center[0] + b.center[0]) * 0.5, (a.center[1] + b.center[1]) * 0.5, (a.center[2] + b.center[2]) * 0.5];
-    const side = s % 2 === 0 ? 1 : -1;
     const px = -a.normal[2], pz = a.normal[0];
     const pl = Math.hypot(px, pz) || 1;
-    const offset = Math.max(a.radius * 1.18, 13.0);
-    const ox = mid[0] + (px / pl) * side * offset;
-    const oz = mid[2] + (pz / pl) * side * offset;
-    // Skip if too close to any other ring center
-    let clear = true;
-    for (const r of rings) {
-      if (Math.hypot(ox - r.center[0], oz - r.center[2]) < r.radius + 7) { clear = false; break; }
+    const baseRadius = mapId === 'forest' ? 4.4 + rng.range(0, 2.2) : 5.2 + rng.range(0, 3.0);
+    const height = mid[1] + 18 + rng.range(0, 16);
+    const offset = Math.max(a.radius * 1.25, baseRadius + 11.5);
+    const preferred = s % 2 === 0 ? 1 : -1;
+
+    // Try preferred side first, then opposite side (keeps obstacles outside tight spirals/platforms)
+    for (const side of [preferred, -preferred] as const) {
+      const ox = mid[0] + (px / pl) * side * offset;
+      const oz = mid[2] + (pz / pl) * side * offset;
+
+      // 1. Never intersect start/end platforms or the launch runway to Ring 0
+      let clear =
+        Math.hypot(ox - startPlatform.center[0], oz - startPlatform.center[2]) >= startClearR + baseRadius &&
+        Math.hypot(ox - endPlatform.center[0], oz - endPlatform.center[2]) >= endClearR + baseRadius &&
+        dist2DSegment(ox, oz, spawnPos[0], spawnPos[2], rings[0].center[0], rings[0].center[2]) >= baseRadius + 14;
+
+      // 2. Never intrude into any ring opening
+      if (clear) {
+        for (const r of rings) {
+          if (Math.hypot(ox - r.center[0], oz - r.center[2]) < r.radius + baseRadius + 4) { clear = false; break; }
+        }
+      }
+
+      // 3. Never pierce through any flight corridor segment (crucial for multi-loop chimneys & spirals!)
+      if (clear) {
+        for (let k = 0; k < rings.length - 1; k++) {
+          const r0 = rings[k], r1 = rings[k + 1];
+          const minSegY = Math.min(r0.center[1], r1.center[1]) - Math.max(r0.radius, r1.radius) * 0.5;
+          if (minSegY > height + 8) continue;
+          if (dist2DSegment(ox, oz, r0.center[0], r0.center[2], r1.center[0], r1.center[2]) < baseRadius + 9.0) {
+            clear = false;
+            break;
+          }
+        }
+      }
+
+      if (clear) {
+        obstacles.push({
+          base: [ox, RING_GEOM.waterY, oz],
+          height,
+          baseRadius,
+        });
+        break;
+      }
     }
-    if (!clear) continue;
-    obstacles.push({
-      base: [ox, RING_GEOM.waterY, oz],
-      height: mid[1] + 18 + rng.range(0, 16),
-      baseRadius: mapId === 'forest' ? 4.4 + rng.range(0, 2.2) : 5.2 + rng.range(0, 3.0),
-    });
   }
 
   // Distribute instanced scenic landmarks evenly along the full span, well clear of camera follow radius

@@ -82,6 +82,15 @@ describe('Rings maps, courses & escalating difficulty', () => {
 
         expect(lvl.rings[lvl.rings.length - 1].isCheckpoint).toBe(true);
         obCnt += lvl.obstacles.length;
+        // Verify ZERO obstacles intersect start/end platforms or the takeoff path to Ring 0
+        const startPadR = Math.hypot(lvl.startPlatform.halfWidth, lvl.startPlatform.halfLength);
+        const endPadR = Math.hypot(lvl.endPlatform.halfWidth, lvl.endPlatform.halfLength);
+        for (const ob of lvl.obstacles) {
+          const dStart = Math.hypot(ob.base[0] - lvl.startPlatform.center[0], ob.base[2] - lvl.startPlatform.center[2]);
+          const dEnd = Math.hypot(ob.base[0] - lvl.endPlatform.center[0], ob.base[2] - lvl.endPlatform.center[2]);
+          expect(dStart, `${mapId} L${lvl.number} obstacle on startPlatform`).toBeGreaterThan(startPadR + ob.baseRadius);
+          expect(dEnd, `${mapId} L${lvl.number} obstacle on endPlatform`).toBeGreaterThan(endPadR + ob.baseRadius);
+        }
         for (let a = 0; a < lvl.rings.length; a++) {
           const r = lvl.rings[a];
           const nLen = Math.hypot(r.normal[0], r.normal[1], r.normal[2]);
