@@ -78,11 +78,15 @@ interface LevelBlueprint {
   startY: number;
   scaleStart: number;
   scaleEnd: number;
+  /**
+   * Generates each ring's heading delta (`turnDeg`) and vertical step (`dy`),
+   * optionally using `n` (ring count) for multi-phase trajectories.
+   */
   pattern: (i: number, n: number) => { turnDeg: number; dy: number };
   spires?: number;
 }
 
-// ---------- TIER 1: BEACH (Warmup / Wide Tropical Lagoon, 0.85x -> 0.50x) ----------
+// ---------- TIER 1: BEACH (Warmup / Wide Tropical Lagoon, kept 6-9 rings/level, 0.85x -> 0.50x) ----------
 const BEACH_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'b01', patternKind: 'straight', en: 'Sunny Shore', es: 'Costa Soleada', count: 6, spacing: 62, startY: 20, scaleStart: 0.85, scaleEnd: 0.82, pattern: (i) => ({ turnDeg: i < 2 ? 0 : 6, dy: 1.5 }) },
   { id: 'b02', patternKind: 'wide_arc', en: 'Lagoon Curve', es: 'Curva de la Laguna', count: 6, spacing: 64, startY: 22, scaleStart: 0.82, scaleEnd: 0.78, pattern: () => ({ turnDeg: 14, dy: 2.0 }) },
@@ -106,76 +110,76 @@ const BEACH_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'b20', patternKind: 'climb', en: 'Paradise Summit', es: 'Cumbre Paraíso', count: 9, spacing: 60, startY: 24, scaleStart: 0.56, scaleEnd: 0.52, pattern: () => ({ turnDeg: -22, dy: 9.0 }), spires: 3 },
 ];
 
-// ---------- TIER 2: ICE (Standard / Lethamyr-inspired Glacier, 0.70x -> 0.31x) ----------
+// ---------- TIER 2: ICE (Standard / Glacier Expedition, 15 rings/level, 0.70x -> 0.31x, 20 original patterns) ----------
 const ICE_BLUEPRINTS: readonly LevelBlueprint[] = [
-  { id: 'humble', patternKind: 'straight', en: 'Humble Beginnings', es: 'Comienzos Humildes', count: 6, spacing: 62, startY: 22, scaleStart: RING_SCALES.large, scaleEnd: RING_SCALES.large, pattern: (i) => ({ turnDeg: i < 2 ? 0 : 7, dy: 2.2 }) },
-  { id: 'rising', patternKind: 'climb', en: 'Rising Up', es: 'Ascenso', count: 7, spacing: 60, startY: 20, scaleStart: RING_SCALES.large, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -10 : -14, dy: 8.5 }) },
-  { id: 'hoop', patternKind: 's_curve', en: 'Through the Hoop', es: 'Por el Aro', count: 7, spacing: 64, startY: 58, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.standard, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 2) * 24, dy: -5.0 }) },
-  { id: 'spiral', patternKind: 'spiral', en: 'Spiral', es: 'Espiral', count: 8, spacing: 56, startY: 36, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.standard, pattern: () => ({ turnDeg: 32, dy: 1.5 }) },
-  { id: 'bigger', patternKind: 'wide_arc', en: 'Bigger Hoop', es: 'Gran Arco', count: 7, spacing: 78, startY: 42, scaleStart: RING_SCALES.large, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: -18 - i * 1.5, dy: i < 3 ? 6 : -7 }) },
-  { id: 'zigzag', patternKind: 'zigzag', en: 'Zig Zag', es: 'Zig Zag', count: 8, spacing: 60, startY: 28, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 34 : -34, dy: 5.2 }) },
-  { id: 'kronovi', patternKind: 'climb', en: 'Glacier Ascent', es: 'Cumbre Glacial', count: 8, spacing: 58, startY: 24, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.standard, pattern: () => ({ turnDeg: -26, dy: 11.5 }) },
-  { id: 'dive', patternKind: 'dive', en: 'Deep Dive', es: 'Caída Libre', count: 8, spacing: 64, startY: 122, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: i < 4 ? 18 : -18, dy: -12.5 }) },
-  { id: 'rocky', patternKind: 'slalom', en: 'Rocky Road', es: 'Camino Rocoso', count: 8, spacing: 62, startY: 46, scaleStart: RING_SCALES.standard, scaleEnd: 0.48, pattern: (i) => ({ turnDeg: i % 3 === 0 ? 22 : -16, dy: Math.cos(i * 1.1) * 7 }), spires: 5 },
-  { id: 'horns', patternKind: 'slalom', en: 'Ice Horns', es: 'Cuernos de Hielo', count: 8, spacing: 62, startY: 42, scaleStart: 0.5, scaleEnd: 0.46, pattern: (i) => ({ turnDeg: Math.sin(i * 0.9) * 30, dy: -2.2 }), spires: 7 },
-  { id: 'steady', patternKind: 'climb', en: 'Slow and Steady', es: 'Lento y Seguro', count: 8, spacing: 52, startY: 26, scaleStart: 0.46, scaleEnd: 0.44, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 24 : -18, dy: 7.5 }) },
-  { id: 'peak', patternKind: 's_curve', en: 'Frost Peak', es: 'Pico Helado', count: 8, spacing: 64, startY: 54, scaleStart: 0.46, scaleEnd: 0.43, pattern: (i, n) => ({ turnDeg: 20, dy: i < n / 2 ? 9.5 : -9.0 }), spires: 4 },
-  { id: 'risky', patternKind: 'dive', en: 'Risky Maneuvers', es: 'Maniobras Arriesgadas', count: 8, spacing: 58, startY: 76, scaleStart: 0.45, scaleEnd: RING_SCALES.tight, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -36 : 28, dy: -6.5 }), spires: 5 },
-  { id: 'squeeze', patternKind: 'slalom', en: 'Tight Squeeze', es: 'Paso Estrecho', count: 8, spacing: 56, startY: 38, scaleStart: RING_SCALES.tight, scaleEnd: RING_SCALES.tight, pattern: (i) => ({ turnDeg: Math.sin(i * 1.15) * 26, dy: Math.sin(i * 0.8) * 5 }), spires: 6 },
-  { id: 'spike', patternKind: 'slalom', en: 'Spike Rush', es: 'Carrera de Púas', count: 9, spacing: 60, startY: 22, scaleStart: 0.42, scaleEnd: RING_SCALES.tight, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 26 : -26, dy: i % 2 === 0 ? 3.5 : -2.5 }), spires: 9 },
-  { id: 'smaller', patternKind: 'shrinking', en: 'Getting Smaller?', es: '¿Aros Más Pequeños?', count: 9, spacing: 58, startY: 36, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.tiny, pattern: (i) => ({ turnDeg: -22 + (i % 3) * 14, dy: 4.5 }) },
-  { id: 'ledge', patternKind: 'dive', en: 'Glacier Ledge', es: 'Cornisa de Hielo', count: 8, spacing: 60, startY: 82, scaleStart: RING_SCALES.tight, scaleEnd: 0.36, pattern: (i) => ({ turnDeg: 28, dy: i < 3 ? -3 : -8 }), spires: 5 },
-  { id: 'almost', patternKind: 'zigzag', en: "You're Almost There!", es: '¡Ya Casi Llegas!', count: 9, spacing: 58, startY: 64, scaleStart: RING_SCALES.tight, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: Math.cos(i * 0.85) * 34, dy: -4.2 }), spires: 6 },
-  { id: 'stretch', patternKind: 'shrinking', en: 'The Final Stretch', es: 'Recta Final', count: 9, spacing: 56, startY: 42, scaleStart: 0.36, scaleEnd: RING_SCALES.tiny, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -30, dy: Math.sin(i * 1.2) * 6 }), spires: 6 },
-  { id: 'climb', patternKind: 'climb', en: 'The Big Climb', es: 'La Gran Escalada', count: 10, spacing: 58, startY: 26, scaleStart: RING_SCALES.tight, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: 28 + (i % 2) * 6, dy: 12.0 }), spires: 6 },
+  { id: 'i01', patternKind: 'straight', en: 'Glacier Runway', es: 'Pista Glacial', count: 15, spacing: 60, startY: 22, scaleStart: RING_SCALES.large, scaleEnd: 0.64, pattern: (i) => ({ turnDeg: i < 3 ? 0 : i < 9 ? 5 : -4, dy: i < 8 ? 2.5 : 1.0 }) },
+  { id: 'i02', patternKind: 'climb', en: 'Snowdrift Stairway', es: 'Escalera de Nieve', count: 15, spacing: 58, startY: 20, scaleStart: 0.68, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -12 : -5, dy: i % 2 === 0 ? 7.5 : 2.0 }) },
+  { id: 'i03', patternKind: 's_curve', en: 'Frozen Fjord', es: 'Fiordo Helado', count: 15, spacing: 60, startY: 56, scaleStart: RING_SCALES.standard, scaleEnd: 0.50, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 2.5) * 22, dy: i < 7 ? -3.0 : 2.5 }) },
+  { id: 'i04', patternKind: 'spiral', en: 'Arctic Carousel', es: 'Carrusel Ártico', count: 15, spacing: 56, startY: 24, scaleStart: RING_SCALES.standard, scaleEnd: 0.49, pattern: () => ({ turnDeg: 26, dy: 7.0 }) },
+  { id: 'i05', patternKind: 'wide_arc', en: 'Iceberg Horizon', es: 'Horizonte de Icebergs', count: 15, spacing: 70, startY: 38, scaleStart: 0.66, scaleEnd: RING_SCALES.standard, pattern: (i) => ({ turnDeg: i < 7 ? -14 : 11, dy: Math.sin(i * 0.6) * 5.0 }) },
+  { id: 'i06', patternKind: 'zigzag', en: 'Frostbite Switch', es: 'Quiebre Escarcha', count: 15, spacing: 58, startY: 30, scaleStart: RING_SCALES.standard, scaleEnd: 0.48, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 30 : -28, dy: i < 10 ? 3.5 : -2.0 }) },
+  { id: 'i07', patternKind: 'climb', en: 'Mount Kronovi Ridge', es: 'Cresta Kronovi', count: 15, spacing: 56, startY: 22, scaleStart: 0.51, scaleEnd: 0.47, pattern: (i) => ({ turnDeg: -22 - (i % 3) * 3, dy: 8.5 }) },
+  { id: 'i08', patternKind: 'dive', en: 'Crevasse Plunge', es: 'Caída a la Grieta', count: 15, spacing: 60, startY: 168, scaleStart: 0.52, scaleEnd: 0.47, pattern: (i) => ({ turnDeg: i < 7 ? 16 : -17, dy: -9.5 }) },
+  { id: 'i09', patternKind: 'slalom', en: 'Tundra Boulders', es: 'Bloques de Tundra', count: 15, spacing: 60, startY: 44, scaleStart: 0.50, scaleEnd: 0.46, pattern: (i) => ({ turnDeg: i % 3 === 0 ? 24 : -13, dy: Math.cos(i * 0.75) * 5.5 }), spires: 6 },
+  { id: 'i10', patternKind: 'slalom', en: 'Icicle Horns', es: 'Cuernos de Carámbano', count: 15, spacing: 58, startY: 42, scaleStart: 0.49, scaleEnd: 0.45, pattern: (i) => ({ turnDeg: Math.sin(i * 0.85) * 28, dy: i < 8 ? -2.0 : 3.5 }), spires: 8 },
+  { id: 'i11', patternKind: 'climb', en: 'Blizzard Ascent', es: 'Ascenso Ventisca', count: 15, spacing: 54, startY: 24, scaleStart: 0.47, scaleEnd: 0.43, pattern: (i) => ({ turnDeg: i % 4 < 2 ? 18 : -14, dy: 6.0 }) },
+  { id: 'i12', patternKind: 's_curve', en: 'Aurora Crest', es: 'Cumbre Aurora', count: 15, spacing: 60, startY: 46, scaleStart: 0.46, scaleEnd: 0.42, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 3) * 22, dy: i < 7 ? 7.5 : -6.5 }), spires: 5 },
+  { id: 'i13', patternKind: 'dive', en: 'Permafrost Slide', es: 'Tobogán Permafrost', count: 15, spacing: 58, startY: 138, scaleStart: 0.45, scaleEnd: RING_SCALES.tight, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -29 : 23, dy: -7.5 }), spires: 6 },
+  { id: 'i14', patternKind: 'slalom', en: 'Glacial Needle', es: 'Aguja Glacial', count: 15, spacing: 56, startY: 38, scaleStart: 0.42, scaleEnd: RING_SCALES.tight, pattern: (i) => ({ turnDeg: Math.sin(i * 1.05) * 25, dy: Math.sin(i * 0.7) * 4.5 }), spires: 7 },
+  { id: 'i15', patternKind: 'slalom', en: 'Crystal Spike Run', es: 'Carrera de Cristales', count: 15, spacing: 58, startY: 26, scaleStart: 0.42, scaleEnd: 0.38, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 25 : -25, dy: i % 3 === 0 ? 4.5 : -1.5 }), spires: 9 },
+  { id: 'i16', patternKind: 'shrinking', en: 'Shrinking Frost', es: 'Escarcha Menguante', count: 15, spacing: 56, startY: 36, scaleStart: RING_SCALES.standard, scaleEnd: RING_SCALES.tiny, pattern: (i) => ({ turnDeg: i < 5 ? -16 : i < 10 ? 18 : -14, dy: 3.5 }) },
+  { id: 'i17', patternKind: 'dive', en: 'Ice Shelf Ledge', es: 'Cornisa Polar', count: 15, spacing: 58, startY: 132, scaleStart: RING_SCALES.tight, scaleEnd: 0.36, pattern: (i) => ({ turnDeg: i < 6 ? 24 : i < 11 ? -20 : 18, dy: -6.5 }), spires: 6 },
+  { id: 'i18', patternKind: 'zigzag', en: 'Subzero Slalom', es: 'Slalom Bajo Cero', count: 15, spacing: 56, startY: 64, scaleStart: 0.38, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: Math.cos(i * 0.9) * 32, dy: i % 2 === 0 ? -3.5 : 2.0 }), spires: 7 },
+  { id: 'i19', patternKind: 'shrinking', en: 'Polar Gauntlet', es: 'Pasillo Polar', count: 15, spacing: 55, startY: 42, scaleStart: 0.37, scaleEnd: RING_SCALES.tiny, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 31 : -27, dy: Math.sin(i * 0.9) * 5.0 }), spires: 8 },
+  { id: 'i20', patternKind: 'climb', en: 'Summit of Ice', es: 'Cima del Hielo', count: 15, spacing: 56, startY: 26, scaleStart: RING_SCALES.tight, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: 25 + (i % 2) * 5, dy: 9.0 }), spires: 7 },
 ];
 
-// ---------- TIER 3: FOREST (Hard / Technical Canopy & Redwood Slaloms, 0.58x -> 0.32x) ----------
+// ---------- TIER 3: FOREST (Hard / Technical Canopy & Redwoods, 20 rings/level, 0.58x -> 0.32x, 20 original patterns) ----------
 const FOREST_BLUEPRINTS: readonly LevelBlueprint[] = [
-  { id: 'f01', patternKind: 's_curve', en: 'Pine Trail', es: 'Sendero de Pinos', count: 7, spacing: 58, startY: 26, scaleStart: 0.58, scaleEnd: 0.54, pattern: (i) => ({ turnDeg: Math.sin(i * 1.1) * 24, dy: 3.0 }), spires: 3 },
-  { id: 'f02', patternKind: 'slalom', en: 'Redwood Corridor', es: 'Corredor de Secuoyas', count: 8, spacing: 56, startY: 30, scaleStart: 0.56, scaleEnd: 0.52, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 28 : -26, dy: 2.5 }), spires: 6 },
-  { id: 'f03', patternKind: 'climb', en: 'Canopy Break', es: 'Sobre las Copas', count: 8, spacing: 56, startY: 22, scaleStart: 0.54, scaleEnd: 0.50, pattern: () => ({ turnDeg: 26, dy: 10.0 }), spires: 4 },
-  { id: 'f04', patternKind: 'dive', en: 'Moss Ravine', es: 'Barranco de Musgo', count: 8, spacing: 60, startY: 112, scaleStart: 0.54, scaleEnd: 0.48, pattern: (i) => ({ turnDeg: i < 4 ? -28 : 26, dy: -11.5 }), spires: 5 },
-  { id: 'f05', patternKind: 'zigzag', en: 'Timber Switchback', es: 'Zigzag de Madera', count: 8, spacing: 55, startY: 36, scaleStart: 0.52, scaleEnd: 0.48, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 38 : -38, dy: 4.0 }), spires: 6 },
-  { id: 'f06', patternKind: 'spiral', en: 'Trunk Corkscrew', es: 'Espiral del Tronco', count: 9, spacing: 54, startY: 32, scaleStart: 0.50, scaleEnd: 0.46, pattern: () => ({ turnDeg: -36, dy: 6.5 }), spires: 5 },
-  { id: 'f07', patternKind: 'slalom', en: 'Fern Tunnel', es: 'Túnel de Helechos', count: 8, spacing: 54, startY: 24, scaleStart: 0.48, scaleEnd: 0.45, pattern: (i) => ({ turnDeg: Math.cos(i * 1.2) * 32, dy: i % 2 === 0 ? 4.5 : -3.5 }), spires: 8 },
-  { id: 'f08', patternKind: 's_curve', en: 'River Gorge', es: 'Cañón del Río', count: 9, spacing: 58, startY: 64, scaleStart: 0.48, scaleEnd: 0.44, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 3) * 34, dy: -4.5 }), spires: 6 },
-  { id: 'f09', patternKind: 'climb', en: 'Cedar Spire', es: 'Aguja de Cedro', count: 9, spacing: 54, startY: 24, scaleStart: 0.46, scaleEnd: 0.43, pattern: () => ({ turnDeg: 34, dy: 11.5 }), spires: 6 },
-  { id: 'f10', patternKind: 'dive', en: 'Waterfall Plunge', es: 'Salto de Cascada', count: 9, spacing: 58, startY: 132, scaleStart: 0.46, scaleEnd: 0.42, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 30 : -24, dy: -13.0 }), spires: 7 },
-  { id: 'f11', patternKind: 'zigzag', en: 'Briar Maze', es: 'Laberinto de Zarzas', count: 9, spacing: 52, startY: 34, scaleStart: 0.44, scaleEnd: 0.41, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -40 : 40, dy: Math.sin(i) * 5.0 }), spires: 8 },
-  { id: 'f12', patternKind: 'slalom', en: 'Hollow Grove', es: 'Bosque Hueco', count: 9, spacing: 54, startY: 42, scaleStart: 0.43, scaleEnd: 0.40, pattern: (i) => ({ turnDeg: (i % 3 === 0 ? 36 : -26), dy: -2.0 }), spires: 9 },
-  { id: 'f13', patternKind: 'spiral', en: 'Emerald Helix', es: 'Hélice Esmeralda', count: 9, spacing: 52, startY: 28, scaleStart: 0.42, scaleEnd: 0.39, pattern: () => ({ turnDeg: 38, dy: 8.5 }), spires: 7 },
-  { id: 'f14', patternKind: 'shrinking', en: 'Branch Needle', es: 'Aguja entre Ramas', count: 9, spacing: 54, startY: 44, scaleStart: 0.46, scaleEnd: 0.34, pattern: (i) => ({ turnDeg: Math.sin(i * 1.1) * 34, dy: 3.0 }), spires: 7 },
-  { id: 'f15', patternKind: 'dive', en: 'Twilight Drop', es: 'Caída del Ocaso', count: 9, spacing: 56, startY: 118, scaleStart: 0.40, scaleEnd: 0.37, pattern: (i) => ({ turnDeg: i < 5 ? 32 : -36, dy: -10.5 }), spires: 8 },
-  { id: 'f16', patternKind: 'slalom', en: 'Ancient Giants', es: 'Gigantes Ancestrales', count: 9, spacing: 54, startY: 28, scaleStart: 0.39, scaleEnd: 0.36, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 38 : -34, dy: 4.0 }), spires: 10 },
-  { id: 'f17', patternKind: 'zigzag', en: 'Canopy Snap', es: 'Quiebre del Dosel', count: 10, spacing: 52, startY: 54, scaleStart: 0.38, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -42 : 42, dy: i % 3 === 0 ? 7 : -6 }), spires: 8 },
-  { id: 'f18', patternKind: 'spiral', en: 'Wildwood Vortex', es: 'Vórtice Silvestre', count: 10, spacing: 52, startY: 36, scaleStart: 0.37, scaleEnd: 0.34, pattern: () => ({ turnDeg: -39, dy: 7.5 }), spires: 8 },
-  { id: 'f19', patternKind: 'shrinking', en: 'Deep Thicket', es: 'Espesura Profunda', count: 10, spacing: 52, startY: 48, scaleStart: 0.38, scaleEnd: 0.32, pattern: (i) => ({ turnDeg: Math.cos(i * 1.0) * 38, dy: Math.sin(i * 1.3) * 7 }), spires: 9 },
-  { id: 'f20', patternKind: 'climb', en: 'World Tree Crown', es: 'Corona del Árbol', count: 10, spacing: 54, startY: 24, scaleStart: 0.37, scaleEnd: 0.34, pattern: (i) => ({ turnDeg: 34 + (i % 2) * 8, dy: 13.0 }), spires: 9 },
+  { id: 'f01', patternKind: 's_curve', en: 'Pine Trail', es: 'Sendero de Pinos', count: 20, spacing: 56, startY: 28, scaleStart: 0.58, scaleEnd: 0.52, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 4) * 24, dy: 2.0 }), spires: 5 },
+  { id: 'f02', patternKind: 'slalom', en: 'Redwood Corridor', es: 'Corredor de Secuoyas', count: 20, spacing: 55, startY: 32, scaleStart: 0.56, scaleEnd: 0.50, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 27 : -25, dy: Math.sin(i * 0.5) * 3.5 }), spires: 9 },
+  { id: 'f03', patternKind: 'climb', en: 'Canopy Break', es: 'Sobre las Copas', count: 20, spacing: 54, startY: 22, scaleStart: 0.54, scaleEnd: 0.48, pattern: (i) => ({ turnDeg: i < 10 ? 22 : -18, dy: 7.5 }), spires: 6 },
+  { id: 'f04', patternKind: 'dive', en: 'Moss Ravine', es: 'Barranco de Musgo', count: 20, spacing: 58, startY: 185, scaleStart: 0.54, scaleEnd: 0.47, pattern: (i) => ({ turnDeg: i < 6 ? -24 : i < 14 ? 22 : -18, dy: -8.0 }), spires: 7 },
+  { id: 'f05', patternKind: 'zigzag', en: 'Timber Switchback', es: 'Zigzag de Madera', count: 20, spacing: 54, startY: 36, scaleStart: 0.52, scaleEnd: 0.46, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -35, dy: i < 10 ? 4.0 : -1.5 }), spires: 8 },
+  { id: 'f06', patternKind: 'spiral', en: 'Trunk Corkscrew', es: 'Espiral del Tronco', count: 20, spacing: 54, startY: 24, scaleStart: 0.50, scaleEnd: 0.45, pattern: () => ({ turnDeg: -28, dy: 8.5 }), spires: 7 },
+  { id: 'f07', patternKind: 'slalom', en: 'Fern Tunnel', es: 'Túnel de Helechos', count: 20, spacing: 53, startY: 26, scaleStart: 0.49, scaleEnd: 0.44, pattern: (i) => ({ turnDeg: Math.cos(i * 0.95) * 30, dy: i % 4 < 2 ? 3.5 : -2.5 }), spires: 11 },
+  { id: 'f08', patternKind: 's_curve', en: 'River Gorge', es: 'Cañón del Río', count: 20, spacing: 56, startY: 88, scaleStart: 0.48, scaleEnd: 0.43, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 32, dy: i < 12 ? -4.5 : 3.0 }), spires: 8 },
+  { id: 'f09', patternKind: 'climb', en: 'Cedar Spire', es: 'Aguja de Cedro', count: 20, spacing: 52, startY: 22, scaleStart: 0.46, scaleEnd: 0.42, pattern: (i) => ({ turnDeg: 29 + (i % 3) * 3, dy: 8.5 }), spires: 8 },
+  { id: 'f10', patternKind: 'dive', en: 'Waterfall Plunge', es: 'Salto de Cascada', count: 20, spacing: 56, startY: 215, scaleStart: 0.46, scaleEnd: 0.41, pattern: (i) => ({ turnDeg: i % 3 === 0 ? 28 : -16, dy: -9.5 }), spires: 9 },
+  { id: 'f11', patternKind: 'zigzag', en: 'Briar Maze', es: 'Laberinto de Zarzas', count: 20, spacing: 52, startY: 42, scaleStart: 0.44, scaleEnd: 0.40, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -38 : 37, dy: Math.sin(i * 0.7) * 5.0 }), spires: 10 },
+  { id: 'f12', patternKind: 'slalom', en: 'Hollow Grove', es: 'Bosque Hueco', count: 20, spacing: 53, startY: 48, scaleStart: 0.43, scaleEnd: 0.39, pattern: (i) => ({ turnDeg: i % 4 === 0 ? 34 : i % 2 === 0 ? -24 : 14, dy: Math.cos(i * 0.65) * 4.5 }), spires: 12 },
+  { id: 'f13', patternKind: 'spiral', en: 'Emerald Helix', es: 'Hélice Esmeralda', count: 20, spacing: 52, startY: 24, scaleStart: 0.42, scaleEnd: 0.38, pattern: () => ({ turnDeg: 31, dy: 9.0 }), spires: 9 },
+  { id: 'f14', patternKind: 'shrinking', en: 'Branch Needle', es: 'Aguja entre Ramas', count: 20, spacing: 53, startY: 44, scaleStart: 0.46, scaleEnd: 0.33, pattern: (i) => ({ turnDeg: Math.sin(i * 0.85) * 33, dy: i < 10 ? 4.0 : -2.0 }), spires: 9 },
+  { id: 'f15', patternKind: 'dive', en: 'Twilight Drop', es: 'Caída del Ocaso', count: 20, spacing: 55, startY: 192, scaleStart: 0.40, scaleEnd: 0.36, pattern: (i) => ({ turnDeg: i < 10 ? 24 : -26, dy: -8.0 }), spires: 10 },
+  { id: 'f16', patternKind: 'slalom', en: 'Ancient Giants', es: 'Gigantes Ancestrales', count: 20, spacing: 53, startY: 32, scaleStart: 0.39, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -32, dy: i % 3 === 0 ? 5.5 : -2.0 }), spires: 13 },
+  { id: 'f17', patternKind: 'zigzag', en: 'Canopy Snap', es: 'Quiebre del Dosel', count: 20, spacing: 52, startY: 56, scaleStart: 0.38, scaleEnd: 0.34, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -40 : 39, dy: i % 3 === 0 ? 6.5 : -4.0 }), spires: 10 },
+  { id: 'f18', patternKind: 'spiral', en: 'Wildwood Vortex', es: 'Vórtice Silvestre', count: 20, spacing: 51, startY: 26, scaleStart: 0.37, scaleEnd: 0.33, pattern: () => ({ turnDeg: -33, dy: 9.2 }), spires: 10 },
+  { id: 'f19', patternKind: 'shrinking', en: 'Deep Thicket', es: 'Espesura Profunda', count: 20, spacing: 51, startY: 54, scaleStart: 0.38, scaleEnd: 0.32, pattern: (i) => ({ turnDeg: Math.cos(i * 0.9) * 37, dy: Math.sin(i * 1.1) * 6.0 }), spires: 11 },
+  { id: 'f20', patternKind: 'climb', en: 'World Tree Crown', es: 'Corona del Árbol', count: 20, spacing: 52, startY: 22, scaleStart: 0.37, scaleEnd: 0.33, pattern: (i) => ({ turnDeg: 27 + (i % 3) * 4, dy: 9.5 }), spires: 12 },
 ];
 
-// ---------- TIER 4: FIRE (Expert / Volcanic Caldera & Obsidian Spires, 0.50x -> 0.28x) ----------
+// ---------- TIER 4: FIRE (Expert / Volcanic Caldera & Obsidian, 25 rings/level, 0.50x -> 0.28x, 20 original patterns) ----------
 const FIRE_BLUEPRINTS: readonly LevelBlueprint[] = [
-  { id: 'v01', patternKind: 'climb', en: 'Ember Ignition', es: 'Ignición de Brasas', count: 8, spacing: 56, startY: 24, scaleStart: 0.50, scaleEnd: 0.46, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 22 : -22, dy: 8.0 }), spires: 5 },
-  { id: 'v02', patternKind: 'slalom', en: 'Basalt Teeth', es: 'Dientes de Basalto', count: 8, spacing: 54, startY: 28, scaleStart: 0.48, scaleEnd: 0.44, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -34, dy: 3.0 }), spires: 8 },
-  { id: 'v03', patternKind: 'chimney', en: 'Magma Chimney', es: 'Chimenea de Magma', count: 9, spacing: 50, startY: 22, scaleStart: 0.46, scaleEnd: 0.43, pattern: () => ({ turnDeg: 38, dy: 14.0 }), spires: 6 },
-  { id: 'v04', patternKind: 'dive', en: 'Caldera Plunge', es: 'Abismo de la Caldera', count: 9, spacing: 56, startY: 145, scaleStart: 0.46, scaleEnd: 0.42, pattern: (i) => ({ turnDeg: i < 4 ? 32 : -38, dy: -14.5 }), spires: 7 },
-  { id: 'v05', patternKind: 'zigzag', en: 'Scorched Hairpins', es: 'Horquillas Ardientes', count: 9, spacing: 52, startY: 42, scaleStart: 0.44, scaleEnd: 0.40, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 44 : -44, dy: i % 2 === 0 ? 5.5 : -4.0 }), spires: 8 },
-  { id: 'v06', patternKind: 'spiral', en: 'Flame Cyclone', es: 'Ciclón de Fuego', count: 9, spacing: 50, startY: 36, scaleStart: 0.43, scaleEnd: 0.39, pattern: () => ({ turnDeg: -42, dy: 7.5 }), spires: 8 },
-  { id: 'v07', patternKind: 'slalom', en: 'Obsidian Gauntlet', es: 'Pasillo de Obsidiana', count: 9, spacing: 52, startY: 22, scaleStart: 0.42, scaleEnd: 0.38, pattern: (i) => ({ turnDeg: Math.sin(i * 1.25) * 40, dy: 2.5 }), spires: 10 },
-  { id: 'v08', patternKind: 's_curve', en: 'Lava Cascades', es: 'Cascadas de Lava', count: 9, spacing: 54, startY: 88, scaleStart: 0.41, scaleEnd: 0.37, pattern: (i) => ({ turnDeg: Math.cos(i * 1.1) * 42, dy: i % 3 === 0 ? 9 : -11 }), spires: 8 },
-  { id: 'v09', patternKind: 'chimney', en: 'Thermal Updraft', es: 'Corriente Térmica', count: 9, spacing: 48, startY: 24, scaleStart: 0.40, scaleEnd: 0.36, pattern: () => ({ turnDeg: 44, dy: 15.0 }), spires: 8 },
-  { id: 'v10', patternKind: 'dive', en: 'Brimstone Drop', es: 'Caída de Azufre', count: 9, spacing: 54, startY: 152, scaleStart: 0.39, scaleEnd: 0.36, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -38 : 34, dy: -15.0 }), spires: 9 },
-  { id: 'v11', patternKind: 'shrinking', en: 'Eye of the Furnace', es: 'Ojo del Horno', count: 10, spacing: 52, startY: 40, scaleStart: 0.42, scaleEnd: 0.31, pattern: (i) => ({ turnDeg: (i % 2 === 0 ? 36 : -32), dy: 4.5 }), spires: 8 },
-  { id: 'v12', patternKind: 'zigzag', en: 'Cinder Snap', es: 'Chispazo Letal', count: 10, spacing: 50, startY: 54, scaleStart: 0.38, scaleEnd: 0.34, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 46 : -46, dy: Math.sin(i * 1.3) * 8 }), spires: 9 },
-  { id: 'v13', patternKind: 'spiral', en: 'Molten Corkscrew', es: 'Tirabuzón Fundido', count: 10, spacing: 48, startY: 30, scaleStart: 0.37, scaleEnd: 0.33, pattern: () => ({ turnDeg: 44, dy: 9.5 }), spires: 9 },
-  { id: 'v14', patternKind: 'slalom', en: 'Pyroclast Field', es: 'Campo Piroclástico', count: 10, spacing: 52, startY: 26, scaleStart: 0.36, scaleEnd: 0.32, pattern: (i) => ({ turnDeg: Math.sin(i * 1.35) * 42, dy: i % 2 === 0 ? 6.5 : -5.5 }), spires: 11 },
-  { id: 'v15', patternKind: 'dive', en: 'Crater Core', es: 'Núcleo del Cráter', count: 10, spacing: 54, startY: 156, scaleStart: 0.35, scaleEnd: 0.31, pattern: (i) => ({ turnDeg: i < 5 ? -40 : 44, dy: -14.0 }), spires: 10 },
-  { id: 'v16', patternKind: 'shrinking', en: 'Razor Rings', es: 'Aros Cuchilla', count: 10, spacing: 50, startY: 46, scaleStart: 0.36, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: -34 + (i % 3) * 26, dy: 5.0 }), spires: 9 },
-  { id: 'v17', patternKind: 'zigzag', en: 'Inferno Switch', es: 'Infierno en Zigzag', count: 10, spacing: 50, startY: 62, scaleStart: 0.34, scaleEnd: 0.30, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -48 : 48, dy: i % 2 === 0 ? -6 : 7 }), spires: 10 },
-  { id: 'v18', patternKind: 'chimney', en: 'Volcano Throat', es: 'Garganta del Volcán', count: 10, spacing: 48, startY: 24, scaleStart: 0.33, scaleEnd: 0.29, pattern: () => ({ turnDeg: -45, dy: 15.5 }), spires: 10 },
-  { id: 'v19', patternKind: 'shrinking', en: 'Hellfire Needle', es: 'Aguja Infernal', count: 11, spacing: 50, startY: 52, scaleStart: 0.33, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: Math.cos(i * 1.15) * 44, dy: Math.sin(i * 1.4) * 9 }), spires: 11 },
-  { id: 'v20', patternKind: 'chimney', en: 'Crown of Fire', es: 'Corona de Fuego', count: 11, spacing: 50, startY: 26, scaleStart: 0.32, scaleEnd: 0.29, pattern: (i) => ({ turnDeg: 40 + (i % 2) * 10, dy: 14.5 }), spires: 11 },
+  { id: 'v01', patternKind: 'climb', en: 'Ember Ignition', es: 'Ignición de Brasas', count: 25, spacing: 54, startY: 24, scaleStart: 0.50, scaleEnd: 0.44, pattern: (i) => ({ turnDeg: i % 4 < 2 ? 18 : -16, dy: 5.5 }), spires: 8 },
+  { id: 'v02', patternKind: 'slalom', en: 'Basalt Teeth', es: 'Dientes de Basalto', count: 25, spacing: 52, startY: 30, scaleStart: 0.48, scaleEnd: 0.42, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -33, dy: Math.sin(i * 0.55) * 4.5 }), spires: 12 },
+  { id: 'v03', patternKind: 'chimney', en: 'Magma Chimney', es: 'Chimenea de Magma', count: 25, spacing: 50, startY: 22, scaleStart: 0.46, scaleEnd: 0.41, pattern: () => ({ turnDeg: 32, dy: 10.0 }), spires: 10 },
+  { id: 'v04', patternKind: 'dive', en: 'Caldera Plunge', es: 'Abismo de la Caldera', count: 25, spacing: 54, startY: 255, scaleStart: 0.46, scaleEnd: 0.40, pattern: (i) => ({ turnDeg: i < 12 ? 25 : -27, dy: -9.2 }), spires: 11 },
+  { id: 'v05', patternKind: 'zigzag', en: 'Scorched Hairpins', es: 'Horquillas Ardientes', count: 25, spacing: 51, startY: 46, scaleStart: 0.44, scaleEnd: 0.39, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 43 : -42, dy: i % 3 === 0 ? 6.0 : -2.5 }), spires: 12 },
+  { id: 'v06', patternKind: 'spiral', en: 'Flame Cyclone', es: 'Ciclón de Fuego', count: 25, spacing: 50, startY: 24, scaleStart: 0.43, scaleEnd: 0.38, pattern: () => ({ turnDeg: -34, dy: 9.8 }), spires: 11 },
+  { id: 'v07', patternKind: 'slalom', en: 'Obsidian Gauntlet', es: 'Pasillo de Obsidiana', count: 25, spacing: 51, startY: 28, scaleStart: 0.42, scaleEnd: 0.37, pattern: (i) => ({ turnDeg: Math.sin(i * 0.95) * 38, dy: i % 2 === 0 ? 4.0 : -2.5 }), spires: 14 },
+  { id: 'v08', patternKind: 's_curve', en: 'Lava Cascades', es: 'Cascadas de Lava', count: 25, spacing: 53, startY: 130, scaleStart: 0.41, scaleEnd: 0.36, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 6) * 36, dy: i < 14 ? -6.5 : 5.0 }), spires: 12 },
+  { id: 'v09', patternKind: 'chimney', en: 'Thermal Updraft', es: 'Corriente Térmica', count: 25, spacing: 49, startY: 22, scaleStart: 0.40, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: 35 + (i % 2) * 4, dy: 10.5 }), spires: 12 },
+  { id: 'v10', patternKind: 'dive', en: 'Brimstone Drop', es: 'Caída de Azufre', count: 25, spacing: 53, startY: 265, scaleStart: 0.39, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -34 : 19, dy: -9.6 }), spires: 13 },
+  { id: 'v11', patternKind: 'shrinking', en: 'Eye of the Furnace', es: 'Ojo del Horno', count: 25, spacing: 51, startY: 42, scaleStart: 0.43, scaleEnd: 0.30, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -31, dy: i < 15 ? 4.5 : -3.0 }), spires: 12 },
+  { id: 'v12', patternKind: 'zigzag', en: 'Cinder Snap', es: 'Chispazo Letal', count: 25, spacing: 50, startY: 58, scaleStart: 0.38, scaleEnd: 0.33, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 45 : -44, dy: Math.sin(i * 1.1) * 7.0 }), spires: 13 },
+  { id: 'v13', patternKind: 'spiral', en: 'Molten Corkscrew', es: 'Tirabuzón Fundido', count: 25, spacing: 49, startY: 24, scaleStart: 0.37, scaleEnd: 0.32, pattern: () => ({ turnDeg: 36, dy: 10.2 }), spires: 13 },
+  { id: 'v14', patternKind: 'slalom', en: 'Pyroclast Field', es: 'Campo Piroclástico', count: 25, spacing: 51, startY: 32, scaleStart: 0.36, scaleEnd: 0.31, pattern: (i) => ({ turnDeg: Math.sin(i * 1.15) * 40, dy: i % 4 < 2 ? 5.5 : -4.0 }), spires: 15 },
+  { id: 'v15', patternKind: 'dive', en: 'Crater Core', es: 'Núcleo del Cráter', count: 25, spacing: 53, startY: 260, scaleStart: 0.35, scaleEnd: 0.30, pattern: (i) => ({ turnDeg: i < 8 ? -28 : i < 17 ? 30 : -26, dy: -9.4 }), spires: 14 },
+  { id: 'v16', patternKind: 'shrinking', en: 'Razor Rings', es: 'Aros Cuchilla', count: 25, spacing: 50, startY: 48, scaleStart: 0.37, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -32 : i % 3 === 1 ? 26 : 14, dy: Math.cos(i * 0.7) * 5.5 }), spires: 13 },
+  { id: 'v17', patternKind: 'zigzag', en: 'Inferno Switch', es: 'Infierno en Zigzag', count: 25, spacing: 49, startY: 66, scaleStart: 0.34, scaleEnd: 0.29, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -46 : 45, dy: i % 2 === 0 ? -5.0 : 6.0 }), spires: 14 },
+  { id: 'v18', patternKind: 'chimney', en: 'Volcano Throat', es: 'Garganta del Volcán', count: 25, spacing: 48, startY: 22, scaleStart: 0.33, scaleEnd: 0.29, pattern: () => ({ turnDeg: -37, dy: 10.8 }), spires: 14 },
+  { id: 'v19', patternKind: 'shrinking', en: 'Hellfire Needle', es: 'Aguja Infernal', count: 25, spacing: 49, startY: 56, scaleStart: 0.33, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: Math.cos(i * 1.05) * 42, dy: Math.sin(i * 1.2) * 7.5 }), spires: 15 },
+  { id: 'v20', patternKind: 'chimney', en: 'Crown of Fire', es: 'Corona de Fuego', count: 25, spacing: 49, startY: 24, scaleStart: 0.32, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: 33 + (i % 3) * 4, dy: 10.6 }), spires: 15 },
 ];
 
 const MAP_BLUEPRINTS: Record<RingsMapId, readonly LevelBlueprint[]> = {
@@ -279,7 +283,7 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
   };
   const beaconPos: Vec3 = [endCenter[0], endSurfaceY + 11, endCenter[2]];
 
-  // Themed spire / trunk / sea-stack obstacles placed cleanly off the ring opening
+  // Themed spire / trunk / sea-stack obstacles placed cleanly off the ring openings
   const obstacles: IceObstacle[] = [];
   const spireCount = bp.spires ?? 0;
   for (let s = 0; s < spireCount; s++) {
@@ -290,19 +294,27 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     const side = s % 2 === 0 ? 1 : -1;
     const px = -a.normal[2], pz = a.normal[0];
     const pl = Math.hypot(px, pz) || 1;
-    const offset = Math.max(a.radius * 1.16, 12.5);
+    const offset = Math.max(a.radius * 1.18, 13.0);
+    const ox = mid[0] + (px / pl) * side * offset;
+    const oz = mid[2] + (pz / pl) * side * offset;
+    // Skip if too close to any other ring center
+    let clear = true;
+    for (const r of rings) {
+      if (Math.hypot(ox - r.center[0], oz - r.center[2]) < r.radius + 7) { clear = false; break; }
+    }
+    if (!clear) continue;
     obstacles.push({
-      base: [mid[0] + (px / pl) * side * offset, RING_GEOM.waterY, mid[2] + (pz / pl) * side * offset],
+      base: [ox, RING_GEOM.waterY, oz],
       height: mid[1] + 18 + rng.range(0, 16),
       baseRadius: mapId === 'forest' ? 4.4 + rng.range(0, 2.2) : 5.2 + rng.range(0, 3.0),
     });
   }
 
-  // Scenic instanced props (islands/palms, icebergs, pines/boulders, volcanic peaks) clear of the flight corridor
-  const propTarget = mapId === 'forest' ? 56 : mapId === 'beach' ? 38 : mapId === 'fire' ? 40 : 30;
+  // Distribute instanced scenic landmarks evenly along the full span of the level
+  const propTarget = mapId === 'forest' ? 64 : mapId === 'fire' ? 54 : mapId === 'ice' ? 44 : 38;
   const props: WorldProp[] = [];
   for (let k = 0; k < propTarget; k++) {
-    const anchor = rings[k % rings.length].center;
+    const anchor = rings[Math.floor((k / propTarget) * rings.length)].center;
     const ang = rng.range(0, Math.PI * 2);
     const dist = rng.range(78, 320);
     const ix = anchor[0] + Math.cos(ang) * dist;

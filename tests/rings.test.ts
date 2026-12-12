@@ -41,9 +41,13 @@ const TEST_PLAT: RingPlatform = {
 };
 
 describe('Rings maps, courses & escalating difficulty', () => {
-  it('builds all 4 maps (Beach, Ice, Forest, Fire) with 20 valid levels each', () => {
+  it('builds 4 original maps with exact ring counts (Beach 6-9, Ice 15, Forest 20, Fire 25), zero duplicates, and zero overlapping rings', () => {
     const avgRadius: Record<string, number> = {};
     const totalObstacles: Record<string, number> = {};
+    const seenIds = new Set<string>();
+    const seenEn = new Set<string>();
+    const seenEs = new Set<string>();
+    const seenPaths = new Set<string>();
 
     for (const mapId of RINGS_MAPS) {
       const course = getRingsCourse(mapId);
@@ -56,21 +60,52 @@ describe('Rings maps, courses & escalating difficulty', () => {
         expect(lvl.platforms).toHaveLength(2);
         expect(lvl.startPlatform.kind).toBe('start');
         expect(lvl.endPlatform.kind).toBe('checkpoint');
-        expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
+
+        // Exact ring counts per map
+        if (mapId === 'beach') {
+          expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
+          expect(lvl.rings.length).toBeLessThanOrEqual(9);
+        } else if (mapId === 'ice') {
+          expect(lvl.rings).toHaveLength(15);
+        } else if (mapId === 'forest') {
+          expect(lvl.rings).toHaveLength(20);
+        } else if (mapId === 'fire') {
+          expect(lvl.rings).toHaveLength(25);
+        }
+
+        // Strict uniqueness across all 80 levels (IDs, EN titles, ES titles, and 3D trajectories)
+        expect(seenIds.has(lvl.id)).toBe(false); seenIds.add(lvl.id);
+        expect(seenEn.has(lvl.title.en)).toBe(false); seenEn.add(lvl.title.en);
+        expect(seenEs.has(lvl.title.es)).toBe(false); seenEs.add(lvl.title.es);
+        const pathSig = lvl.rings.map((r) => `${Math.round(r.center[0])},${Math.round(r.center[1])},${Math.round(r.center[2])}`).join(';');
+        expect(seenPaths.has(pathSig)).toBe(false); seenPaths.add(pathSig);
+
         expect(lvl.rings[lvl.rings.length - 1].isCheckpoint).toBe(true);
         obCnt += lvl.obstacles.length;
-        for (const r of lvl.rings) {
+        for (let a = 0; a < lvl.rings.length; a++) {
+          const r = lvl.rings[a];
           const nLen = Math.hypot(r.normal[0], r.normal[1], r.normal[2]);
           expect(nLen).toBeCloseTo(1, 5);
           expect(r.radius).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * 0.27);
           expect(r.center[1]).toBeGreaterThan(RING_GEOM.waterY + 10);
           rSum += r.radius;
           rCnt++;
+          // Verify no two rings in the same level self-intersect
+          for (let b = a + 1; b < lvl.rings.length; b++) {
+            const o = lvl.rings[b];
+            const dist = Math.hypot(r.center[0] - o.center[0], r.center[1] - o.center[1], r.center[2] - o.center[2]);
+            expect(dist, `${mapId} L${lvl.number} ring ${a} vs ${b}`).toBeGreaterThan((r.radius + o.radius) * 0.9);
+          }
         }
       }
       avgRadius[mapId] = rSum / rCnt;
       totalObstacles[mapId] = obCnt;
     }
+
+    expect(seenIds.size).toBe(80);
+    expect(seenEn.size).toBe(80);
+    expect(seenEs.size).toBe(80);
+    expect(seenPaths.size).toBe(80);
 
     // Difficulty ladder: rings get progressively smaller from Beach -> Ice -> Forest -> Fire
     expect(avgRadius.beach).toBeGreaterThan(avgRadius.ice);

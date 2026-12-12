@@ -200,13 +200,13 @@ export class RingsWorld {
         roughness: 0.28,
         metalness: 0.22,
       });
-      const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 12, 40), outerMat);
+      const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 10, 34), outerMat);
 
       const innerMat = new THREE.MeshBasicMaterial({
         color: r.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow,
       });
       const inner = new THREE.Mesh(
-        new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 40),
+        new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 34),
         innerMat,
       );
 
@@ -246,7 +246,7 @@ export class RingsWorld {
       new THREE.Vector3(...level.beaconPos),
     ];
     const curve = new THREE.CatmullRomCurve3(pts);
-    const guideGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(level.rings.length * 10));
+    const guideGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(Math.min(180, level.rings.length * 7)));
     const guideMat = new THREE.LineDashedMaterial({
       color: th.guideLine,
       dashSize: 3.5,
