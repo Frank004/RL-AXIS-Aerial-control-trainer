@@ -10,7 +10,7 @@ import { angleBetweenDeg, qFromPYR, pyrFromQ, qRotate, qSlerp, DEG, type Quat, t
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
 import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition, REACTION_SEC, type SessionSpec } from '../core/rounds.ts';
 import { Rng } from '../core/rng.ts';
-import { ENDLESS_LIVES, endlessLevel } from '../core/endless.ts';
+import { ENDLESS_LIVES_OPTIONS, endlessLevel, runOver } from '../core/endless.ts';
 import { nextTouch, TOUCH_PARTS, TOUCH_SECONDS } from '../core/touch.ts';
 import { RoundSim, poseErrorDeg, type Recording, type RoundSetup } from '../core/roundsim.ts';
 import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
@@ -41,7 +41,7 @@ let raw: RawInput = { ...NEUTRAL_RAW };
 let eff: Effective = { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
 let round: RoundCtx | null = null;
 let review: ReviewCtx | null = null;
-let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number } } | null = null;
+let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number; lives: number } } | null = null;
 let spin = 0;
 let padStick: StickWidget, diagStick: StickWidget | null = null;
 
@@ -198,8 +198,8 @@ function renderMenu() {
     <p>${t('menu.hint')}</p>
     <nav>
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
-      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}</span></button>
-      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button>
+      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
+      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="levels">${t('menu.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
@@ -211,6 +211,9 @@ function renderMenu() {
   <aside class="corner"><strong>${t('credits.by')}</strong><button class="link" data-act="credits">${t('credits.sources')}</button></aside>`;
   focusFirst($('menu'));
 }
+
+/** Shown next to a record when the next run has infinite tries, which keeps it off the board. */
+const livesTag = () => (store.prefs.endlessLives > 0 ? '' : ` · ${t('lives.inf')}`);
 
 function renderHud() {
   const arcade = round?.kind === 'arcade';
@@ -233,10 +236,10 @@ function updateHud() {
   const set = (id: string, v: string) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
   if (match && round.kind === 'arcade') {
     set('h-round', match.endless ? String(match.idx + 1) : `${match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-score', String(match.scorer.score));
-    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless ? match.scorer.score : 0)));
+    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless && match.endless.lives > 0 ? match.scorer.score : 0))); // an infinite run never sets the record
     if (match.endless) {
-      const left = ENDLESS_LIVES - match.endless.misses;
-      set('h-level', t(`level.${match.spec.level}` as Key)); set('h-lives', '●'.repeat(left) + '○'.repeat(ENDLESS_LIVES - left));
+      const lives = match.endless.lives, left = Math.max(0, lives - match.endless.misses);
+      set('h-level', t(`level.${match.spec.level}` as Key)); set('h-lives', lives > 0 ? '●'.repeat(left) + '○'.repeat(lives - left) : '∞');
       if (round.setup.ball) set('h-touch', t(`touch.${round.setup.ball.part}` as Key));
     }
   }
@@ -271,6 +274,7 @@ function startMatch(seed?: number, seconds = store.prefs.timerSec) {
 /**
  * Endless run: waves keep coming and are judged on contact without stopping the game.
  * It starts on easy, steps up to medium and then hard, and ends on the third miss.
+ * With infinite tries a miss never ends it: the player stops it from the pause menu, and the run stays off the board.
  * With `touch`, a ball comes in with every ghost and the pose is the one that meets it.
  */
 function startEndless(touch = false) {
@@ -280,11 +284,12 @@ function startEndless(touch = false) {
   const rng = new Rng(seed);
   const run: RunKind = touch ? touchKind() : 'endless';
   const seconds = p.timerSec; // one timer for every mode
+  const lives = p.endlessLives; // 0: infinite tries
   const level = endlessLevel(0, p.level); // the chosen difficulty is where the run starts
   const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning, seconds);
   scene.clearBallFx();
   match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
-    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds } };
+    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives } };
   beginRound('arcade', first, first.thresholdPct);
   setScreen('arcade');
 }
@@ -296,7 +301,7 @@ function nextEndlessWave() {
   scene.ringFx(res.hit, store.prefs.reducedMotion);
   const b = r.setup.ball;
   if (b && !store.prefs.reducedMotion) scene.ballFx(res.hit, b.free ? { ...b, car: stateQuat(r.sim.state) } : b);
-  if (!res.hit && ++e.misses >= ENDLESS_LIVES) return showSummary();
+  if (!res.hit && runOver(++e.misses, e.lives)) return showSummary();
   m.idx++;
   const level = endlessLevel(m.idx, e.start);
   if (level !== m.spec.level) { m.spec.level = level; e.levelUp = 2.4; }
@@ -376,7 +381,8 @@ function showSummary() {
     date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
     level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds,
   };
-  if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
+  const ranked = !m.endless || m.endless.lives > 0; // infinite tries never take a place on the board
+  if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds, ranked); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
   else m.isNewRecord = store.finishSession(log);
   const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];
   const day = (iso: string) => new Date(iso).toLocaleDateString(getLang(), { day: 'numeric', month: 'short' });
@@ -384,7 +390,7 @@ function showSummary() {
   setScreen('summary');
   const tile = (label: string, v: string, cls = '') => `<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   $('summary').innerHTML = `<div class="card wide">
-    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}</span></header>
+    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}${ranked ? '' : ` · ${t('lives.inf')}`}</span></header>
     <div class="tiles">
       ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
       ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
@@ -395,7 +401,7 @@ function showSummary() {
     ${m.endless ? `<h3>${t('sum.board')}${m.isNewRecord ? ` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
     ${board.length === 0 ? `<p class="msg">${t('sum.emptyBoard')}</p>` : `<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th>${t('sum.reached')}</th><th>${t('sum.best')}</th><th>${t('sum.date')}</th></tr></thead>
     <tbody>${board.map((b, i) => `<tr class="${i === m.endless!.rank ? 'me' : ''}"><td>${i + 1}</td><td>${b.score}</td><td>${b.waves}</td><td>${t(`level.${b.level}` as Key)}</td><td>${b.bestStreak}</td><td>${i === m.endless!.rank ? t('sum.thisRun') : day(b.date)}</td></tr>`).join('')}</tbody></table>`}
-    ${m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
+    ${!ranked ? `<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
     <div class="rounds">${m.scorer.results.slice(-40).map((r) => `<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`).join('')}</div>
     <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
     <div class="row">
@@ -676,12 +682,15 @@ function renderOverlay() {
       ${levelsFromPause ? '' : `<h3>${t('timer.title')}</h3>
       <div class="row">${[0, ...TOUCH_SECONDS].map((v) => `<button class="btn small${p.timerSec === v ? ' sel' : ''}" data-act="set-timer" data-v="${v}" aria-pressed="${p.timerSec === v}">${v ? `${fmt(v, 1)} s` : t('touch.speed.auto')}</button>`).join('')}</div>
       <p class="msg">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
+      <h3>${t('lives.title')}</h3>
+      <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => `<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`).join('')}</div>
+      <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
       <h3>${t('menu.guide')}</h3>
       <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
         <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}</div>`;
   } else if (top === 'touch') {
     // Difficulty and timer are set once in the Difficulty menu; here they are only shown.
-    const now = `${t(`level.${p.level}` as Key)} · ${TOUCH_PARTS[p.level].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${fmt(p.timerSec || LEVEL_CONFIG[p.level].arrivalSec, 1)} s`;
+    const now = `${t(`level.${p.level}` as Key)} · ${TOUCH_PARTS[p.level].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${fmt(p.timerSec || LEVEL_CONFIG[p.level].arrivalSec, 1)} s · ${p.endlessLives ? t('lives.n', String(p.endlessLives)) : t('lives.inf')}`;
     const pick = (act: string, v: string, on: boolean, title: string, sub: string) => `<button class="btn${on ? ' sel' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}"><span class="opt">${title}<small>${sub}</small></span></button>`;
     el.innerHTML = `<div class="card wide"><header><h2>${t('menu.touch')}</h2>${back}</header>
       <p class="msg">${t('touch.intro')}</p>
@@ -789,6 +798,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   touch: () => openOverlay('touch'),
   'touch-ghost': (el) => { store.prefs.touchGhost = el.dataset.v === 'on'; store.savePrefs(); renderOverlay(); },
   'set-timer': (el) => { store.prefs.timerSec = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
+  'set-lives': (el) => { store.prefs.endlessLives = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
   practice: () => startPractice(),
