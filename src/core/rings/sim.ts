@@ -1,0 +1,249 @@
+import { qFromPYR, type Vec3 } from '../math.ts';
+import { DT, TICK_RATE } from '../physics.ts';
+import { evaluateStep, type ResetReason } from './collision.ts';
+import {
+  RESET_DELAY_SEC,
+  type RingsMode,
+} from './constants.ts';
+import { getRingsCourse, type RingGate, type RingsLevel } from './course.ts';
+import {
+  RocketFlightModel,
+  cloneFlightState,
+  makeFlightState,
+  speedOf,
+  type FlightInput,
+  type FlightModel,
+  type FlightState,
+  type JumpAction,
+} from './flight.ts';
+
+export type RingsPhase = 'ready' | 'flying' | 'resetting' | 'finished';
+
+export type RingsEvent =
+  | { type: 'launch'; level: number }
+  | { type: 'jump_action'; action: Exclude<JumpAction, null> }
+  | { type: 'ring_pass'; level: number; ringIndex: number; ringsInLevel: number; centerDist: number }
+  | { type: 'level_clear'; completedLevel: number; nextLevel: number; title: { en: string; es: string } }
+  | { type: 'reset'; reason: ResetReason; deaths: number; nextLevel: number }
+  | { type: 'finish'; elapsedSec: number; deaths: number; mode: RingsMode; ranked: boolean };
+
+export interface RingsConfig {
+  mode: RingsMode;
+  startLevel?: number;
+  course?: readonly RingsLevel[];
+  flightModel?: FlightModel;
+}
+
+/**
+ * Deterministic 120 Hz Rings game engine.
+ *
+ * Implements the Kismet state machine extracted from `LethIceRings.udk` plus Rocket League
+ * platform driving, 1st jump, double jump, and directional flip/dodge:
+ * - Normal mode: failing resets to the current level's launch platform.
+ * - Hard mode: failing drops 1 level (`max(1, level - 1)`).
+ * - Impossible mode: failing resets all the way back to Level 1.
+ * - Debounced `ResetDelay` cooldown between crash and respawn.
+ * - Timer begins once the player moves/launches off Level 1's platform and stops on Level 20 completion.
+ */
+export class RingsSim {
+  readonly mode: RingsMode;
+  readonly course: readonly RingsLevel[];
+  readonly flight: FlightModel;
+
+  /** Ranked runs start at Level 1 with no mid-run level skips. */
+  ranked: boolean;
+  phase: RingsPhase = 'ready';
+  level: number;
+  ringIndex = 0;
+  deaths = 0;
+  ringsPassed = 0;
+  elapsedTicks = 0;
+  timing = false;
+  lastResetReason: ResetReason | null = null;
+  lastBoost = 0;
+
+  state: FlightState;
+  prev: FlightState;
+
+  private acc = 0;
+  private resetDelayTicks = 0;
+  private pendingEvents: RingsEvent[] = [];
+
+  constructor(cfg: RingsConfig) {
+    this.mode = cfg.mode;
+    this.course = cfg.course ?? getRingsCourse();
+    this.flight = cfg.flightModel ?? new RocketFlightModel();
+    const start = Math.max(1, Math.min(this.course.length, cfg.startLevel ?? 1));
+    this.level = start;
+    this.ranked = start === 1;
+    this.state = makeFlightState();
+    this.prev = makeFlightState();
+    this.spawnAtLevel(this.level);
+  }
+
+  get currentLevel(): RingsLevel {
+    return this.course[this.level - 1];
+  }
+
+  get activeRing(): RingGate {
+    const lvl = this.currentLevel;
+    return lvl.rings[Math.min(this.ringIndex, lvl.rings.length - 1)];
+  }
+
+  get elapsedSec(): number {
+    return this.elapsedTicks / TICK_RATE;
+  }
+
+  get speed(): number {
+    return speedOf(this.state.vel);
+  }
+
+  /** Drain queued gameplay events (ring passes, level clears, jump/flip actions, deaths, victory). */
+  drainEvents(): RingsEvent[] {
+    if (!this.pendingEvents.length) return [];
+    const out = this.pendingEvents;
+    this.pendingEvents = [];
+    return out;
+  }
+
+  /** Place the car grounded on `levelNum`'s start platform, facing Ring 0. */
+  spawnAtLevel(levelNum: number): void {
+    this.level = Math.max(1, Math.min(this.course.length, levelNum));
+    this.ringIndex = 0;
+    const lvl = this.currentLevel;
+    const q = qFromPYR(0, lvl.spawnYawDeg, 0);
+    this.state = makeFlightState(lvl.spawnPos, [0, 0, 0], q, true);
+    this.prev = cloneFlightState(this.state);
+    this.phase = 'ready';
+    this.resetDelayTicks = 0;
+  }
+
+  /** Jump directly to any level (for practice); marks the run unranked. */
+  jumpToLevel(levelNum: number): void {
+    this.ranked = false;
+    this.spawnAtLevel(levelNum);
+  }
+
+  /** Apply Lethamyr's `Resets` Kismet rule for the active difficulty mode. */
+  triggerReset(reason: ResetReason): void {
+    if (this.phase === 'resetting' || this.phase === 'finished') return;
+    this.deaths++;
+    this.lastResetReason = reason;
+    if (this.mode === 'hard') {
+      this.level = Math.max(1, this.level - 1);
+    } else if (this.mode === 'impossible') {
+      this.level = 1;
+    }
+    this.phase = 'resetting';
+    this.resetDelayTicks = Math.max(1, Math.round(RESET_DELAY_SEC * TICK_RATE));
+    this.pendingEvents.push({
+      type: 'reset',
+      reason,
+      deaths: this.deaths,
+      nextLevel: this.level,
+    });
+  }
+
+  /** Advance one fixed 120 Hz tick. */
+  stepTick(input: FlightInput): void {
+    this.prev = cloneFlightState(this.state);
+    this.lastBoost = input.boost;
+
+    if (this.phase === 'finished') return;
+
+    if (this.timing) this.elapsedTicks++;
+
+    if (this.phase === 'resetting') {
+      this.resetDelayTicks--;
+      if (this.resetDelayTicks <= 0) {
+        this.spawnAtLevel(this.level);
+      }
+      return;
+    }
+
+    if (this.phase === 'ready') {
+      const engaged =
+        input.gas > 0.05 ||
+        input.brake > 0.05 ||
+        input.jump ||
+        input.boost > 0.05;
+      if (engaged) {
+        this.phase = 'flying';
+        if (!this.timing) this.timing = true;
+        this.pendingEvents.push({ type: 'launch', level: this.level });
+      }
+    }
+
+    const prevPos: Vec3 = [this.state.pos[0], this.state.pos[1], this.state.pos[2]];
+    const lvl = this.currentLevel;
+    this.flight.step(this.state, input, lvl.platforms, DT);
+
+    if (this.state.lastAction) {
+      this.pendingEvents.push({ type: 'jump_action', action: this.state.lastAction });
+    }
+
+    if (this.phase !== 'flying') return;
+
+    const ring = this.activeRing;
+    const anchor: Vec3 = this.ringIndex === 0 ? lvl.startPlatform.center : lvl.rings[this.ringIndex - 1].center;
+    const hit = evaluateStep(prevPos, this.state.pos, ring, lvl.obstacles, anchor);
+
+    if (hit.kind === 'pass') {
+      this.ringsPassed++;
+      this.pendingEvents.push({
+        type: 'ring_pass',
+        level: this.level,
+        ringIndex: this.ringIndex,
+        ringsInLevel: lvl.rings.length,
+        centerDist: hit.centerDist,
+      });
+
+      if (this.ringIndex + 1 < lvl.rings.length) {
+        this.ringIndex++;
+      } else if (this.level < this.course.length) {
+        const completed = this.level;
+        const nextLvl = this.course[completed];
+        this.level = completed + 1;
+        this.pendingEvents.push({
+          type: 'level_clear',
+          completedLevel: completed,
+          nextLevel: this.level,
+          title: nextLvl.title,
+        });
+        this.spawnAtLevel(this.level);
+      } else {
+        this.timing = false;
+        this.phase = 'finished';
+        this.pendingEvents.push({
+          type: 'finish',
+          elapsedSec: this.elapsedSec,
+          deaths: this.deaths,
+          mode: this.mode,
+          ranked: this.ranked,
+        });
+      }
+    } else if (hit.kind === 'reset') {
+      this.triggerReset(hit.reason);
+    }
+  }
+
+  /** Fixed-timestep accumulator advance for frame loops; returns interpolation alpha in [0, 1). */
+  advance(dtSec: number, sample: () => FlightInput): number {
+    this.acc += Math.min(0.1, Math.max(0, dtSec));
+    while (this.acc >= DT) {
+      this.stepTick(sample());
+      this.acc -= DT;
+    }
+    return this.acc / DT;
+  }
+}
+
+/** Formats seconds as `MM:SS.d` (e.g. `02:14.6`). */
+export function formatRingsTime(sec: number): string {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60);
+  const rem = safe - mins * 60;
+  const whole = Math.floor(rem);
+  const tenths = Math.floor((rem - whole) * 10);
+  return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${tenths}`;
+}

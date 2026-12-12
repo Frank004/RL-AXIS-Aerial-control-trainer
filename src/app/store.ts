@@ -4,15 +4,18 @@ import { ENDLESS_LIVES, insertScore, type BoardEntry } from '../core/endless.ts'
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 import type { RollSet } from '../core/guide.ts';
+import type { RingsCamera, RingsMode } from '../core/rings/index.ts';
 
 export type PadBinding = { kind: 'button'; index: number } | { kind: 'axis'; index: number; dir: 1 | -1 } | null;
-export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'pause' | 'hint';
-export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'boost', 'pause', 'hint'];
+export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'gas' | 'brake' | 'jump' | 'pause' | 'hint';
+export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'boost', 'gas', 'brake', 'jump', 'pause', 'hint'];
 
 export const PROFILE_VERSION = 1;
 export interface Profile {
   version: number;
   tuning: InputTuning;
+  /** Stick magnitude threshold that turns a 2nd jump into a directional flip/dodge (0.1..0.95, RL default 0.5). */
+  dodgeDeadzone: number;
   axisX: number; axisY: number;
   pad: Record<ActionId, PadBinding>;
   keys: Record<ActionId, string | null>;
@@ -21,10 +24,32 @@ export function defaultProfile(): Profile {
   return {
     version: PROFILE_VERSION,
     tuning: { ...DEFAULT_TUNING },
+    dodgeDeadzone: 0.5,
     axisX: 0, axisY: 1,
-    // Standard mapping: 2 = X / Square, 1 = B / Circle, 4 = LB / L1, 7 = RT / R2, 9 = Menu / Options, 3 = Y / Triangle
-    pad: { rollLeft: { kind: 'button', index: 2 }, rollRight: { kind: 'button', index: 1 }, airRoll: { kind: 'button', index: 4 }, boost: { kind: 'button', index: 7 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 3 } },
-    keys: { rollLeft: 'KeyQ', rollRight: 'KeyE', airRoll: 'ShiftLeft', boost: 'Space', pause: 'Escape', hint: 'KeyH' },
+    // Standard RL-friendly mapping with zero overlap (every action remappable in Settings › Controls):
+    // 2=X/□, 1=B/○, 4=LB/L1, 5=RB/R1 (boost), 7=RT/R2 (gas), 6=LT/L2 (brake), 0=A/✕ (jump), 9=Menu, 3=Y/△
+    pad: {
+      rollLeft: { kind: 'button', index: 2 },
+      rollRight: { kind: 'button', index: 1 },
+      airRoll: { kind: 'button', index: 4 },
+      boost: { kind: 'button', index: 5 },
+      gas: { kind: 'button', index: 7 },
+      brake: { kind: 'button', index: 6 },
+      jump: { kind: 'button', index: 0 },
+      pause: { kind: 'button', index: 9 },
+      hint: { kind: 'button', index: 3 },
+    },
+    keys: {
+      rollLeft: 'KeyQ',
+      rollRight: 'KeyE',
+      airRoll: 'ShiftLeft',
+      boost: 'KeyF',
+      gas: 'KeyW',
+      brake: 'KeyS',
+      jump: 'Space',
+      pause: 'Escape',
+      hint: 'KeyH',
+    },
   };
 }
 
@@ -47,8 +72,10 @@ export interface Prefs {
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
-  /** Boost button, as in Rocket League: held during the aerial, shown as a flame, with no effect on the rotation. Infinite. */
-  boost: boolean;
+  /** Rings mode settings. */
+  ringsMode: RingsMode;
+  ringsCamera: RingsCamera;
+  ringsStartLevel: number;
 }
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
 export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
@@ -61,7 +88,8 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES, boost: false,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  ringsMode: 'normal', ringsCamera: 'chase', ringsStartLevel: 1,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
@@ -69,7 +97,8 @@ export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
 }
-interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards }
+export interface RingsBest { timeSec: number; deaths: number; date: string }
+interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards; rings: Partial<Record<RingsMode, RingsBest>> }
 type Boards = Partial<Record<GuideMode, BoardEntry[]>>;
 
 const K = { prefs: 'axis.prefs.v1', profile: 'axis.profile.v1', stats: 'axis.stats.v1' };
@@ -93,12 +122,12 @@ function loadProfile(): Profile {
 export const store = {
   prefs: load<Prefs>(K.prefs, defaultPrefs()),
   profile: loadProfile(),
-  stats: load<Stats>(K.stats, { records: {}, sessions: [], endless: {}, touch: {}, touchFree: {} }),
+  stats: load<Stats>(K.stats, { records: {}, sessions: [], endless: {}, touch: {}, touchFree: {}, rings: {} }),
 
   savePrefs() { save(K.prefs, this.prefs); },
   saveProfile() { save(K.profile, this.profile); },
   resetProfile() { this.profile = defaultProfile(); this.saveProfile(); },
-  resetStats() { this.stats = { records: {}, sessions: [], endless: {}, touch: {}, touchFree: {} }; save(K.stats, this.stats); },
+  resetStats() { this.stats = { records: {}, sessions: [], endless: {}, touch: {}, touchFree: {}, rings: {} }; save(K.stats, this.stats); },
 
   recordKey: (level: Level, mode: GuideMode) => `${level}:${mode}`,
   getRecord(level: Level, mode: GuideMode): number { return this.stats.records[this.recordKey(level, mode)]?.score ?? 0; },
@@ -121,6 +150,18 @@ export const store = {
     const isNew = log.score > (this.stats.records[key]?.score ?? 0);
     if (isNew) this.stats.records[key] = { score: log.score, date: log.date, seed: log.seed };
     save(K.stats, this.stats);
+    return isNew;
+  },
+  ringsBest(mode: RingsMode): RingsBest | undefined { return this.stats.rings?.[mode]; },
+  finishRings(mode: RingsMode, timeSec: number, deaths: number, ranked: boolean): boolean {
+    if (!ranked || timeSec <= 0) return false;
+    if (!this.stats.rings) this.stats.rings = {};
+    const prev = this.stats.rings[mode];
+    const isNew = !prev || timeSec < prev.timeSec;
+    if (isNew) {
+      this.stats.rings[mode] = { timeSec, deaths, date: new Date().toISOString() };
+      save(K.stats, this.stats);
+    }
     return isNew;
   },
 };

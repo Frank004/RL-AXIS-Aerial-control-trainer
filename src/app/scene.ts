@@ -7,7 +7,7 @@ import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar }
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
 
-export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview' | 'ballpick';
+export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview' | 'ballpick' | 'rings';
 export type Tint = 'ghost' | 'pass' | 'fail';
 /** `shiftX` / `shiftY`: fraction of the width / height the full-screen picture is pushed right / down, so on a phone the cars stay clear of the panels. */
 export interface View { el: HTMLElement | null; cam: CamId; before?: () => void; shiftX?: number; shiftY?: number }
@@ -83,8 +83,9 @@ export class Scene3D {
   private arrival = new THREE.Group();
   private arena = new THREE.Group();
   /** The camera the full-screen view is drawn with: it eases between the fixed cameras. */
-  private view = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+  private view = new THREE.PerspectiveCamera(42, 1, 0.1, 1800);
   private viewCam: CamId | null = null;
+  private themeKey = 'default';
   /** Off (reduced motion): the camera cuts between views instead of flying. */
   motion = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
@@ -109,6 +110,7 @@ export class Scene3D {
       side: mk(38, [-15, 1.4, 2.8], [0, 0, 2.8]),
       preview: mk(30, [-4.6, 3.2, 6.6], [0, 0.5, 0.3]),
       ballpick: mk(30, [1.6, 1.5, 13.8], [0, 0, 0]), // a lone ball at the origin, filling the tile
+      rings: new THREE.PerspectiveCamera(58, 1, 0.1, 1800),
     };
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x141a30, 1.5));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -512,6 +514,26 @@ export class Scene3D {
     this.path.computeLineDistances();
   }
   setEnv(v: boolean) { this.arena.visible = v; this.arrival.visible = v; }
+  /** Exposes the player group so self-contained world modes (e.g. Ice Rings) can attach FX like boost flame. */
+  get playerGroup(): THREE.Group { return this.player; }
+  /** Drive the dynamic Rings camera directly with no fixed-camera easing. */
+  setRingsCamera(pos: Vec3, lookAt: Vec3, fov = 58) {
+    const c = this.cams.rings;
+    c.position.set(...pos);
+    c.lookAt(...lookAt);
+    c.fov = fov;
+    this.fly = null;
+    this.viewCam = 'rings';
+  }
+  /** Switch between the default dark void theme and an environment-specific theme (e.g. glacier sky). */
+  setTheme(theme: { bg: number; fogNear: number; fogFar: number } | null) {
+    const key = theme ? `${theme.bg}:${theme.fogNear}:${theme.fogFar}` : 'default';
+    if (key === this.themeKey) return;
+    this.themeKey = key;
+    const bg = theme?.bg ?? COLORS.bg;
+    this.renderer.setClearColor(bg);
+    this.scene.fog = new THREE.Fog(bg, theme?.fogNear ?? 40, theme?.fogFar ?? 130);
+  }
 
   /**
    * Ease the full-screen camera into its next fixed camera instead of cutting. With `intro`

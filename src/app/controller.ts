@@ -1,4 +1,4 @@
-import { NEUTRAL_RAW, type RawInput } from '../core/input.ts';
+import { applyDeadzone, NEUTRAL_RAW, TRIGGER_DEADZONE, type RawInput } from '../core/input.ts';
 import { store, ACTIONS, type ActionId, type PadBinding } from './store.ts';
 
 export type DeviceKind = 'xbox' | 'ps4' | 'ps5' | 'generic';
@@ -39,7 +39,8 @@ class Controller {
   /** Raw stick straight from the device, for the diagnostics view. */
   diag = { rawX: 0, rawY: 0 };
   private prevButtons: boolean[] = [];
-  private edges = new Set<ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight'>();
+  private mouseBoost = false;
+  private edges = new Set<ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsReset' | 'ringsCam'>();
   /** Analog stick. Kept apart from the D-pad so a stick still tilted after an aerial cannot swallow the pad. */
   private navHeld = { up: false, down: false, left: false, right: false };
   private navNext = { up: 0, down: 0, left: 0, right: 0 };
@@ -67,10 +68,15 @@ class Controller {
         // T steps to the next option. X confirms. A number box can still type those letters.
         if (!typing && e.code === 'KeyT') { e.preventDefault(); this.edges.add('cycle'); }
         if (!typing && e.code === 'KeyX') { e.preventDefault(); this.edges.add('confirm'); }
+        if (!typing && e.code === 'KeyR') this.edges.add('ringsReset');
+        if (!typing && e.code === 'KeyC') this.edges.add('ringsCam');
       }
       this.keys.add(e.code);
     });
     addEventListener('keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
+    addEventListener('pointerdown', (e) => { if (e.button === 0 && e.target instanceof HTMLCanvasElement) this.mouseBoost = true; });
+    addEventListener('pointerup', (e) => { if (e.button === 0) this.mouseBoost = false; });
+    addEventListener('blur', () => { this.mouseBoost = false; });
     addEventListener('gamepadconnected', (e) => { if (this.padIndex === null) this.padIndex = e.gamepad.index; this.onChange?.(); });
     addEventListener('gamepaddisconnected', (e) => {
       if (e.gamepad.index === this.padIndex) { this.padIndex = null; this.clear(); this.onDisconnect?.(); }
@@ -96,7 +102,7 @@ class Controller {
 
   /** Drop every held input (focus loss, disconnect, entering settings). */
   clear() {
-    this.keys.clear(); this.edges.clear();
+    this.keys.clear(); this.edges.clear(); this.mouseBoost = false;
     // treat everything as already held so a button still down does not fire again
     this.prevButtons = Array.from({ length: 32 }, () => true);
     this.blockDir(this.navHeld, this.navNext);
@@ -156,7 +162,8 @@ class Controller {
       }
       if (edge(0)) this.edges.add('confirm'); // Cross / A
       if (edge(1)) this.edges.add('back'); // Circle / B
-      if (edge(3)) this.edges.add('cycle'); // Triangle / Y, same job as the T key
+      if (edge(3)) { this.edges.add('cycle'); this.edges.add('ringsCam'); } // Triangle / Y
+      if (edge(8)) this.edges.add('ringsReset'); // View / Share / Select
       // D-pad is its own control (buttons 12–15). The stick is separate, one axis at a time,
       // so a slanted push cannot move twice and a stick left over from an aerial cannot block the pad.
       const dpad = { up: !!pressed[12], down: !!pressed[13], left: !!pressed[14], right: !!pressed[15] };
@@ -190,8 +197,30 @@ class Controller {
   }
 
   /** True once per press. */
-  took(a: ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight'): boolean { return this.edges.delete(a); }
+  took(a: ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsReset' | 'ringsCam'): boolean { return this.edges.delete(a); }
   flushEdges() { this.edges.clear(); }
+
+  /**
+   * Poll Rings-specific driving & flight bindings (`gas`, `brake`, `jump`, `boost`) directly
+   * from the user's remappable profile in Settings -> Controls.
+   * Left mouse click on the 3D canvas also triggers boost as a KBM convenience.
+   */
+  pollRingsControls(): { gas: number; brake: number; jump: boolean; boost: number } {
+    const pr = store.profile;
+    const p = this.pad();
+    const k = this.keys;
+    const keyDown = (a: ActionId) => {
+      const c = pr.keys[a];
+      return !!c && (k.has(c) || (c === 'ShiftLeft' && k.has('ShiftRight')));
+    };
+    const padVal = (a: ActionId) => (p ? applyDeadzone(this.bindValue(p, pr.pad[a]), TRIGGER_DEADZONE) : 0);
+
+    const gas = Math.min(1, Math.max(padVal('gas'), keyDown('gas') ? 1 : 0));
+    const brake = Math.min(1, Math.max(padVal('brake'), keyDown('brake') ? 1 : 0));
+    const jump = (p ? this.bindValue(p, pr.pad.jump) > 0.5 : false) || keyDown('jump');
+    const boost = Math.min(1, Math.max(padVal('boost'), keyDown('boost') || this.mouseBoost ? 1 : 0));
+    return { gas, brake, jump, boost };
+  }
 
   /** Which roll actions exist for the device in use (the guide only suggests buttons the player has). */
   boundRolls() {

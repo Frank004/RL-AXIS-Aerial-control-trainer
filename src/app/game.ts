@@ -15,12 +15,15 @@ import { ENDLESS_LIVES_OPTIONS, endlessLevel, runOver } from '../core/endless.ts
 import { nextTouch, TOUCH_PARTS, TOUCH_SECONDS } from '../core/touch.ts';
 import { RoundSim, poseErrorDeg, type Recording, type RoundSetup } from '../core/roundsim.ts';
 import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
+import { RingsSim, formatRingsTime, type RingsMode } from '../core/rings/index.ts';
+import { RingsWorld } from './rings/rings-scene.ts';
+import { renderRingsHudHtml, renderRingsSetupHtml, renderRingsSummaryHtml, resetReasonText, updateRingsHud, type RingsBannerState } from './rings/rings-ui.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, v: boolean) => { $(id).hidden = !v; };
 
-type Screen = 'loading' | 'menu' | 'arcade' | 'summary' | 'practice';
-type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'touch';
+type Screen = 'loading' | 'menu' | 'arcade' | 'summary' | 'practice' | 'rings';
+type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'touch' | 'rings';
 /** Settings are grouped the way Rocket League does it: how the game plays, how it is controlled, how it looks. */
 const SETTINGS_TABS = ['gameplay', 'controls', 'interface'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
@@ -36,6 +39,8 @@ interface ReviewCtx {
 }
 
 let scene: Scene3D;
+let ringsWorld: RingsWorld;
+let ringsCtx: { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: { elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; ranked: boolean; isNewBest: boolean } | null } | null = null;
 let screen: Screen = 'loading';
 const overlays: OverlayId[] = [];
 let settingsTab: SettingsTab = 'gameplay';
@@ -160,13 +165,17 @@ function setScreen(s: Screen) {
   screen = s;
   controller.holdNav();
   show('loading', s === 'loading'); show('menu', s === 'menu'); show('summary', s === 'summary');
-  show('hud', s === 'arcade' || (s === 'practice' && !!round));
+  show('hud', s === 'arcade' || s === 'rings' || (s === 'practice' && !!round));
   show('practice', s === 'practice' && !round);
   show('padpanel', s === 'arcade' || s === 'practice');
   show('result', false);
+  const inRings = s === 'rings';
+  if (ringsWorld) ringsWorld.setActive(inRings);
+  if (scene) scene.setTheme(inRings ? RingsWorld.THEME : null);
   if (s === 'menu') renderMenu();
   if (s === 'practice') renderPractice();
   if (s === 'arcade' || s === 'practice') { renderPadPanel(); renderHud(); }
+  if (s === 'rings' && ringsCtx) { $('hud').innerHTML = renderRingsHudHtml(ringsCtx.sim.mode, store.prefs.ringsCamera); updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner); }
   if (prev !== s) enterScreen(s, prev);
 }
 
@@ -174,7 +183,7 @@ function setScreen(s: Screen) {
  * Entrance for a screen change only: restarts and overlay closes re-render the same screen
  * and must not replay it. The camera flies into the new view, the panels fade and rise in.
  */
-const ENTER_SECTIONS: Record<Screen, string[]> = { loading: [], menu: ['menu'], summary: ['summary'], arcade: ['hud', 'padpanel'], practice: ['hud', 'padpanel', 'practice'] };
+const ENTER_SECTIONS: Record<Screen, string[]> = { loading: [], menu: ['menu'], summary: ['summary'], arcade: ['hud', 'padpanel'], practice: ['hud', 'padpanel', 'practice'], rings: ['hud'] };
 let enterTimer = 0;
 function enterScreen(s: Screen, prev: Screen) {
   if (store.prefs.reducedMotion) return; // the camera cuts on its own when the view changes
@@ -202,9 +211,10 @@ function renderMenu() {
     <div><h1 class="logo">${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p></div>
     <p>${t('menu.hint')}</p>
     <nav>
-      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}${boostTag()}</span></button>
-      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}${boostTag()}</span></button>
-      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}${boostTag()}</span></button>
+      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
+      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
+      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
+      <button class="btn" data-act="rings">${t('menu.rings')}<span class="val">${store.ringsBest(p.ringsMode) ? formatRingsTime(store.ringsBest(p.ringsMode)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
@@ -218,7 +228,6 @@ function renderMenu() {
 
 /** Shown next to a record when the next run has infinite tries, which keeps it off the board. */
 const livesTag = () => (store.prefs.endlessLives > 0 ? '' : ` · ${t('lives.inf')}`);
-const boostTag = () => (store.prefs.boost ? ` · ${t('hud.boost')}` : '');
 
 function renderHud() {
   const arcade = round?.kind === 'arcade';
@@ -232,7 +241,7 @@ function renderHud() {
     ${match?.endless?.touch ? `<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
     <div class="clock" id="h-clockbox"><div class="stat"><label>${t('hud.contact')}</label></div><b id="h-clock" class="num"></b><div class="bar"><i id="h-bar"></i></div></div>
     <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
-    ${store.prefs.boost ? `<div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>` : ''}
+    <div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>
     <button class="btn small" data-act="pause">${t('hud.pause')}</button>
   </div><div class="banner" id="h-banner"></div><div class="balltag" id="h-balltag" hidden></div>`;
 }
@@ -320,7 +329,7 @@ function nextEndlessWave() {
 }
 
 function beginRound(kind: 'arcade' | 'timed', setup: RoundSetup, thresholdPct: number) {
-  round = { kind, setup, thresholdPct, sim: new RoundSim(setup, store.profile.tuning, store.prefs.boost), phase: 'prep', t: 0, alpha: 0 };
+  round = { kind, setup, thresholdPct, sim: new RoundSim(setup, store.profile.tuning, true), phase: 'prep', t: 0, alpha: 0 };
   resetGuide();
   show('result', false);
   controller.flushEdges();
@@ -447,6 +456,85 @@ function updateRound(dt: number) {
   drawPad(mode === 'brief' && r.phase === 'active');
 }
 
+// ---------- ice rings ----------
+function startRings() {
+  const p = store.prefs;
+  round = null; match = null; review = null;
+  const sim = new RingsSim({ mode: p.ringsMode, startLevel: p.ringsStartLevel });
+  ringsCtx = { sim, alpha: 0, banner: null, bannerT: 0, lastRun: null };
+  setScreen('rings');
+  controller.flushEdges();
+}
+
+function showRingsSummary() {
+  if (!ringsCtx?.lastRun) return;
+  const r = ringsCtx.lastRun;
+  setScreen('summary');
+  $('summary').innerHTML = renderRingsSummaryHtml({
+    ...r,
+    best: store.ringsBest(r.mode),
+    navHint: navHint(),
+  });
+  focusFirst($('summary'));
+}
+
+function updateRings(dt: number) {
+  const ctx = ringsCtx;
+  if (!ctx) return;
+  if (controller.took('ringsCam')) {
+    store.prefs.ringsCamera = store.prefs.ringsCamera === 'chase' ? 'beacon' : 'chase';
+    store.savePrefs();
+  }
+  if (controller.took('ringsReset')) {
+    ctx.sim.triggerReset('manual');
+  }
+  eff = processInput(raw, store.profile.tuning);
+  const rc = controller.pollRingsControls();
+  const dodgeDeadzone = store.profile.dodgeDeadzone;
+  ctx.alpha = ctx.sim.advance(dt, () => ({
+    pitch: eff.pitch,
+    yaw: eff.yaw,
+    roll: eff.roll,
+    steer: eff.ex,
+    stickY: eff.ey,
+    gas: rc.gas,
+    brake: rc.brake,
+    jump: rc.jump,
+    boost: rc.boost,
+    dodgeDeadzone,
+  }));
+
+  if (ctx.banner) {
+    ctx.bannerT -= dt;
+    if (ctx.bannerT <= 0) ctx.banner = null;
+  }
+
+  for (const ev of ctx.sim.drainEvents()) {
+    if (ev.type === 'level_clear') {
+      const lang = getLang();
+      ctx.banner = { text: ev.title[lang], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
+      ctx.bannerT = 2.4;
+    } else if (ev.type === 'reset') {
+      const dropped = ctx.sim.mode !== 'normal' && ev.nextLevel < ctx.sim.level + 1 && ev.reason !== 'manual';
+      ctx.banner = {
+        text: resetReasonText(ev.reason),
+        sub: t(dropped ? 'rings.resetSub.drop' : 'rings.resetSub.same', ev.nextLevel),
+        kind: 'fail',
+      };
+      ctx.bannerT = 1.4;
+    } else if (ev.type === 'finish') {
+      const isNewBest = store.finishRings(ev.mode, ev.elapsedSec, ev.deaths, ev.ranked);
+      ctx.lastRun = {
+        elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: ctx.sim.ringsPassed,
+        mode: ev.mode, ranked: ev.ranked, isNewBest,
+      };
+      showRingsSummary();
+      return;
+    }
+  }
+  updateRingsHud(ctx.sim, store.prefs.ringsCamera, ctx.banner);
+}
+
 // ---------- practice ----------
 function startPractice() {
   round = null; match = null;
@@ -493,7 +581,7 @@ function renderPractice() {
     <button class="btn small" data-act="pause">${t('hud.pause')}</button>
     <button class="btn small" data-act="menu">${t('prac.exit')}</button>
   </div>
-  <div class="live"><div class="stat"><label>${t('hud.error')}</label></div><b id="p-err"></b><div class="num dim" id="p-pct"></div>${store.prefs.boost ? `<div class="num dim boostnum" id="p-boost"></div>` : ''}</div>
+  <div class="live"><div class="stat"><label>${t('hud.error')}</label></div><b id="p-err"></b><div class="num dim" id="p-pct"></div><div class="num dim boostnum" id="p-boost"></div></div>
   <div class="demo" id="p-demobox" hidden><div class="vp" id="p-demoview"></div>
     <div class="drow"><canvas id="p-demostick" width="70" height="70"></canvas><div><b>${t('prac.demoLabel')}</b><div id="p-demotext"></div></div></div></div>`;
   demoStick = new StickWidget($<HTMLCanvasElement>('p-demostick'));
@@ -513,7 +601,7 @@ function updatePractice(dt: number) {
   eff = processInput(raw, tuning);
   while (prac.acc >= DT) {
     prac.prev.set(prac.state);
-    prac.boosting = store.prefs.boost && stepBoost(prac.boost, raw.boost, DT); // shown as a flame; as in Rocket League it does not turn the car
+    prac.boosting = stepBoost(prac.boost, raw.boost, DT); // shown as a flame; as in Rocket League it does not turn the car
     stepRotation(prac.state, eff.pitch, eff.yaw, eff.roll, DT);
     prac.tick++; prac.acc -= DT;
     if (prac.cal && prac.cal.samples.length < TICK_RATE * 120) {
@@ -643,16 +731,17 @@ function openOverlay(id: OverlayId) {
 function closeOverlay() {
   const id = overlays.pop();
   diagStick = null;
-  if (id === 'pause' || (overlays.length === 0 && (screen === 'arcade' || screen === 'practice'))) { awaitNeutral = true; pauseReason = null; }
+  if (id === 'pause' || (overlays.length === 0 && (screen === 'arcade' || screen === 'practice' || screen === 'rings'))) { awaitNeutral = true; pauseReason = null; }
   renderOverlay();
   if (!overlays.length) {
     if (screen === 'menu') renderMenu();
     if (screen === 'practice' && !round) { renderPractice(); estimate(); }
     if (screen === 'arcade' || screen === 'practice') { renderPadPanel(); renderHud(); if (round?.phase === 'result') renderResult(); }
+    if (screen === 'rings' && ringsCtx) { $('hud').innerHTML = renderRingsHudHtml(ringsCtx.sim.mode, store.prefs.ringsCamera); updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner); }
   }
 }
 function pause(reason: Key | null = null) {
-  if (overlays.length || review || (screen !== 'arcade' && screen !== 'practice')) return;
+  if (overlays.length || review || (screen !== 'arcade' && screen !== 'practice' && screen !== 'rings')) return;
   pauseReason = reason;
   openOverlay('pause');
 }
@@ -674,17 +763,26 @@ function renderOverlay() {
   const p = store.prefs;
   if (top === 'pause') {
     const arcade = screen === 'arcade';
+    const inRings = screen === 'rings';
     el.innerHTML = `<div class="card"><header><h2>${t('pause.title')}</h2></header>
       ${pauseReason ? `<p class="msg warn">${t(pauseReason)}</p>` : ''}
       <div class="stack">
         <button class="btn primary" data-act="close" data-back data-focus>${t('pause.continue')}</button>
         <button class="btn" data-act="cars">${t('pause.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
         ${arcade ? `<button class="btn" data-act="difficulty">${t('pause.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>` : ''}
+        ${inRings ? `<button class="btn" data-act="rings-setup">${t('rings.pause.setup')}</button>` : ''}
         <button class="btn" data-act="settings">${t('pause.settings')}</button>
         ${arcade && match?.endless ? `<button class="btn" data-act="end-run">${t('pause.endRun')}</button>` : ''}
-        ${arcade ? `<button class="btn" data-act="restart">${t('pause.restart')}</button>` : ''}
+        ${arcade || inRings ? `<button class="btn" data-act="restart">${t('pause.restart')}</button>` : ''}
         <button class="btn" data-act="menu">${t('pause.menu')}</button>
       </div></div>`;
+  } else if (top === 'rings') {
+    el.innerHTML = renderRingsSetupHtml({
+      mode: p.ringsMode,
+      startLevel: p.ringsStartLevel,
+      bestByMode: store.stats.rings ?? {},
+      backButtonHtml: back,
+    });
   } else if (top === 'touch') {
     // Difficulty and timer are set once in Settings › Gameplay; here they are only shown.
     const now = `${t(`level.${p.level}` as Key)} · ${TOUCH_PARTS[p.level].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${fmt(p.timerSec || LEVEL_CONFIG[p.level].arrivalSec, 1)} s · ${p.endlessLives ? t('lives.n', String(p.endlessLives)) : t('lives.inf')}`;
@@ -757,9 +855,6 @@ function settingsHtml(back: string): string {
     <h3>${t('lives.title')}</h3>
     <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => `<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`).join('')}</div>
     <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
-    <h3>${t('boost.title')}</h3>
-    <div class="row">${[false, true].map((v) => `<button class="btn small${p.boost === v ? ' sel' : ''}" data-act="set-boost" data-v="${v ? 'on' : 'off'}" aria-pressed="${p.boost === v}">${t(v ? 'common.on' : 'common.off')}</button>`).join('')}</div>
-    <p class="msg">${t(p.boost ? 'boost.on.d' : 'boost.off.d')}</p>
     <h3>${t('menu.guide')}</h3>
     <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
       <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}
@@ -778,6 +873,7 @@ function settingsHtml(back: string): string {
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${controller.deviceName() ? ` — <span class="num">${controller.deviceName().slice(0, 60)}</span>` : ''}</p>
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>
+    <div class="field"><label>${t('set.dodgeDead')}</label><div class="ctl"><input type="range" min="0.1" max="0.95" step="0.05" value="${pr.dodgeDeadzone}" data-in="dodge-dead"><input type="number" min="0.1" max="0.95" step="0.05" value="${pr.dodgeDeadzone}" data-in="dodge-dead"></div></div>
     <div class="field"><label>${t('set.invert')}</label><div class="ctl">${check('invert', tu.invertPitch)}</div></div>
     <div class="field"><label>${t('set.stick')}</label><div class="ctl"><select data-in="stick"><option value="left" ${pr.axisX === 0 ? 'selected' : ''}>${t('set.stick.left')}</option><option value="right" ${pr.axisX === 2 ? 'selected' : ''}>${t('set.stick.right')}</option></select>
       <span class="msg">${t('set.axisX')}</span>${axisSel('axisX')}<span class="msg">${t('set.axisY')}</span>${axisSel('axisY')}</div></div>
@@ -814,17 +910,21 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   start: () => startMatch(),
   endless: () => startEndless(),
   touch: () => openOverlay('touch'),
+  rings: () => openOverlay('rings'),
+  'rings-setup': () => openOverlay('rings'),
+  'rings-controls': () => { settingsTab = 'controls'; openOverlay('settings'); },
+  'rings-mode': (el) => { store.prefs.ringsMode = el.dataset.v as RingsMode; store.savePrefs(); renderOverlay(); },
+  'rings-go': () => { overlays.length = 0; renderOverlay(); startRings(); awaitNeutral = true; },
+  'rings-again': () => { startRings(); awaitNeutral = true; },
+  'rings-reset': () => { if (ringsCtx) ringsCtx.sim.triggerReset('manual'); },
+  'rings-cam': () => {
+    store.prefs.ringsCamera = store.prefs.ringsCamera === 'chase' ? 'beacon' : 'chase';
+    store.savePrefs();
+    if (ringsCtx) updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner);
+  },
   'touch-ghost': (el) => { store.prefs.touchGhost = el.dataset.v === 'on'; store.savePrefs(); renderOverlay(); },
   'set-timer': (el) => { store.prefs.timerSec = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
   'set-lives': (el) => { store.prefs.endlessLives = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
-  'set-boost': (el) => {
-    const on = el.dataset.v === 'on';
-    if (on === store.prefs.boost) return;
-    store.prefs.boost = on; store.savePrefs();
-    if (round) { round.sim.boostOn = on; renderHud(); } // same physics either way: only the flame and the HUD mark change
-    if (screen === 'practice') { prac.boost = makeBoost(); prac.boosting = false; renderPractice(); }
-    renderOverlay();
-  },
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
   practice: () => startPractice(),
@@ -849,8 +949,8 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'set-skin': (el) => { store.prefs.ballSkin = el.dataset.v as BallSkin; store.savePrefs(); renderOverlay(); },
   'guide-pos': (el) => { store.prefs.guidePos = el.dataset.v as GuidePos; store.savePrefs(); placeGuide(); renderOverlay(); },
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); setLang(store.prefs.lang); renderOverlay(); },
-  restart: () => { overlays.length = 0; renderOverlay(); if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; },
-  menu: () => { overlays.length = 0; renderOverlay(); round = null; match = null; review = null; prac.cal = null; setScreen('menu'); },
+  restart: () => { overlays.length = 0; renderOverlay(); if (screen === 'rings') startRings(); else if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; },
+  menu: () => { overlays.length = 0; renderOverlay(); round = null; match = null; review = null; ringsCtx = null; prac.cal = null; setScreen('menu'); },
   next: () => nextRound(),
   again: () => (match?.endless ? startEndless(match.endless.touch) : startMatch()),
   repeat: () => startMatch(match?.spec.seed, match?.spec.seconds), // same poses, same timer
@@ -904,6 +1004,11 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     store.profile.tuning[k] = v; store.saveProfile();
     el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
   },
+  'dodge-dead': (el) => {
+    const v = Math.min(0.95, Math.max(0.1, +el.value || 0.5));
+    store.profile.dodgeDeadzone = v; store.saveProfile();
+    el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
+  },
   invert: (el) => { store.profile.tuning.invertPitch = el.checked; store.saveProfile(); },
   stick: (el) => { const right = el.value === 'right'; store.profile.axisX = right ? 2 : 0; store.profile.axisY = right ? 3 : 1; store.saveProfile(); renderOverlay(); },
   axis: (el) => { store.profile[el.dataset.k as 'axisX' | 'axisY'] = +el.value; store.saveProfile(); },
@@ -930,6 +1035,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   'p-speed': (el) => { prac.demoSpeed = +el.value; },
   'rv-time': (el) => { const v = review!; v.t = +el.value; v.playing = false; $('rv-play').textContent = t('rev.play'); },
   'rv-speed': (el) => { review!.speed = +el.value; },
+  'rings-start-lvl': (el) => { store.prefs.ringsStartLevel = Math.max(1, Math.min(20, +el.value || 1)); store.savePrefs(); renderOverlay(); },
 };
 
 // ---------- focus + controller navigation ----------
@@ -1060,6 +1166,7 @@ const upright = () => UPRIGHT.matches;
 const SIDEWAYS = matchMedia('(max-height: 520px) and (orientation: landscape)');
 const sideways = () => SIDEWAYS.matches;
 
+let lastDt = 1 / 60;
 function buildViews(): View[] {
   const views: View[] = [];
   if (review) {
@@ -1072,6 +1179,16 @@ function buildViews(): View[] {
   }
   if (screen === 'menu' || screen === 'loading' || screen === 'summary') {
     views.push({ el: null, cam: 'menu', shiftX: sideways() ? 0.2 : 0, shiftY: upright() ? 0.3 : 0, before: () => sceneState({ player: stateQuat(showcase.state), ghost: { q: showcase.target, pos: [-4.8, 0, 0] } }) });
+  } else if (screen === 'rings' && ringsCtx) {
+    const f = ringsWorld.sync(ringsCtx.sim, ringsCtx.alpha, store.prefs.ringsCamera, spin, lastDt);
+    views.push({
+      el: null,
+      cam: 'rings',
+      before: () => {
+        sceneState({ env: false, player: f.playerQuat, playerPos: f.playerPos, ghost: null });
+        scene.setRingsCamera(f.camPos, f.camLook, f.fov);
+      },
+    });
   } else if (round) {
     const r = round;
     const active = r.phase === 'active';
@@ -1155,6 +1272,7 @@ let last = 0;
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
   last = now;
+  lastDt = dt || 1 / 60;
   spin += dt;
   const polled = controller.poll();
   if (awaitNeutral && isNeutral(polled)) awaitNeutral = false;
@@ -1170,11 +1288,20 @@ function frame(now: number) {
 
   if (overlays.length) { raw = polled; updateSettingsDiag(); }
   else if (review) updateReview(dt);
+  else if (screen === 'rings') updateRings(dt);
   else if (round) updateRound(dt);
   else if (screen === 'practice') updatePractice(dt);
   if (screen === 'menu' || screen === 'summary') { if (!store.prefs.reducedMotion) updateShowcase(dt); }
   controller.flushEdges();
-  scene.setBoost(overlays.length || review ? false : round ? round.phase === 'active' && round.sim.boosting : screen === 'practice' && prac.boosting); // the review draws the same car twice (attempt and correction), so no flame there
+  scene.setBoost(
+    overlays.length || review
+      ? false
+      : screen === 'rings' && ringsCtx
+        ? ringsCtx.sim.phase !== 'resetting' && ringsCtx.sim.state.boosting
+        : round
+          ? round.phase === 'active' && round.sim.boosting
+          : screen === 'practice' && prac.boosting,
+  ); // the review draws the same car twice (attempt and correction), so no flame there
   scene.render(buildViews());
   placeBallTag();
   requestAnimationFrame(frame);
@@ -1210,6 +1337,7 @@ export function boot() {
   controller.init();
   scene = new Scene3D($<HTMLCanvasElement>('scene'));
   scene.motion = !store.prefs.reducedMotion;
+  ringsWorld = new RingsWorld(scene.scene, scene.playerGroup);
   $('load-retry').addEventListener('click', loadAll);
 
   const ui = $('ui');
