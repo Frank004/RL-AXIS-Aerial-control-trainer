@@ -71,6 +71,8 @@ export class Scene3D {
   private bursts: THREE.Mesh[] = [];
   private fx: { hit: boolean; start: number; still: boolean } | null = null;
   private car: CarKind = 'rally';
+  /** Boost flame: two cones out of the back of the player's car, shown only while the boost fires. */
+  private flame = new THREE.Group();
   /** Ball that comes in with the ghost, and the copy that flies off after contact. */
   private ballSkin: BallSkin = 'classic';
   /** One hexagon texture per skin: plain white for the classic ball, a flag otherwise. Loaded on first use. Declared before the balls, which take it. */
@@ -125,6 +127,14 @@ export class Scene3D {
     this.hitbox.position.set(...(HITBOX.max.map((v, i) => (v + HITBOX.min[i]) / 2) as Vec3));
     this.hitbox.visible = false;
     this.player.add(this.hitbox);
+    for (const [r, len, color, op] of [[0.26, 1.3, 0xff8a2a, 0.75], [0.14, 0.9, 0xfff0b0, 0.95]] as const) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false }));
+      cone.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
+      cone.position.z = -len / 2;
+      this.flame.add(cone);
+    }
+    this.flame.visible = false;
+    this.player.add(this.flame);
     this.scene.add(this.player, this.ghost, this.ball, this.ballOut);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
@@ -270,12 +280,20 @@ export class Scene3D {
 
   setCar(kind: CarKind) {
     this.car = kind;
+    if (this.halfExtents[kind]) this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
     for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
     for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
     for (const k of CAR_KINDS) {
       if (this.playerModels[k]) this.playerModels[k].visible = k === kind;
       if (this.ghostModels[k]) this.ghostModels[k].visible = k === kind;
     }
+  }
+  /** Show the boost flame. It flickers a little so it reads as fire, not as a fixed part of the car. */
+  setBoost(on: boolean) {
+    this.flame.visible = on;
+    if (!on) return;
+    const f = 0.85 + 0.15 * Math.sin(performance.now() * 0.045) * Math.cos(performance.now() * 0.031);
+    this.flame.scale.set(f, f, 0.8 + 0.4 * f);
   }
   setPlayer(q: Quat, visible = true, pos: Vec3 = [0, 0, 0]) {
     this.player.visible = visible;

@@ -3,11 +3,14 @@
 ## RocketSim
 
 The air-rotation model in `src/core/physics.ts` is a TypeScript port of the air-control
-part of `Car::_UpdateAirTorque` and its constants from RocketSim.
+part of `Car::_UpdateAirTorque` and its constants from RocketSim. The boost meter in
+`src/core/boost.ts` (amount, drain, minimum burn, recharge) is a port of `Car::_UpdateBoost`
+and its constants. What the boost does to the car here (a rotation gain) is not from RocketSim,
+where boost is a forward force only.
 
 - Source: https://github.com/ZealanL/RocketSim
 - Commit: `c2baacb8f4b441dd8505e63c2aeb5a1679b60b02`
-- Files: `src/Sim/Car/Car.cpp`, `src/RLConst.h`
+- Files: `src/Sim/Car/Car.cpp` (`_UpdateAirTorque`, `_UpdateBoost`), `src/RLConst.h`
 
 ```
 MIT License

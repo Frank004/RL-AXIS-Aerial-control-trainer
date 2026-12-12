@@ -138,6 +138,7 @@ class Controller {
       raw.rollLeft = this.bindValue(p, pr.pad.rollLeft);
       raw.rollRight = this.bindValue(p, pr.pad.rollRight);
       raw.airRoll = this.bindValue(p, pr.pad.airRoll) > 0.5;
+      raw.boost = this.bindValue(p, pr.pad.boost) > 0.5;
       const pressed = p.buttons.map((b) => b.pressed);
       const edge = (i: number) => pressed[i] && !this.prevButtons[i];
       if (pressed.some((v, i) => v && !this.prevButtons[i]) || Math.hypot(x, y) > 0.5) this.lastDevice = 'pad';
@@ -176,6 +177,7 @@ class Controller {
     if (key('rollLeft')) raw.rollLeft = 1;
     if (key('rollRight')) raw.rollRight = 1;
     if (key('airRoll')) raw.airRoll = true;
+    if (key('boost')) raw.boost = true;
     return raw;
   }
 

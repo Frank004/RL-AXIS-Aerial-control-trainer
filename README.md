@@ -2,8 +2,8 @@
 
 A browser exercise for aerial car control. Your car floats at a fixed point, a ghost car
 flies in showing the orientation to match, and a stick guide shows which way to push and
-which roll button to hold from your current pose and spin. Rotation only: no ball,
-driving, jump or boost.
+which roll button to hold from your current pose and spin. Rotation only: no
+driving or jump. An optional, experimental boost turns the car faster (see below).
 
 Made by **XL Studio**. English by default; switch to Spanish in Settings.
 
@@ -33,6 +33,7 @@ output `dist` (already set in `vercel.json`).
 | Air Roll Left | X | □ | Q |
 | Air Roll Right | B | ○ | E |
 | Air Roll (stick X becomes roll) | LB | L1 | Shift |
+| Boost (only with the Boost option on) | RT | R2 | Space |
 | Hint (Brief help mode) | Y | △ | H |
 | Pause | Menu | Options | Esc |
 
@@ -78,6 +79,19 @@ docs/         asset inventory, calibration report
 - Pushing the stick up tips the nose down unless Invert pitch is on.
 - Both directional rolls held cancel out. A directional roll owns roll and leaves yaw on
   the stick, even if the Air Roll modifier is also held.
+
+### Boost (experimental)
+
+Settings › Gameplay › Boost, off by default. In Rocket League, and in RocketSim, boost is a
+forward push only: `Car::_UpdateBoost` applies a force along the nose and the air-control
+torque never reads it, so boosting does not change how fast the car turns. This trainer
+never moves the car, so its boost is our own experiment: while the boost fires, the air
+torque and the 5.5 rad/s cap are both scaled by `BOOST_ROTATION_GAIN` (1.25) in
+`src/core/physics.ts`. The meter itself is the RocketSim one: 100 units, 100/3 per second,
+0.1 s minimum burn, full at the start of every pose; free practice recharges it
+(10 per second after 0.25 s). The guide plans with the boost the player is holding, the
+review replays it, and a run played with boost on is logged but never sets a record or
+enters a top-score board. With the option off every result is bit-identical to before.
 - A round passes from a 90% match, on every difficulty: 18° of total orientation error,
   the safe zone. Shown percentages round down, so a miss never reads 90%. The see-through box around your car shows
   it; the box is a visual aid and the angle is the rule.

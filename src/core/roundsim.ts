@@ -3,6 +3,7 @@ import { processInput, type Effective, type InputTuning, type RawInput } from '.
 import { angleBetweenDeg, type Quat, type Vec3 } from './math.ts';
 import type { BallSetup } from './rounds.ts';
 import { touchErrorDeg } from './touch.ts';
+import { makeBoost, stepBoost, type BoostState } from './boost.ts';
 
 /**
  * Per-tick record of one attempt (pattern adapted from NetickRocketCars' goal replay:
@@ -13,6 +14,7 @@ export class Recording {
   readonly raw: Float32Array;    // ticks * 5   : sx, sy, rollLeft, rollRight, airRoll
   readonly eff: Float32Array;    // ticks * 5   : pitch, yaw, roll, ex, ey
   readonly ghostPos: Float32Array; // (ticks+1) * 3
+  readonly boost: Uint8Array;      // ticks       : 1 when the boost fired that tick
   length = 0; // ticks recorded
   constructor(
     public readonly capacity: number,
@@ -22,6 +24,7 @@ export class Recording {
     this.raw = new Float32Array(capacity * 5);
     this.eff = new Float32Array(capacity * 5);
     this.ghostPos = new Float32Array((capacity + 1) * 3);
+    this.boost = new Uint8Array(capacity);
   }
   stateAt(tick: number): RotState {
     const t = Math.max(0, Math.min(this.length, tick));
@@ -30,8 +33,13 @@ export class Recording {
   quatAt(tick: number): Quat { const s = this.stateAt(tick); return [s[0], s[1], s[2], s[3]]; }
   rawAt(tick: number): RawInput {
     const t = Math.max(0, Math.min(this.length - 1, tick)) * 5;
-    if (this.length === 0) return { sx: 0, sy: 0, rollLeft: 0, rollRight: 0, airRoll: false };
-    return { sx: this.raw[t], sy: this.raw[t + 1], rollLeft: this.raw[t + 2], rollRight: this.raw[t + 3], airRoll: this.raw[t + 4] > 0.5 };
+    if (this.length === 0) return { sx: 0, sy: 0, rollLeft: 0, rollRight: 0, airRoll: false, boost: false };
+    return { sx: this.raw[t], sy: this.raw[t + 1], rollLeft: this.raw[t + 2], rollRight: this.raw[t + 3], airRoll: this.raw[t + 4] > 0.5, boost: this.boostAt(tick) };
+  }
+  /** True when the boost fired on that tick. */
+  boostAt(tick: number): boolean {
+    if (this.length === 0) return false;
+    return this.boost[Math.max(0, Math.min(this.length - 1, tick))] === 1;
   }
   effAt(tick: number): Effective {
     if (this.length === 0) return { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
@@ -69,9 +77,13 @@ export class RoundSim {
   finalErrorDeg = NaN;
   readonly rec: Recording;
   lastEff: Effective = { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
+  /** Boost meter. Only consulted when `boostOn`; a round starts with a full meter. */
+  readonly boost: BoostState = makeBoost();
+  /** Boost fired on the last tick. */
+  boosting = false;
   private acc = 0;
 
-  constructor(public readonly setup: RoundSetup, public tuning: InputTuning) {
+  constructor(public readonly setup: RoundSetup, public tuning: InputTuning, public readonly boostOn = false) {
     this.state = makeState(setup.start, setup.startW);
     this.prev = makeState(setup.start, setup.startW);
     this.rec = new Recording(setup.durationTicks, { seed: setup.seed, simVersion: SIM_VERSION, tuning: { ...tuning }, target: setup.target, roundIndex: setup.index });
@@ -85,8 +97,10 @@ export class RoundSim {
     const e = processInput(raw, this.tuning);
     this.lastEff = e;
     this.prev.set(this.state);
-    stepRotation(this.state, e.pitch, e.yaw, e.roll, DT);
+    this.boosting = this.boostOn && stepBoost(this.boost, raw.boost, DT);
+    stepRotation(this.state, e.pitch, e.yaw, e.roll, DT, this.boosting ? 1 : 0);
     const t = this.tick;
+    this.rec.boost[t] = this.boosting ? 1 : 0;
     this.rec.raw.set([raw.sx, raw.sy, raw.rollLeft, raw.rollRight, raw.airRoll ? 1 : 0], t * 5);
     this.rec.eff.set([e.pitch, e.yaw, e.roll, e.ex, e.ey], t * 5);
     this.tick++;

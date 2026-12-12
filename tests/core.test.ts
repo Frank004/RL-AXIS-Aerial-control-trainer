@@ -31,15 +31,15 @@ describe('milestone 1: simulation', () => {
     }
   });
   it('directional roll combines with both stick axes', () => {
-    const e = processInput({ sx: 0.8, sy: 0.6, rollLeft: 1, rollRight: 0, airRoll: false }, DEFAULT_TUNING);
+    const e = processInput({ sx: 0.8, sy: 0.6, rollLeft: 1, rollRight: 0, airRoll: false, boost: false }, DEFAULT_TUNING);
     expect(e.roll).toBe(-1); expect(e.yaw).toBeGreaterThan(0.7); expect(e.pitch).toBeLessThan(-0.5);
     const s = run([0, 0, 0, 1], e.pitch, e.yaw, e.roll, 30);
     expect(Math.abs(s[4])).toBeGreaterThan(0.1); expect(Math.abs(s[5])).toBeGreaterThan(0.1); expect(Math.abs(s[6])).toBeGreaterThan(0.1);
   });
   it('input precedence, modifier, deadzone, sensitivity, inversion', () => {
-    const both = processInput({ sx: 0.5, sy: 0, rollLeft: 1, rollRight: 1, airRoll: true }, DEFAULT_TUNING);
+    const both = processInput({ sx: 0.5, sy: 0, rollLeft: 1, rollRight: 1, airRoll: true, boost: false }, DEFAULT_TUNING);
     expect(both.roll).toBe(0); expect(both.yaw).toBeGreaterThan(0.4); // directional wins, yaw kept
-    const mod = processInput({ sx: 1, sy: 1, rollLeft: 0, rollRight: 0, airRoll: true }, DEFAULT_TUNING);
+    const mod = processInput({ sx: 1, sy: 1, rollLeft: 0, rollRight: 0, airRoll: true, boost: false }, DEFAULT_TUNING);
     expect(mod.roll).toBe(1); expect(mod.yaw).toBe(0); expect(mod.pitch).toBe(-1);
     expect(applyDeadzone(0.04, 0.05)).toBe(0);
     expect(applyDeadzone(1, 0.05)).toBe(1);
@@ -147,7 +147,7 @@ describe('milestone 2: rounds and scoring', () => {
   it('same replay gives the same result at 30, 60 and 120 FPS', () => {
     const spec = generateSession(42, 'hard').rounds[0];
     const input = (tick: number): RawInput => ({
-      sx: Math.sin(tick * 0.05), sy: Math.cos(tick * 0.031), rollLeft: tick % 90 < 30 ? 1 : 0, rollRight: 0, airRoll: tick % 200 > 150,
+      sx: Math.sin(tick * 0.05), sy: Math.cos(tick * 0.031), rollLeft: tick % 90 < 30 ? 1 : 0, rollRight: 0, airRoll: tick % 200 > 150, boost: false,
     });
     const results = [30, 60, 120, 144].map((fps) => {
       const sim = new RoundSim(spec, DEFAULT_TUNING);
@@ -164,7 +164,7 @@ describe('milestone 2: rounds and scoring', () => {
   it('recording restores the exact state at any tick and matches the scored result', () => {
     const spec = generateSession(7, 'medium').rounds[2];
     const sim = new RoundSim(spec, DEFAULT_TUNING);
-    while (!sim.done) sim.stepTick({ sx: 0.7, sy: -0.4, rollLeft: 0, rollRight: sim.tick > 100 ? 1 : 0, airRoll: false });
+    while (!sim.done) sim.stepTick({ sx: 0.7, sy: -0.4, rollLeft: 0, rollRight: sim.tick > 100 ? 1 : 0, airRoll: false, boost: false });
     expect(sim.rec.errorAt(sim.rec.length)).toBe(sim.finalErrorDeg);
     // re-simulate from a stored tick with the stored effective controls
     const from = 77;

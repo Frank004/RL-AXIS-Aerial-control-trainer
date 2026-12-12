@@ -12,7 +12,14 @@
  * In RocketSim the torque is multiplied by the world inertia tensor before being
  * applied, so inertia cancels and (torque - damping) * CAR_TORQUE_SCALE is directly
  * the angular acceleration in rad/s^2. Only that rotational part is ported: there is
- * no translation, flip, jump, boost or ground contact here.
+ * no translation, flip, jump or ground contact here.
+ *
+ * Boost. In RocketSim (and Rocket League) boost is a forward force only: _UpdateBoost
+ * applies a central force along the nose and _UpdateAirTorque never reads it, so it does
+ * not change how fast the car turns. This trainer has no translation, so the optional
+ * boost here is an EXPERIMENT of our own, not a port: while boosting, the air-control
+ * torque and the angular speed cap are both scaled by BOOST_ROTATION_GAIN. With boost at
+ * 0 (the default) the step is bit-identical to the RocketSim port.
  *
  * Axis mapping. RocketSim uses forward=+X, right=+Y, up=+Z (a mirrored labelling of a
  * right-handed solver) with torque directions -right (pitch), +up (yaw), -forward (roll).
@@ -29,6 +36,12 @@ const TORQUE_SCALE = ((2 * Math.PI) / (1 << 16)) * 1000; // CAR_TORQUE_SCALE
 export const AIR_TORQUE = { pitch: 130, yaw: 95, roll: 400 }; // CAR_AIR_CONTROL_TORQUE
 export const AIR_DAMPING = { pitch: 30, yaw: 20, roll: 50 }; // CAR_AIR_CONTROL_DAMPING
 export const MAX_ANG_SPEED = 5.5; // CAR_MAX_ANG_SPEED, rad/s, on the whole vector
+/**
+ * Experimental, NOT from RocketSim: how much faster the car turns at full boost. Torque and the
+ * angular speed cap are multiplied by 1 + (gain - 1) * boost; damping is left alone, so a boosted
+ * spin still coasts the same way once the input is released.
+ */
+export const BOOST_ROTATION_GAIN = 1.25;
 
 const TP = AIR_TORQUE.pitch * TORQUE_SCALE, TY = AIR_TORQUE.yaw * TORQUE_SCALE, TR = AIR_TORQUE.roll * TORQUE_SCALE;
 const DP = AIR_DAMPING.pitch * TORQUE_SCALE, DY = AIR_DAMPING.yaw * TORQUE_SCALE, DR = AIR_DAMPING.roll * TORQUE_SCALE;
@@ -57,9 +70,12 @@ const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 /**
  * Advance one fixed tick in place. This single function drives the player car,
  * the guide search, the demo and the replay correction.
+ * `boost` in [0, 1] is how much of the experimental boost gain applies this tick (0: pure RocketSim).
  */
-export function stepRotation(s: RotState, pitchIn: number, yawIn: number, rollIn: number, dt: number = DT): void {
+export function stepRotation(s: RotState, pitchIn: number, yawIn: number, rollIn: number, dt: number = DT, boost = 0): void {
   const pitch = clamp1(pitchIn), yaw = clamp1(yawIn), roll = clamp1(rollIn);
+  const g = boost > 0 ? 1 + (BOOST_ROTATION_GAIN - 1) * (boost > 1 ? 1 : boost) : 1;
+  const maxSpeed = MAX_ANG_SPEED * g;
   const x = s[0], y = s[1], z = s[2], w = s[3];
   // rotation matrix columns = body axes in world
   const xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = w * x, wy = w * y, wz = w * z;
@@ -74,9 +90,9 @@ export function stepRotation(s: RotState, pitchIn: number, yawIn: number, rollIn
   const lz = m02 * ax + m12 * ay + m22 * az;
 
   // (torque - damping) per body axis. Pitch/yaw damping fades with that axis' input; roll damping is always on.
-  const bx = -pitch * TP - lx * DP * (1 - Math.abs(pitch));
-  const by = -yaw * TY - ly * DY * (1 - Math.abs(yaw));
-  const bz = roll * TR - lz * DR;
+  const bx = -pitch * TP * g - lx * DP * (1 - Math.abs(pitch));
+  const by = -yaw * TY * g - ly * DY * (1 - Math.abs(yaw));
+  const bz = roll * TR * g - lz * DR;
 
   ax += (m00 * bx + m01 * by + m02 * bz) * dt;
   ay += (m10 * bx + m11 * by + m12 * bz) * dt;
@@ -84,8 +100,8 @@ export function stepRotation(s: RotState, pitchIn: number, yawIn: number, rollIn
 
   // limit on the magnitude of the full angular velocity vector
   const sp2 = ax * ax + ay * ay + az * az;
-  if (sp2 > MAX_ANG_SPEED * MAX_ANG_SPEED) {
-    const k = MAX_ANG_SPEED / Math.sqrt(sp2);
+  if (sp2 > maxSpeed * maxSpeed) {
+    const k = maxSpeed / Math.sqrt(sp2);
     ax *= k; ay *= k; az *= k;
   }
   s[4] = ax; s[5] = ay; s[6] = az;
