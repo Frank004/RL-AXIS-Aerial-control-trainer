@@ -401,7 +401,13 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-flip-pill[data-state="ground"] { border-color: var(--pass); color: var(--pass); }
 .rings-flip-pill[data-state="ready"] { border-color: var(--ghost); color: var(--ghost); }
 .rings-flip-pill[data-state="active"] { border-color: var(--amber); color: var(--amber); background: rgba(255, 178, 56, .16); }
+.rings-map-btn { align-items: flex-start; border-left: 3px solid var(--map-accent, var(--ghost)); }
+.rings-map-btn.sel { border-color: var(--map-accent, var(--ghost)); box-shadow: inset 0 0 0 1px var(--map-accent, var(--ghost)); }
+.rings-map-head { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; }
+.rings-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--map-accent, var(--ghost)); flex: none; }
+.rings-stars { color: var(--map-accent, var(--amber)); letter-spacing: .06em; white-space: nowrap; }
 @media (max-width: 720px) {
+  .rings-maps { grid-template-columns: 1fr; }
   .rings-hud-top { gap: 8px 12px; padding: 10px 12px; }
   .rings-clock b { font-size: 28px; }
   .rings-submeta { left: 12px; top: 68px; }

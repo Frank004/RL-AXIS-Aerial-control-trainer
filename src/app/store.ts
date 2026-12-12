@@ -4,7 +4,7 @@ import { ENDLESS_LIVES, insertScore, type BoardEntry } from '../core/endless.ts'
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 import type { RollSet } from '../core/guide.ts';
-import type { RingsCamera, RingsMode } from '../core/rings/index.ts';
+import type { RingsCamera, RingsMapId, RingsMode } from '../core/rings/index.ts';
 
 export type PadBinding = { kind: 'button'; index: number } | { kind: 'axis'; index: number; dir: 1 | -1 } | null;
 export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'gas' | 'brake' | 'jump' | 'pause' | 'hint';
@@ -73,6 +73,7 @@ export interface Prefs {
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
   /** Rings mode settings. */
+  ringsMap: RingsMapId;
   ringsMode: RingsMode;
   ringsCamera: RingsCamera;
   ringsStartLevel: number;
@@ -89,7 +90,7 @@ const defaultPrefs = (): Prefs => ({
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
-  ringsMode: 'normal', ringsCamera: 'chase', ringsStartLevel: 1,
+  ringsMap: 'beach', ringsMode: 'normal', ringsCamera: 'chase', ringsStartLevel: 1,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
@@ -98,7 +99,7 @@ export interface SessionLog {
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
 }
 export interface RingsBest { timeSec: number; deaths: number; date: string }
-interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards; rings: Partial<Record<RingsMode, RingsBest>> }
+interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards; rings: Record<string, RingsBest> }
 type Boards = Partial<Record<GuideMode, BoardEntry[]>>;
 
 const K = { prefs: 'axis.prefs.v1', profile: 'axis.profile.v1', stats: 'axis.stats.v1' };
@@ -152,14 +153,18 @@ export const store = {
     save(K.stats, this.stats);
     return isNew;
   },
-  ringsBest(mode: RingsMode): RingsBest | undefined { return this.stats.rings?.[mode]; },
-  finishRings(mode: RingsMode, timeSec: number, deaths: number, ranked: boolean): boolean {
+  ringsBest(mode: RingsMode, mapId: RingsMapId = 'ice'): RingsBest | undefined {
+    const key = `${mapId}:${mode}`;
+    return this.stats.rings?.[key] ?? (mapId === 'ice' ? this.stats.rings?.[mode] : undefined);
+  },
+  finishRings(mode: RingsMode, timeSec: number, deaths: number, ranked: boolean, mapId: RingsMapId = 'ice'): boolean {
     if (!ranked || timeSec <= 0) return false;
     if (!this.stats.rings) this.stats.rings = {};
-    const prev = this.stats.rings[mode];
+    const key = `${mapId}:${mode}`;
+    const prev = this.ringsBest(mode, mapId);
     const isNew = !prev || timeSec < prev.timeSec;
     if (isNew) {
-      this.stats.rings[mode] = { timeSec, deaths, date: new Date().toISOString() };
+      this.stats.rings[key] = { timeSec, deaths, date: new Date().toISOString() };
       save(K.stats, this.stats);
     }
     return isNew;

@@ -3,6 +3,7 @@ import { DT, TICK_RATE } from '../physics.ts';
 import { evaluateStep, type ResetReason } from './collision.ts';
 import {
   RESET_DELAY_SEC,
+  type RingsMapId,
   type RingsMode,
 } from './constants.ts';
 import { getRingsCourse, type RingGate, type RingsLevel } from './course.ts';
@@ -25,9 +26,10 @@ export type RingsEvent =
   | { type: 'ring_pass'; level: number; ringIndex: number; ringsInLevel: number; centerDist: number }
   | { type: 'level_clear'; completedLevel: number; nextLevel: number; title: { en: string; es: string } }
   | { type: 'reset'; reason: ResetReason; deaths: number; nextLevel: number }
-  | { type: 'finish'; elapsedSec: number; deaths: number; mode: RingsMode; ranked: boolean };
+  | { type: 'finish'; elapsedSec: number; deaths: number; mapId: RingsMapId; mode: RingsMode; ranked: boolean };
 
 export interface RingsConfig {
+  mapId?: RingsMapId;
   mode: RingsMode;
   startLevel?: number;
   course?: readonly RingsLevel[];
@@ -46,6 +48,7 @@ export interface RingsConfig {
  * - Timer begins once the player moves/launches off Level 1's platform and stops on Level 20 completion.
  */
 export class RingsSim {
+  readonly mapId: RingsMapId;
   readonly mode: RingsMode;
   readonly course: readonly RingsLevel[];
   readonly flight: FlightModel;
@@ -70,8 +73,9 @@ export class RingsSim {
   private pendingEvents: RingsEvent[] = [];
 
   constructor(cfg: RingsConfig) {
+    this.mapId = cfg.mapId ?? cfg.course?.[0]?.mapId ?? 'ice';
     this.mode = cfg.mode;
-    this.course = cfg.course ?? getRingsCourse();
+    this.course = cfg.course ?? getRingsCourse(this.mapId);
     this.flight = cfg.flightModel ?? new RocketFlightModel();
     const start = Math.max(1, Math.min(this.course.length, cfg.startLevel ?? 1));
     this.level = start;
@@ -218,6 +222,7 @@ export class RingsSim {
           type: 'finish',
           elapsedSec: this.elapsedSec,
           deaths: this.deaths,
+          mapId: this.mapId,
           mode: this.mode,
           ranked: this.ranked,
         });

@@ -15,7 +15,7 @@ import { ENDLESS_LIVES_OPTIONS, endlessLevel, runOver } from '../core/endless.ts
 import { nextTouch, TOUCH_PARTS, TOUCH_SECONDS } from '../core/touch.ts';
 import { RoundSim, poseErrorDeg, type Recording, type RoundSetup } from '../core/roundsim.ts';
 import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
-import { RingsSim, formatRingsTime, type RingsMode } from '../core/rings/index.ts';
+import { RingsSim, formatRingsTime, type RingsMapId, type RingsMode } from '../core/rings/index.ts';
 import { RingsWorld } from './rings/rings-scene.ts';
 import { renderRingsHudHtml, renderRingsSetupHtml, renderRingsSummaryHtml, resetReasonText, updateRingsHud, type RingsBannerState } from './rings/rings-ui.ts';
 
@@ -40,7 +40,7 @@ interface ReviewCtx {
 
 let scene: Scene3D;
 let ringsWorld: RingsWorld;
-let ringsCtx: { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: { elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; ranked: boolean; isNewBest: boolean } | null } | null = null;
+let ringsCtx: { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; ranked: boolean; isNewBest: boolean } | null } | null = null;
 let screen: Screen = 'loading';
 const overlays: OverlayId[] = [];
 let settingsTab: SettingsTab = 'gameplay';
@@ -171,11 +171,11 @@ function setScreen(s: Screen) {
   show('result', false);
   const inRings = s === 'rings';
   if (ringsWorld) ringsWorld.setActive(inRings);
-  if (scene) scene.setTheme(inRings ? RingsWorld.THEME : null);
+  if (scene) scene.setTheme(inRings && ringsCtx ? RingsWorld.themeFor(ringsCtx.sim.mapId) : null);
   if (s === 'menu') renderMenu();
   if (s === 'practice') renderPractice();
   if (s === 'arcade' || s === 'practice') { renderPadPanel(); renderHud(); }
-  if (s === 'rings' && ringsCtx) { $('hud').innerHTML = renderRingsHudHtml(ringsCtx.sim.mode, store.prefs.ringsCamera); updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner); }
+  if (s === 'rings' && ringsCtx) { $('hud').innerHTML = renderRingsHudHtml(ringsCtx.sim.mapId, ringsCtx.sim.mode, store.prefs.ringsCamera); updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner); }
   if (prev !== s) enterScreen(s, prev);
 }
 
@@ -214,7 +214,7 @@ function renderMenu() {
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
       <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
       <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
-      <button class="btn" data-act="rings">${t('menu.rings')}<span class="val">${store.ringsBest(p.ringsMode) ? formatRingsTime(store.ringsBest(p.ringsMode)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
+      <button class="btn" data-act="rings">${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${store.ringsBest(p.ringsMode, p.ringsMap) ? formatRingsTime(store.ringsBest(p.ringsMode, p.ringsMap)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
@@ -460,7 +460,7 @@ function updateRound(dt: number) {
 function startRings() {
   const p = store.prefs;
   round = null; match = null; review = null;
-  const sim = new RingsSim({ mode: p.ringsMode, startLevel: p.ringsStartLevel });
+  const sim = new RingsSim({ mapId: p.ringsMap, mode: p.ringsMode, startLevel: p.ringsStartLevel });
   ringsCtx = { sim, alpha: 0, banner: null, bannerT: 0, lastRun: null };
   setScreen('rings');
   controller.flushEdges();
@@ -472,7 +472,7 @@ function showRingsSummary() {
   setScreen('summary');
   $('summary').innerHTML = renderRingsSummaryHtml({
     ...r,
-    best: store.ringsBest(r.mode),
+    best: store.ringsBest(r.mode, r.mapId),
     navHint: navHint(),
   });
   focusFirst($('summary'));
@@ -517,15 +517,15 @@ function updateRings(dt: number) {
     } else if (ev.type === 'reset') {
       const dropped = ctx.sim.mode !== 'normal' && ev.nextLevel < ctx.sim.level + 1 && ev.reason !== 'manual';
       ctx.banner = {
-        text: resetReasonText(ev.reason),
+        text: resetReasonText(ev.reason, ctx.sim.mapId),
         sub: t(dropped ? 'rings.resetSub.drop' : 'rings.resetSub.same', ev.nextLevel),
         kind: 'fail',
       };
       ctx.bannerT = 1.4;
     } else if (ev.type === 'finish') {
-      const isNewBest = store.finishRings(ev.mode, ev.elapsedSec, ev.deaths, ev.ranked);
+      const isNewBest = store.finishRings(ev.mode, ev.elapsedSec, ev.deaths, ev.ranked, ev.mapId);
       ctx.lastRun = {
-        elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: ctx.sim.ringsPassed,
+        mapId: ev.mapId, elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: ctx.sim.ringsPassed,
         mode: ev.mode, ranked: ev.ranked, isNewBest,
       };
       showRingsSummary();
@@ -737,7 +737,7 @@ function closeOverlay() {
     if (screen === 'menu') renderMenu();
     if (screen === 'practice' && !round) { renderPractice(); estimate(); }
     if (screen === 'arcade' || screen === 'practice') { renderPadPanel(); renderHud(); if (round?.phase === 'result') renderResult(); }
-    if (screen === 'rings' && ringsCtx) { $('hud').innerHTML = renderRingsHudHtml(ringsCtx.sim.mode, store.prefs.ringsCamera); updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner); }
+    if (screen === 'rings' && ringsCtx) { $('hud').innerHTML = renderRingsHudHtml(ringsCtx.sim.mapId, ringsCtx.sim.mode, store.prefs.ringsCamera); updateRingsHud(ringsCtx.sim, store.prefs.ringsCamera, ringsCtx.banner); }
   }
 }
 function pause(reason: Key | null = null) {
@@ -778,9 +778,10 @@ function renderOverlay() {
       </div></div>`;
   } else if (top === 'rings') {
     el.innerHTML = renderRingsSetupHtml({
+      mapId: p.ringsMap,
       mode: p.ringsMode,
       startLevel: p.ringsStartLevel,
-      bestByMode: store.stats.rings ?? {},
+      best: store.ringsBest(p.ringsMode, p.ringsMap),
       backButtonHtml: back,
     });
   } else if (top === 'touch') {
@@ -913,6 +914,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   rings: () => openOverlay('rings'),
   'rings-setup': () => openOverlay('rings'),
   'rings-controls': () => { settingsTab = 'controls'; openOverlay('settings'); },
+  'rings-map': (el) => { store.prefs.ringsMap = el.dataset.v as RingsMapId; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { store.prefs.ringsMode = el.dataset.v as RingsMode; store.savePrefs(); renderOverlay(); },
   'rings-go': () => { overlays.length = 0; renderOverlay(); startRings(); awaitNeutral = true; },
   'rings-again': () => { startRings(); awaitNeutral = true; },

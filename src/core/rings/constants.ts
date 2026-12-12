@@ -97,6 +97,18 @@ export const RING_SCALES = {
   tiny: 0.31,
 } as const;
 
+/** The 4 selectable Rings worlds, ordered from easiest to hardest. */
+export const RINGS_MAPS = ['beach', 'ice', 'forest', 'fire'] as const;
+export type RingsMapId = (typeof RINGS_MAPS)[number];
+
+/** Centralized difficulty tier & visual accent metadata for each Rings world. */
+export const RINGS_MAP_META: Record<RingsMapId, { tier: 1 | 2 | 3 | 4; accent: string }> = {
+  beach: { tier: 1, accent: '#2ee6c5' },
+  ice: { tier: 2, accent: '#4fe3ff' },
+  forest: { tier: 3, accent: '#56e37a' },
+  fire: { tier: 4, accent: '#ff6b35' },
+};
+
 /** Game modes extracted directly from `Resets` in `LethIceRings.udk`. */
 export const RINGS_MODES = ['normal', 'hard', 'impossible'] as const;
 export type RingsMode = (typeof RINGS_MODES)[number];

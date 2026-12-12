@@ -4,7 +4,7 @@ import { DT, TICK_RATE } from '../src/core/physics.ts';
 import {
   FLIGHT,
   RING_GEOM,
-  RING_SCALES,
+  RINGS_MAPS,
   RingsSim,
   RocketFlightModel,
   TOTAL_RINGS_LEVELS,
@@ -40,25 +40,46 @@ const TEST_PLAT: RingPlatform = {
   yawDeg: 0,
 };
 
-describe('Rings course & platforms integrity', () => {
-  it('builds all 20 progressive levels with start/checkpoint platforms, patterns, and valid unit normals', () => {
-    const course = getRingsCourse();
-    expect(course).toHaveLength(TOTAL_RINGS_LEVELS);
-    for (let i = 0; i < course.length; i++) {
-      const lvl = course[i];
-      expect(lvl.number).toBe(i + 1);
-      expect(lvl.platforms).toHaveLength(2);
-      expect(lvl.startPlatform.kind).toBe('start');
-      expect(lvl.endPlatform.kind).toBe('checkpoint');
-      expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
-      expect(lvl.rings[lvl.rings.length - 1].isCheckpoint).toBe(true);
-      for (const r of lvl.rings) {
-        const nLen = Math.hypot(r.normal[0], r.normal[1], r.normal[2]);
-        expect(nLen).toBeCloseTo(1, 5);
-        expect(r.radius).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * RING_SCALES.tiny - 0.1);
-        expect(r.center[1]).toBeGreaterThan(RING_GEOM.waterY + 10);
+describe('Rings maps, courses & escalating difficulty', () => {
+  it('builds all 4 maps (Beach, Ice, Forest, Fire) with 20 valid levels each', () => {
+    const avgRadius: Record<string, number> = {};
+    const totalObstacles: Record<string, number> = {};
+
+    for (const mapId of RINGS_MAPS) {
+      const course = getRingsCourse(mapId);
+      expect(course).toHaveLength(TOTAL_RINGS_LEVELS);
+      let rSum = 0, rCnt = 0, obCnt = 0;
+      for (let i = 0; i < course.length; i++) {
+        const lvl = course[i];
+        expect(lvl.mapId).toBe(mapId);
+        expect(lvl.number).toBe(i + 1);
+        expect(lvl.platforms).toHaveLength(2);
+        expect(lvl.startPlatform.kind).toBe('start');
+        expect(lvl.endPlatform.kind).toBe('checkpoint');
+        expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
+        expect(lvl.rings[lvl.rings.length - 1].isCheckpoint).toBe(true);
+        obCnt += lvl.obstacles.length;
+        for (const r of lvl.rings) {
+          const nLen = Math.hypot(r.normal[0], r.normal[1], r.normal[2]);
+          expect(nLen).toBeCloseTo(1, 5);
+          expect(r.radius).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * 0.27);
+          expect(r.center[1]).toBeGreaterThan(RING_GEOM.waterY + 10);
+          rSum += r.radius;
+          rCnt++;
+        }
       }
+      avgRadius[mapId] = rSum / rCnt;
+      totalObstacles[mapId] = obCnt;
     }
+
+    // Difficulty ladder: rings get progressively smaller from Beach -> Ice -> Forest -> Fire
+    expect(avgRadius.beach).toBeGreaterThan(avgRadius.ice);
+    expect(avgRadius.ice).toBeGreaterThan(avgRadius.forest);
+    expect(avgRadius.forest).toBeGreaterThan(avgRadius.fire);
+    // Harder maps also introduce more environmental obstacles
+    expect(totalObstacles.fire).toBeGreaterThan(totalObstacles.forest);
+    expect(totalObstacles.forest).toBeGreaterThan(totalObstacles.ice);
+    expect(totalObstacles.ice).toBeGreaterThan(totalObstacles.beach);
   });
 });
 
@@ -218,6 +239,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
       const startPlatform: RingPlatform = { kind: 'start', center: [0, 30, 0], surfaceY: 30, halfWidth: 18, halfLength: 20, yawDeg: 0 };
       const endPlatform: RingPlatform = { kind: 'checkpoint', center: [0, 30, 60], surfaceY: 30, halfWidth: 18, halfLength: 18, yawDeg: 0 };
       return {
+        mapId: 'fire',
         number: n,
         id: `lvl-${n}`,
         patternKind: 'straight',
@@ -233,6 +255,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
         ],
         beaconPos: [0, 40, 60],
         obstacles: [],
+        props: [],
         icebergs: [],
       };
     });
