@@ -17,7 +17,10 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/three": "^0.187.0",
+    "happy-dom": "^21.0.4",
+    "oxlint": "^1.97.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
