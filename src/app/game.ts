@@ -1289,6 +1289,7 @@ function buildViews(): View[] {
   if (screen === 'menu' || screen === 'loading' || screen === 'summary') {
     views.push({ el: null, cam: 'menu', shiftX: sideways() ? 0.2 : 0, shiftY: upright() ? 0.3 : 0, before: () => sceneState({ player: stateQuat(showcase.state), ghost: { q: showcase.target, pos: [-4.8, 0, 0] } }) });
   } else if (screen === 'rings' && ringsCtx) {
+    ringsWorld.setLowDetail(scene.resolutionScale <= 0.6); // already at the lowest resolutions: drop the decorative clutter too
     const f = ringsWorld.sync(ringsCtx.sim, ringsCtx.alpha, store.prefs.ringsCamera, spin, lastDt);
     views.push({
       el: null,

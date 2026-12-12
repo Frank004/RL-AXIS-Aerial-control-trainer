@@ -1,0 +1,889 @@
+import * as THREE from 'three';
+import type { RingsMapId } from '../../core/rings/index.ts';
+
+/**
+ * Procedural low-poly scenery for the Rings worlds.
+ *
+ * Every model is original and built in code as a flat-shaded triangle soup whose detail
+ * (snow caps, lava veins, strata, foliage tones) lives in vertex colours. That keeps each
+ * model on a single shared material, so a whole world still renders in a handful of
+ * instanced draw calls. Models are built once per session and cached: level loads only
+ * write instance matrices.
+ *
+ * Unit space: X/Z inside radius 1, Y from 0 up (about 1). Instances scale X/Z by the prop's
+ * radius and Y by its height, so nothing may reach past radius 1.
+ */
+
+type V3 = [number, number, number];
+type RGB = [number, number, number];
+
+const scratchColor = new THREE.Color();
+/** Hex colour to linear RGB (vertex colours are read as linear). */
+function rgb(hex: number): RGB {
+  scratchColor.setHex(hex);
+  return [scratchColor.r, scratchColor.g, scratchColor.b];
+}
+function mix(a: RGB, b: RGB, t: number): RGB {
+  const k = Math.max(0, Math.min(1, t));
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+/** Deterministic generator (mulberry32): the same seed always builds the same model. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Hash of a position, so vertices shared by several faces always move together (no cracks). */
+function hash3(x: number, y: number, z: number): number {
+  const s = Math.sin(Math.round(x * 997) * 12.9898 + Math.round(y * 997) * 78.233 + Math.round(z * 997) * 37.719) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/** Flat-shaded triangle list with one colour per face. */
+class Soup {
+  private pos: number[] = [];
+  private col: number[] = [];
+  /** Brightness spread between neighbouring faces: gives the hand-cut facet look. */
+  vary = 0.07;
+
+  /** Adds a face. With `ref` (a point inside the shape) the face is wound to look away from it. */
+  tri(a: V3, b: V3, c: V3, color: RGB, ref: V3 | null): void {
+    const cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
+    let p1 = b, p2 = c;
+    if (ref) {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nx * (cx - ref[0]) + ny * (cy - ref[1]) + nz * (cz - ref[2]) < 0) { p1 = c; p2 = b; }
+    }
+    const k = 1 + (hash3(cx, cy, cz) - 0.5) * 2 * this.vary;
+    this.pos.push(a[0], a[1], a[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+    for (let i = 0; i < 3; i++) this.col.push(color[0] * k, color[1] * k, color[2] * k);
+  }
+
+  /** A thin sheet seen from both sides (leaves). */
+  sheet(a: V3, b: V3, c: V3, color: RGB): void {
+    this.tri(a, b, c, color, null);
+    this.tri(a, c, b, color, null);
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    g.userData.shared = true; // cached for the session: RingsWorld.clearLevel must not dispose it
+    return g;
+  }
+}
+
+interface FrustumOpts {
+  /** Colour of the flat end at p1, or omit to leave it open. */
+  capTop?: RGB;
+  /** A pointed end past p1: how far it reaches and its colour. */
+  tip?: { h: number; color: RGB };
+  /** Per-corner radius multipliers, for irregular outlines. */
+  radii?: number[];
+  /** Turn of the far end against the near end, in radians. */
+  twist?: number;
+}
+
+/** A tapered n-sided prism from p0 to p1: trunks, branches, crystals, basalt columns, slabs. */
+function frustum(s: Soup, p0: V3, p1: V3, r0: number, r1: number, n: number, color: RGB | ((k: number) => RGB), o: FrustumOpts = {}): void {
+  const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+  const len = Math.hypot(ax, ay, az) || 1;
+  const a: V3 = [ax / len, ay / len, az / len];
+  const up: V3 = Math.abs(a[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let u: V3 = [a[1] * up[2] - a[2] * up[1], a[2] * up[0] - a[0] * up[2], a[0] * up[1] - a[1] * up[0]];
+  const ul = Math.hypot(u[0], u[1], u[2]) || 1;
+  u = [u[0] / ul, u[1] / ul, u[2] / ul];
+  const v: V3 = [a[1] * u[2] - a[2] * u[1], a[2] * u[0] - a[0] * u[2], a[0] * u[1] - a[1] * u[0]];
+  const mid: V3 = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+  const ring = (c: V3, r: number, turn: number): V3[] => {
+    const out: V3[] = [];
+    for (let k = 0; k < n; k++) {
+      const ang = (k / n) * Math.PI * 2 + turn;
+      const rr = r * (o.radii ? o.radii[k % o.radii.length] : 1);
+      const cs = Math.cos(ang) * rr, sn = Math.sin(ang) * rr;
+      out.push([c[0] + u[0] * cs + v[0] * sn, c[1] + u[1] * cs + v[1] * sn, c[2] + u[2] * cs + v[2] * sn]);
+    }
+    return out;
+  };
+  const lo = ring(p0, r0, 0);
+  const colorAt = (k: number): RGB => (typeof color === 'function' ? color(k) : color);
+  if (r1 < 1e-5) {
+    for (let k = 0; k < n; k++) s.tri(lo[k], lo[(k + 1) % n], p1, colorAt(k), mid);
+    return;
+  }
+  const hi = ring(p1, r1, o.twist ?? 0);
+  for (let k = 0; k < n; k++) {
+    const k1 = (k + 1) % n;
+    s.tri(lo[k], lo[k1], hi[k1], colorAt(k), mid);
+    s.tri(lo[k], hi[k1], hi[k], colorAt(k), mid);
+  }
+  if (o.tip) {
+    const apex: V3 = [p1[0] + a[0] * o.tip.h, p1[1] + a[1] * o.tip.h, p1[2] + a[2] * o.tip.h];
+    for (let k = 0; k < n; k++) s.tri(hi[k], hi[(k + 1) % n], apex, o.tip.color, mid);
+  } else if (o.capTop) {
+    for (let k = 0; k < n; k++) s.tri(hi[k], hi[(k + 1) % n], p1, o.capTop, mid);
+  }
+}
+
+/** Corner multipliers for an irregular outline. */
+function outline(r: () => number, n: number, amount: number): number[] {
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) out.push(1 - amount + r() * amount * 2);
+  return out;
+}
+
+const ICO = [0, 1].map((d) => Array.from(new THREE.IcosahedronGeometry(1, d).getAttribute('position').array as Float32Array));
+
+/** A faceted lump: boulders, bushes, tree crowns, snow mounds. `floor` clips its underside flat. */
+function blob(s: Soup, c: V3, rad: V3, detail: 0 | 1, seed: number, jitter: number, color: (ny: number) => RGB, floor = -Infinity): void {
+  const src = ICO[detail];
+  const pt = (i: number): V3 => {
+    const x = src[i], y = src[i + 1], z = src[i + 2];
+    const d = 1 + (hash3(x + seed * 0.37, y - seed * 0.11, z + seed * 0.53) - 0.5) * 2 * jitter;
+    return [c[0] + x * d * rad[0], Math.max(floor, c[1] + y * d * rad[1]), c[2] + z * d * rad[2]];
+  };
+  for (let i = 0; i < src.length; i += 9) {
+    const ny = (src[i + 1] + src[i + 4] + src[i + 7]) / 3;
+    s.tri(pt(i), pt(i + 3), pt(i + 6), color(ny), c);
+  }
+}
+
+interface Peak { x: number; z: number; h: number; w: number; p: number }
+interface MassifSpec {
+  seed: number;
+  /** Ring radii from the centre outwards, each in (0, 1]; the last one is the shoreline. */
+  radii: number[];
+  segs: number;
+  peaks: Peak[];
+  /** How far the shoreline is pulled in between lobes (0 = round). */
+  lobe?: number;
+  /** Height noise, as a share of the local height. */
+  rough?: number;
+  crater?: { r: number; depth: number };
+  ox?: number; oz?: number; scale?: number; yScale?: number; y0?: number;
+  color: (y: number, ny: number, r: number, ang: number, rnd: number) => RGB;
+}
+
+/**
+ * A faceted landform (mountain, volcano, islet, outcrop) as a radial height field.
+ * Returns a sampler for its surface height, used to stand trees and rocks on it.
+ */
+function massif(s: Soup, m: MassifSpec): (x: number, z: number) => number {
+  const r = rng(m.seed);
+  const ox = m.ox ?? 0, oz = m.oz ?? 0, sc = m.scale ?? 1, ys = m.yScale ?? 1, y0 = m.y0 ?? 0;
+  const lobe = m.lobe ?? 0, rough = m.rough ?? 0;
+  const k1 = 2 + Math.floor(r() * 2), k2 = 4 + Math.floor(r() * 3), f1 = r() * 6.28, f2 = r() * 6.28;
+  const shore = (ang: number) => 1 - lobe * (0.5 + 0.3 * Math.sin(ang * k1 + f1) + 0.2 * Math.sin(ang * k2 + f2));
+  const main = m.peaks[0];
+  const rimH = m.crater ? main.h * Math.pow(Math.max(0, 1 - m.crater.r / main.w), main.p) : 0;
+  const height = (x: number, z: number): number => {
+    let h = 0;
+    for (const pk of m.peaks) {
+      const d = Math.hypot(x - pk.x, z - pk.z);
+      h = Math.max(h, pk.h * Math.pow(Math.max(0, 1 - d / pk.w), pk.p));
+    }
+    if (m.crater) {
+      const d = Math.hypot(x - main.x, z - main.z) / m.crater.r;
+      if (d < 1) h = Math.min(h, rimH - m.crater.depth * (1 - d * d));
+    }
+    return h;
+  };
+  const R = m.radii.length, S = m.segs;
+  const top: V3 = [ox + main.x * sc * (m.crater ? 1 : 0), y0 + height(m.crater ? main.x : 0, m.crater ? main.z : 0) * ys, oz + main.z * sc * (m.crater ? 1 : 0)];
+  const rows: V3[][] = [];
+  for (let i = 0; i < R; i++) {
+    const row: V3[] = [];
+    const last = i === R - 1;
+    const fade = Math.min(1, (1 - m.radii[i]) * 5);
+    for (let j = 0; j < S; j++) {
+      const ang = ((j + (i % 2 ? 0.5 : 0) + (r() - 0.5) * 0.3) / S) * Math.PI * 2;
+      const rad = m.radii[i] * shore(ang) * (last ? 1 : 1 + (r() - 0.5) * 0.08);
+      const x = Math.cos(ang) * rad, z = Math.sin(ang) * rad;
+      const h = last ? 0 : height(x, z) * fade * (1 + (r() - 0.5) * 2 * rough);
+      row.push([ox + x * sc, y0 + h * ys, oz + z * sc]);
+    }
+    rows.push(row);
+  }
+  const ref: V3 = [ox, y0 - 4 * ys, oz];
+  const face = (a: V3, b: V3, c: V3) => {
+    const cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
+    const ux = (b[0] - a[0]) / sc, uy = (b[1] - a[1]) / ys, uz = (b[2] - a[2]) / sc;
+    const vx = (c[0] - a[0]) / sc, vy = (c[1] - a[1]) / ys, vz = (c[2] - a[2]) / sc;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    const lx = (cx - ox) / sc, lz = (cz - oz) / sc;
+    s.tri(a, b, c, m.color((cy - y0) / ys, Math.abs(ny) / nl, Math.hypot(lx, lz), Math.atan2(lz, lx), hash3(cx, cy, cz)), ref);
+  };
+  for (let j = 0; j < S; j++) face(top, rows[0][j], rows[0][(j + 1) % S]);
+  for (let i = 0; i < R - 1; i++) {
+    const a = rows[i], b = rows[i + 1];
+    for (let j = 0; j < S; j++) {
+      const j1 = (j + 1) % S;
+      if (i % 2 === 0) { face(a[j], a[j1], b[j]); face(a[j1], b[j1], b[j]); }
+      else { face(b[j], b[j1], a[j]); face(a[j], b[j1], a[j1]); }
+    }
+  }
+  return (x: number, z: number) => y0 + height((x - ox) / sc, (z - oz) / sc) * ys;
+}
+
+/** Evenly spread ring radii with a bias: pow < 1 packs detail near the shoreline. */
+function ringRadii(count: number, pow = 1): number[] {
+  const out: number[] = [];
+  for (let i = 1; i <= count; i++) out.push(Math.pow(i / count, pow));
+  return out;
+}
+
+/** One jagged tier of a conifer: a cone whose hem dips in and out. */
+function skirt(s: Soup, c: V3, r: number, h: number, n: number, top: RGB, hem: RGB, under: RGB | null, turn: number): void {
+  const apex: V3 = [c[0], c[1] + h, c[2]];
+  const pts: V3[] = [];
+  for (let k = 0; k < n * 2; k++) {
+    const ang = (k / (n * 2)) * Math.PI * 2 + turn;
+    const rr = k % 2 ? r * 0.7 : r;
+    pts.push([c[0] + Math.cos(ang) * rr, c[1] + (k % 2 ? h * 0.13 : 0), c[2] + Math.sin(ang) * rr]);
+  }
+  const inner: V3 = [c[0], c[1] + h * 0.35, c[2]];
+  const under0: V3 = [c[0], c[1] + h * 0.16, c[2]];
+  for (let k = 0; k < n * 2; k++) {
+    const k1 = (k + 1) % (n * 2);
+    s.tri(pts[k], pts[k1], apex, k % 2 ? hem : top, inner);
+    if (under) s.tri(pts[k], pts[k1], under0, under, apex);
+  }
+}
+
+function pine(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, pal: { trunk: RGB; lo: RGB; hi: RGB }): void {
+  frustum(s, [x, y - 0.02, z], [x, y + h * 0.32, z], rad * 0.2, rad * 0.11, 5, pal.trunk);
+  const tiers = h > 0.62 ? 4 : 3;
+  const turn = r() * 6.28;
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1);
+    const base = y + h * (0.16 + 0.6 * f);
+    const tierH = h * (0.34 - 0.1 * f);
+    const col = mix(pal.lo, pal.hi, f);
+    // Only the lowest tier shows its underside; the ones above are hidden by the tier below.
+    skirt(s, [x, base, z], rad * (1 - 0.68 * f), tierH, 6, col, mix(col, pal.lo, 0.55), t === 0 ? mix(pal.lo, [0, 0, 0], 0.45) : null, turn + t * 0.5);
+  }
+}
+
+/** A round-crowned tree: forked trunk carrying a few faceted crowns. */
+function broadleaf(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, pal: { trunk: RGB; lo: RGB; hi: RGB }, seed: number): void {
+  const lean = (r() - 0.5) * rad * 0.5;
+  const fork: V3 = [x + lean, y + h * 0.42, z + (r() - 0.5) * rad * 0.3];
+  frustum(s, [x, y - 0.02, z], fork, rad * 0.17, rad * 0.11, 6, pal.trunk);
+  const crowns = 3 + Math.floor(r() * 2);
+  for (let i = 0; i < crowns; i++) {
+    const ang = (i / crowns) * Math.PI * 2 + r() * 1.2;
+    const out = i === 0 ? 0 : rad * (0.42 + r() * 0.2);
+    const c: V3 = [fork[0] + Math.cos(ang) * out, y + h * (i === 0 ? 0.8 : 0.6 + r() * 0.16), fork[2] + Math.sin(ang) * out];
+    const cr = rad * (i === 0 ? 0.62 : 0.4 + r() * 0.14);
+    if (i > 0) frustum(s, fork, [c[0], c[1] - cr * 0.2, c[2]], rad * 0.08, rad * 0.045, 4, pal.trunk);
+    const tone = mix(pal.lo, pal.hi, r());
+    blob(s, c, [cr, cr * 0.72, cr], i === 0 ? 1 : 0, seed + i * 7.3, i === 0 ? 0.14 : 0.2, (ny) => mix(mix(tone, [0, 0, 0], 0.38), mix(tone, pal.hi, 0.5), ny * 0.5 + 0.5));
+  }
+}
+
+/** A palm: ringed trunk that bends as it rises, and a crown of creased, drooping fronds. */
+function palm(s: Soup, r: () => number, x: number, y: number, z: number, h: number, pal: { trunk: RGB; trunkDark: RGB; lo: RGB; hi: RGB }): void {
+  const dir = r() * 6.28, bend = 0.1 + r() * 0.14;
+  const segs = 6;
+  const at = (t: number): V3 => [x + Math.cos(dir) * bend * t * t, y + h * t, z + Math.sin(dir) * bend * t * t];
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs, t1 = (i + 1) / segs;
+    const w = 0.04 - 0.014 * t0;
+    // Each segment flares at its top, so the trunk reads as stacked rings.
+    frustum(s, at(t0), at(t1), w * 0.86, w * 1.08, 6, i % 2 ? pal.trunk : pal.trunkDark, { capTop: pal.trunkDark });
+  }
+  const crown = at(1);
+  blob(s, [crown[0], crown[1] - 0.012, crown[2]], [0.035, 0.03, 0.035], 0, dir, 0.1, () => pal.trunkDark);
+  const fronds = 6 + Math.floor(r() * 2);
+  for (let i = 0; i < fronds; i++) {
+    const ang = (i / fronds) * Math.PI * 2 + r() * 0.5;
+    const len = 0.3 + r() * 0.09, rise = 0.05 + r() * 0.06, droop = 0.2 + r() * 0.12;
+    const dx = Math.cos(ang), dz = Math.sin(ang);
+    const tone = mix(pal.lo, pal.hi, r());
+    const steps = 3;
+    let prev: [V3, V3, V3] | null = null;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const out = len * t;
+      const yy = crown[1] + rise * Math.sin(t * Math.PI * 0.7) * 1.6 - droop * t * t;
+      const w = 0.085 * Math.sin(Math.PI * (0.12 + 0.88 * t)) * (1 - t * 0.35);
+      const spine: V3 = [crown[0] + dx * out, yy, crown[2] + dz * out];
+      const left: V3 = [spine[0] - dz * w, yy - w * 0.45, spine[2] + dx * w];
+      const right: V3 = [spine[0] + dz * w, yy - w * 0.45, spine[2] - dx * w];
+      if (prev) {
+        const shade = mix(tone, pal.lo, t * 0.5);
+        const dark = mix(shade, [0, 0, 0], 0.22);
+        s.sheet(prev[1], prev[0], left, shade); s.sheet(prev[0], spine, left, shade);
+        s.sheet(prev[0], prev[2], right, dark); s.sheet(prev[0], right, spine, dark);
+      }
+      prev = [spine, left, right];
+    }
+  }
+}
+
+/** A bare, forked tree (charred in the fire world). */
+function deadTree(s: Soup, r: () => number, x: number, y: number, z: number, h: number, col: RGB): void {
+  const top: V3 = [x + (r() - 0.5) * 0.08, y + h * 0.55, z + (r() - 0.5) * 0.08];
+  frustum(s, [x, y - 0.02, z], top, 0.035, 0.02, 5, col);
+  const limbs = 3 + Math.floor(r() * 2);
+  for (let i = 0; i < limbs; i++) {
+    const ang = (i / limbs) * Math.PI * 2 + r();
+    const from: V3 = [x + (top[0] - x) * (0.55 + 0.45 * (i / limbs)), y + h * (0.3 + 0.25 * (i / limbs)), z + (top[2] - z) * (0.55 + 0.45 * (i / limbs))];
+    const reach = 0.1 + r() * 0.08;
+    const elbow: V3 = [from[0] + Math.cos(ang) * reach, from[1] + h * 0.22, from[2] + Math.sin(ang) * reach];
+    frustum(s, from, elbow, 0.018, 0.011, 4, col);
+    frustum(s, elbow, [elbow[0] + Math.cos(ang + 0.6) * reach * 0.5, elbow[1] + h * 0.24, elbow[2] + Math.sin(ang + 0.6) * reach * 0.5], 0.011, 0, 4, col);
+  }
+}
+
+function grassTuft(s: Soup, r: () => number, x: number, y: number, z: number, h: number, w: number, col: RGB): void {
+  for (let i = 0; i < 4; i++) {
+    const ang = r() * 6.28, lean = w * (0.6 + r());
+    const tipP: V3 = [x + Math.cos(ang) * lean, y + h * (0.6 + r() * 0.4), z + Math.sin(ang) * lean];
+    const px = -Math.sin(ang) * w * 0.35, pz = Math.cos(ang) * w * 0.35;
+    s.sheet([x - px, y, z - pz], [x + px, y, z + pz], tipP, col);
+  }
+}
+
+const boulder = (s: Soup, r: () => number, x: number, y: number, z: number, size: number, hi: RGB, lo: RGB, ySquash = 0.7): void =>
+  blob(s, [x, y + size * ySquash * 0.35, z], [size, size * ySquash, size * (0.8 + r() * 0.4)], 0, r() * 99, 0.22, (ny) => mix(lo, hi, ny * 0.5 + 0.5), y - 0.01);
+
+// ───────────────────────── Ice ─────────────────────────
+
+const ICE = {
+  deep: rgb(0x1f5fa8), mid: rgb(0x3d93dd), pale: rgb(0x8fd0f5), snow: rgb(0xf3f9ff), snowShade: rgb(0xc4def2),
+  berg: rgb(0x38c4ee), bergDeep: rgb(0x1489c9), crystal: rgb(0x5fe0ff), crystalDeep: rgb(0x1e9fd8),
+};
+
+function iceMountain(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const peaks: Peak[] = [{ x: (r() - 0.5) * 0.2, z: (r() - 0.5) * 0.2, h: 1, w: 0.95, p: 1.55 }];
+  const extra = 2 + Math.floor(r() * 2);
+  for (let i = 0; i < extra; i++) {
+    const ang = r() * 6.28, d = 0.32 + r() * 0.22;
+    peaks.push({ x: Math.cos(ang) * d, z: Math.sin(ang) * d, h: 0.5 + r() * 0.3, w: 0.5 + r() * 0.14, p: 1.4 });
+  }
+  const line = 0.36 + r() * 0.08, k = 2 + Math.floor(r() * 3), ph = r() * 6.28;
+  massif(s, {
+    seed, radii: ringRadii(6, 0.85), segs: 11, peaks, lobe: 0.22, rough: 0.13,
+    color: (y, ny, _r, ang, rnd) => {
+      const snowLine = line + 0.1 * Math.sin(ang * k + ph) + (rnd - 0.5) * 0.16;
+      if (y > snowLine) return mix(ICE.snowShade, ICE.snow, ny * 1.3);
+      return mix(ICE.deep, mix(ICE.mid, ICE.pale, rnd * 0.5), y / Math.max(0.2, snowLine) * 0.9 + ny * 0.25);
+    },
+  });
+  return s.build();
+}
+
+function floe(s: Soup, r: () => number, x: number, z: number, size: number, thick: number): void {
+  const n = 5 + Math.floor(r() * 3);
+  frustum(s, [x, 0, z], [x, thick, z], size, size * 0.94, n, ICE.pale, { capTop: ICE.snow, radii: outline(r, n, 0.24), twist: 0.05 });
+}
+
+function iceBerg(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const turn = r() * 6.28;
+  const at = (ang: number, d: number): [number, number] => [Math.cos(turn + ang) * d, Math.sin(turn + ang) * d];
+  // A broad shelf, a lower shelf beside it, and two broken blocks riding on top, off-centre.
+  const blocks: { c: [number, number]; y: number; rad: number; h: number; n: number }[] = [
+    { c: at(0, 0.12), y: 0, rad: 0.6, h: 0.4 + r() * 0.08, n: 7 },
+    { c: at(2.6, 0.5), y: 0, rad: 0.36, h: 0.18 + r() * 0.08, n: 6 },
+    { c: at(4.4, 0.52), y: 0, rad: 0.24, h: 0.1 + r() * 0.05, n: 5 },
+  ];
+  blocks.push({ c: at(0.5, 0.3), y: blocks[0].h + 0.045, rad: 0.34, h: 0.3 + r() * 0.1, n: 6 });
+  blocks.push({ c: at(3.4, 0.12), y: blocks[0].h + 0.045, rad: 0.2, h: 0.12 + r() * 0.06, n: 5 });
+  for (const bl of blocks) {
+    const corners = outline(r, bl.n, 0.22);
+    const side = mix(ICE.bergDeep, ICE.berg, Math.min(1, bl.y + bl.h));
+    const [x, z] = bl.c;
+    frustum(s, [x, bl.y, z], [x + (r() - 0.5) * 0.06, bl.y + bl.h, z + (r() - 0.5) * 0.06], bl.rad, bl.rad * 0.88, bl.n, (kk) => mix(side, ICE.pale, kk % 2 ? 0.3 : 0), { radii: corners, twist: 0.12 });
+    // Snow slab overhanging the block.
+    frustum(s, [x, bl.y + bl.h, z], [x, bl.y + bl.h + 0.045, z], bl.rad * 0.95, bl.rad * 0.88, bl.n, ICE.snowShade, { capTop: ICE.snow, radii: corners, twist: 0.12 });
+  }
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * 6.28 + r(), d = 0.74 + r() * 0.08;
+    floe(s, r, Math.cos(ang) * d, Math.sin(ang) * d, 0.1 + r() * 0.08, 0.02);
+  }
+  return s.build();
+}
+
+function iceCrystals(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  blob(s, [0, 0, 0], [0.78, 0.07, 0.72], 1, seed, 0.16, (ny) => mix(ICE.snowShade, ICE.snow, ny), 0);
+  const count = 6;
+  for (let i = 0; i < count; i++) {
+    const main = i === 0;
+    const ang = (i / (count - 1)) * 6.28 + r() * 0.6;
+    const d = main ? 0 : 0.26 + r() * 0.26;
+    const h = main ? 0.86 : 0.3 + r() * 0.34;
+    const w = main ? 0.2 : 0.09 + r() * 0.07;
+    const tilt = main ? 0.04 : 0.1 + r() * 0.12;
+    const base: V3 = [Math.cos(ang) * d, 0.01, Math.sin(ang) * d];
+    const topP: V3 = [base[0] + Math.cos(ang) * tilt, h, base[2] + Math.sin(ang) * tilt];
+    frustum(s, base, topP, w, w * 0.78, 6, (kk) => mix(ICE.crystalDeep, ICE.crystal, (kk % 3) / 2), { tip: { h: h * 0.16, color: ICE.pale }, radii: outline(r, 6, 0.12) });
+  }
+  for (let i = 0; i < 3; i++) {
+    const ang = r() * 6.28;
+    floe(s, r, Math.cos(ang) * 0.84, Math.sin(ang) * 0.84, 0.1 + r() * 0.05, 0.012);
+  }
+  return s.build();
+}
+
+function iceScatter(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  floe(s, r, 0, 0, 0.5, 0.5);
+  floe(s, r, 0.68, 0.3, 0.24, 0.36);
+  floe(s, r, -0.5, 0.62, 0.2, 0.3);
+  floe(s, r, -0.3, -0.7, 0.26, 0.4);
+  return s.build();
+}
+
+// ───────────────────────── Forest ─────────────────────────
+
+const FOREST = {
+  trunk: rgb(0x6b452a), pineLo: rgb(0x14562d), pineHi: rgb(0x3fae5c), leafLo: rgb(0x2d8a3a), leafHi: rgb(0x8fd44a),
+  rock: rgb(0x8d968f), rockDark: rgb(0x4e5a55), moss: rgb(0x3d8a44), ground: rgb(0x143520), bush: rgb(0x2f9a48),
+};
+
+function forestFloor(s: Soup, r: () => number): void {
+  frustum(s, [0, 0, 0], [0, 0.012, 0], 0.97, 0.93, 10, FOREST.ground, { capTop: mix(FOREST.ground, FOREST.moss, 0.22), radii: outline(r, 10, 0.1) });
+}
+
+function forestDressing(s: Soup, r: () => number, bushes: number, rocks: number): void {
+  for (let i = 0; i < bushes; i++) {
+    const ang = r() * 6.28, d = 0.3 + r() * 0.55, size = 0.07 + r() * 0.05;
+    const tone = mix(FOREST.bush, FOREST.leafHi, r() * 0.5);
+    blob(s, [Math.cos(ang) * d, 0.012 + size * 0.3, Math.sin(ang) * d], [size, size * 0.55, size], 0, i + ang, 0.2, (ny) => mix(mix(tone, [0, 0, 0], 0.4), tone, ny * 0.5 + 0.5), 0.012);
+  }
+  for (let i = 0; i < rocks; i++) {
+    const ang = r() * 6.28, d = 0.25 + r() * 0.6;
+    boulder(s, r, Math.cos(ang) * d, 0.012, Math.sin(ang) * d, 0.06 + r() * 0.06, FOREST.rock, FOREST.rockDark, 0.4);
+  }
+}
+
+function pineGrove(seed: number, count: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  forestFloor(s, r);
+  const pal = { trunk: FOREST.trunk, lo: FOREST.pineLo, hi: FOREST.pineHi };
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * 6.28 + r() * 0.9;
+    const d = i === 0 ? r() * 0.12 : 0.34 + r() * 0.34;
+    const h = i === 0 ? 1 : 0.5 + r() * 0.4;
+    pine(s, r, Math.cos(ang) * d, 0.012, Math.sin(ang) * d, h, 0.15 + h * 0.1, pal);
+  }
+  forestDressing(s, r, 3, 2);
+  return s.build();
+}
+
+function broadleafGrove(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  forestFloor(s, r);
+  const pal = { trunk: FOREST.trunk, lo: FOREST.leafLo, hi: FOREST.leafHi };
+  broadleaf(s, r, -0.12, 0.012, 0.05, 0.95, 0.52, pal, seed);
+  broadleaf(s, r, 0.5, 0.012, -0.32, 0.6, 0.34, pal, seed + 31);
+  broadleaf(s, r, 0.2, 0.012, 0.6, 0.5, 0.28, pal, seed + 67);
+  forestDressing(s, r, 3, 2);
+  return s.build();
+}
+
+function forestOutcrop(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const peaks: Peak[] = [
+    { x: -0.15, z: 0.05, h: 0.5, w: 0.85, p: 0.7 },
+    { x: 0.35, z: -0.2, h: 0.36, w: 0.55, p: 0.75 },
+    { x: 0.1, z: 0.45, h: 0.24, w: 0.45, p: 0.8 },
+  ];
+  const surface = massif(s, {
+    seed, radii: ringRadii(5, 0.7), segs: 10, peaks, lobe: 0.24, rough: 0.2,
+    color: (y, ny, _r, _a, rnd) => (ny > 0.8 && y > 0.1 && rnd > 0.3 ? mix(FOREST.moss, FOREST.leafHi, rnd * 0.4) : mix(FOREST.rockDark, FOREST.rock, ny * 0.7 + rnd * 0.35)),
+  });
+  const pal = { trunk: FOREST.trunk, lo: FOREST.pineLo, hi: FOREST.pineHi };
+  const spots: [number, number, number][] = [[-0.15, 0.05, 0.5], [0.35, -0.2, 0.36], [-0.55, -0.35, 0.3], [0.1, 0.5, 0.3], [0.62, 0.3, 0.26]];
+  for (const [x, z, h] of spots) pine(s, r, x, surface(x, z) * 0.8, z, h, 0.09 + h * 0.1, pal);
+  for (let i = 0; i < 5; i++) {
+    const ang = r() * 6.28, d = 0.2 + r() * 0.5, x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    grassTuft(s, r, x, surface(x, z) * 0.85, z, 0.09, 0.05, FOREST.leafHi);
+  }
+  return s.build();
+}
+
+function forestScatter(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  boulder(s, r, 0, 0, 0, 0.34, FOREST.rock, FOREST.rockDark, 1.6);
+  boulder(s, r, 0.55, 0, 0.3, 0.2, FOREST.rock, FOREST.rockDark, 1.6);
+  for (let i = 0; i < 3; i++) {
+    const ang = r() * 6.28, d = 0.35 + r() * 0.5;
+    grassTuft(s, r, Math.cos(ang) * d, 0, Math.sin(ang) * d, 1.1, 0.18, mix(FOREST.ground, FOREST.moss, 0.4 + r() * 0.6));
+  }
+  blob(s, [-0.5, 0.4, -0.4], [0.3, 0.75, 0.3], 0, seed, 0.2, (ny) => mix(mix(FOREST.bush, [0, 0, 0], 0.4), FOREST.bush, ny * 0.5 + 0.5), 0);
+  return s.build();
+}
+
+// ───────────────────────── Fire ─────────────────────────
+
+const FIRE = {
+  rock: rgb(0x4a2b2c), rockDark: rgb(0x1f1416), ash: rgb(0x6a4640), crust: rgb(0x7a2a1c),
+  lava: rgb(0xff5a14), lavaHot: rgb(0xffb02e), lavaDeep: rgb(0xe8300c), char: rgb(0x1a1213),
+};
+
+function volcano(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const flows = Array.from({ length: 3 + Math.floor(r() * 2) }, () => ({ ang: r() * 6.28, reach: 0.5 + r() * 0.45, width: 0.2 + r() * 0.12, wob: r() * 6.28 }));
+  const craterR = 0.2;
+  massif(s, {
+    seed, radii: [craterR * 0.55, craterR, 0.3, 0.44, 0.6, 0.78, 1], segs: 14,
+    peaks: [{ x: 0, z: 0, h: 1.22, w: 1, p: 1.35 }, { x: 0.5, z: 0.3, h: 0.3, w: 0.4, p: 1 }, { x: -0.45, z: -0.42, h: 0.24, w: 0.4, p: 1 }],
+    lobe: 0.14, rough: 0.04, crater: { r: craterR, depth: 0.1 },
+    color: (y, ny, rad, ang, rnd) => {
+      if (rad < craterR * 0.9) return mix(FIRE.lavaHot, FIRE.lava, rad / craterR);
+      for (const f of flows) {
+        let d = ang - (f.ang + 0.3 * Math.sin(rad * 7 + f.wob));
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        if (Math.abs(d) < f.width * (0.55 + rad) && rad < f.reach) return mix(FIRE.lavaHot, FIRE.lavaDeep, rad / f.reach + (rnd - 0.5) * 0.3);
+      }
+      return mix(mix(FIRE.rockDark, FIRE.rock, ny), y > 0.55 ? FIRE.crust : FIRE.ash, rnd * 0.5 + (y > 0.55 ? 0.25 : 0));
+    },
+  });
+  return s.build();
+}
+
+function basaltMesa(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  // Lava pool the columns stand in.
+  frustum(s, [0, 0, 0], [0, 0.02, 0], 0.96, 0.9, 11, FIRE.lavaDeep, { capTop: FIRE.lava, radii: outline(r, 11, 0.14) });
+  const count = 9;
+  for (let i = 0; i < count; i++) {
+    const ang = (i / (count - 1)) * 6.28 + r() * 0.4;
+    const d = i === 0 ? 0 : 0.34 + r() * 0.3;
+    const rad = i === 0 ? 0.34 : 0.17 + r() * 0.1;
+    const h = i === 0 ? 0.95 : 0.25 + r() * 0.5;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    const n = 5 + Math.floor(r() * 2);
+    const molten = i > 0 && h < 0.4 && r() > 0.35;
+    frustum(s, [x, 0, z], [x, h, z], rad, rad * 0.86, n, (kk) => mix(FIRE.rockDark, i % 2 ? FIRE.rock : FIRE.ash, (kk % 3) / 2), { capTop: molten ? FIRE.lavaHot : mix(FIRE.ash, FIRE.crust, r()), radii: outline(r, n, 0.12) });
+    // A glowing crack running up one face.
+    if (!molten && r() > 0.4) {
+      const ca = r() * 6.28, cx = x + Math.cos(ca) * rad * 0.9, cz = z + Math.sin(ca) * rad * 0.9;
+      frustum(s, [cx, 0.02, cz], [x + Math.cos(ca) * rad * 0.82, h * (0.5 + r() * 0.3), z + Math.sin(ca) * rad * 0.82], rad * 0.16, rad * 0.03, 3, FIRE.lava);
+    }
+  }
+  return s.build();
+}
+
+function shardField(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  frustum(s, [0, 0, 0], [0, 0.03, 0], 0.95, 0.86, 9, FIRE.rockDark, { capTop: FIRE.rock, radii: outline(r, 9, 0.16) });
+  for (let i = 0; i < 5; i++) {
+    const main = i === 0;
+    const ang = (i / 4) * 6.28 + r() * 0.5, d = main ? 0.05 : 0.36 + r() * 0.22;
+    const h = main ? 0.9 : 0.34 + r() * 0.36, w = main ? 0.22 : 0.11 + r() * 0.07;
+    const base: V3 = [Math.cos(ang) * d, 0.02, Math.sin(ang) * d];
+    const tilt = main ? 0.05 : 0.12 + r() * 0.1;
+    frustum(s, base, [base[0] + Math.cos(ang) * tilt, h, base[2] + Math.sin(ang) * tilt], w, w * 0.4, 5,
+      (kk) => (kk === 1 && r() > 0.4 ? FIRE.lavaDeep : mix(FIRE.rockDark, FIRE.rock, (kk % 2) * 0.8)), { tip: { h: h * 0.3, color: FIRE.crust }, radii: outline(r, 5, 0.18) });
+  }
+  for (let i = 0; i < 3; i++) {
+    const ang = r() * 6.28, d = 0.55 + r() * 0.25;
+    deadTree(s, r, Math.cos(ang) * d, 0.03, Math.sin(ang) * d, 0.4 + r() * 0.25, FIRE.char);
+  }
+  for (let i = 0; i < 4; i++) {
+    const ang = r() * 6.28, d = 0.3 + r() * 0.55;
+    boulder(s, r, Math.cos(ang) * d, 0.03, Math.sin(ang) * d, 0.06 + r() * 0.05, r() > 0.7 ? FIRE.lava : FIRE.ash, FIRE.rockDark, 0.45);
+  }
+  return s.build();
+}
+
+function fireScatter(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const slab = (x: number, z: number, size: number) => {
+    const n = 5 + Math.floor(r() * 2), corners = outline(r, n, 0.2);
+    // Molten seam showing under a cooled crust.
+    frustum(s, [x, 0, z], [x, 0.22, z], size * 1.12, size * 1.08, n, FIRE.lava, { capTop: FIRE.lava, radii: corners });
+    frustum(s, [x, 0.22, z], [x, 0.6, z], size, size * 0.9, n, FIRE.rockDark, { capTop: FIRE.rock, radii: corners });
+  };
+  slab(0, 0, 0.46); slab(0.66, 0.28, 0.22); slab(-0.5, 0.56, 0.2); slab(-0.28, -0.66, 0.25);
+  return s.build();
+}
+
+// ───────────────────────── Beach ─────────────────────────
+
+const BEACH = {
+  sand: rgb(0xf0d79a), sandWet: rgb(0xc9a56a), sandLight: rgb(0xfff0c4), grass: rgb(0x58b84a),
+  trunk: rgb(0x9a6b42), trunkDark: rgb(0x6e4a2c), leafLo: rgb(0x1f8a4c), leafHi: rgb(0x5fd06a),
+  rock: rgb(0xb9ae98), rockDark: rgb(0x6f6a60), moss: rgb(0x6aa84f), wood: rgb(0x8a6a48),
+};
+const PALM = { trunk: BEACH.trunk, trunkDark: BEACH.trunkDark, lo: BEACH.leafLo, hi: BEACH.leafHi };
+
+function sandIslet(s: Soup, seed: number, h: number): (x: number, z: number) => number {
+  return massif(s, {
+    seed, radii: ringRadii(5, 0.75), segs: 12,
+    peaks: [{ x: 0, z: 0, h, w: 1, p: 0.6 }, { x: 0.4, z: 0.3, h: h * 0.8, w: 0.6, p: 0.6 }],
+    lobe: 0.26, rough: 0.12,
+    color: (y, _ny, rad, _a, rnd) => (y < h * 0.22 ? mix(BEACH.sandWet, BEACH.sand, y / (h * 0.22)) : rad < 0.38 && rnd > 0.45 ? mix(BEACH.grass, BEACH.sand, rnd * 0.3) : mix(BEACH.sand, BEACH.sandLight, rnd)),
+  });
+}
+
+function palmIsland(seed: number, palms: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const surface = sandIslet(s, seed, 0.13);
+  for (let i = 0; i < palms; i++) {
+    const ang = (i / palms) * 6.28 + r(), d = i === 0 ? 0.06 : 0.3 + r() * 0.16;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    palm(s, r, x, surface(x, z) * 0.75, z, i === 0 ? 0.92 : 0.6 + r() * 0.22, PALM);
+  }
+  for (let i = 0; i < 4; i++) {
+    const ang = r() * 6.28, d = 0.45 + r() * 0.3, x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    boulder(s, r, x, surface(x, z) * 0.6, z, 0.05 + r() * 0.05, BEACH.rock, BEACH.rockDark, 0.3);
+  }
+  for (let i = 0; i < 5; i++) {
+    const ang = r() * 6.28, d = 0.1 + r() * 0.35, x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    grassTuft(s, r, x, surface(x, z) * 0.8, z, 0.07, 0.05, mix(BEACH.grass, BEACH.leafHi, r()));
+  }
+  return s.build();
+}
+
+function seaStacks(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const count = 4;
+  for (let i = 0; i < count; i++) {
+    const ang = (i / (count - 1)) * 6.28 + r(), d = i === 0 ? 0 : 0.42 + r() * 0.18;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    const h = i === 0 ? 0.95 : 0.35 + r() * 0.4;
+    let rad = i === 0 ? 0.34 : 0.18 + r() * 0.08;
+    const layers = i === 0 ? 5 : 3;
+    let cx = x, cz = z;
+    for (let l = 0; l < layers; l++) {
+      const y0 = (l / layers) * h, y1 = ((l + 1) / layers) * h;
+      const band = l % 2 ? BEACH.rock : mix(BEACH.rock, BEACH.rockDark, 0.55);
+      const next = rad * (0.82 + r() * 0.1);
+      const nx = cx + (r() - 0.5) * rad * 0.2, nz = cz + (r() - 0.5) * rad * 0.2;
+      const top = l === layers - 1;
+      // Each layer starts a little wider than the one below ended: weathered ledges.
+      frustum(s, [cx, y0, cz], [nx, y1, nz], rad * 1.06, next, 7, (kk) => mix(band, BEACH.rockDark, (kk % 3) * 0.16), { capTop: top ? BEACH.moss : BEACH.rockDark, radii: outline(r, 7, 0.1), twist: 0.2 });
+      rad = next; cx = nx; cz = nz;
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const ang = r() * 6.28, d = 0.5 + r() * 0.4;
+    boulder(s, r, Math.cos(ang) * d, 0, Math.sin(ang) * d, 0.07 + r() * 0.07, BEACH.rock, BEACH.rockDark, 0.5);
+  }
+  return s.build();
+}
+
+function shoal(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const surface = sandIslet(s, seed, 0.2);
+  for (let i = 0; i < 6; i++) {
+    const ang = r() * 6.28, d = 0.15 + r() * 0.6, x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    boulder(s, r, x, surface(x, z) * 0.6, z, 0.08 + r() * 0.1, BEACH.rock, BEACH.rockDark, 1.1);
+  }
+  for (let i = 0; i < 6; i++) {
+    const ang = r() * 6.28, d = r() * 0.4, x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    grassTuft(s, r, x, surface(x, z) * 0.8, z, 0.32, 0.06, mix(BEACH.grass, BEACH.leafHi, r()));
+  }
+  // Driftwood log.
+  frustum(s, [-0.45, surface(-0.45, 0.3) * 0.7 + 0.03, 0.3], [0.05, surface(0.05, 0.5) * 0.7 + 0.05, 0.5], 0.035, 0.028, 5, BEACH.wood, { capTop: BEACH.sandLight });
+  return s.build();
+}
+
+function beachScatter(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  frustum(s, [0, 0, 0], [0, 0.45, 0], 0.78, 0.62, 9, BEACH.sandWet, { capTop: BEACH.sand, radii: outline(r, 9, 0.2) });
+  boulder(s, r, 0.3, 0.4, 0.1, 0.2, BEACH.rock, BEACH.rockDark, 2);
+  boulder(s, r, -0.25, 0.4, -0.2, 0.13, BEACH.rock, BEACH.rockDark, 2);
+  grassTuft(s, r, -0.1, 0.45, 0.3, 1.1, 0.16, BEACH.grass);
+  return s.build();
+}
+
+// ───────────────────────── Obstacles ─────────────────────────
+
+/**
+ * Hazard spires. Collision treats each as a cone of radius `1 - 0.85·y` (unit space), so the
+ * main body is lathed on exactly that profile; only trim at the foot and above y = 1 strays from it.
+ */
+function lathe(s: Soup, r: () => number, levels: number[], n: number, wobble: number, color: (y: number, k: number, lvl: number) => RGB, profile = (y: number) => 1 - 0.85 * y): V3[] {
+  const rows: V3[][] = levels.map((y, i) => {
+    const row: V3[] = [];
+    for (let k = 0; k < n; k++) {
+      const ang = ((k + (i % 2 ? 0.5 : 0)) / n) * Math.PI * 2;
+      const rad = profile(y) * (1 - wobble + r() * wobble * 2);
+      row.push([Math.cos(ang) * rad, y, Math.sin(ang) * rad]);
+    }
+    return row;
+  });
+  for (let i = 0; i < rows.length - 1; i++) {
+    const a = rows[i], b = rows[i + 1];
+    const ref: V3 = [0, (levels[i] + levels[i + 1]) / 2, 0];
+    for (let k = 0; k < n; k++) {
+      const k1 = (k + 1) % n, yMid = ref[1];
+      if (i % 2 === 0) { s.tri(a[k], a[k1], b[k], color(yMid, k * 2, i), ref); s.tri(a[k1], b[k1], b[k], color(yMid, k * 2 + 1, i), ref); }
+      else { s.tri(b[k], b[k1], a[k], color(yMid, k * 2, i), ref); s.tri(a[k], b[k1], a[k1], color(yMid, k * 2 + 1, i), ref); }
+    }
+  }
+  return rows[rows.length - 1];
+}
+
+function closeTop(s: Soup, ring: V3[], apex: V3, color: RGB): void {
+  for (let k = 0; k < ring.length; k++) s.tri(ring[k], ring[(k + 1) % ring.length], apex, color, [0, apex[1] - 0.2, 0]);
+}
+
+function iceSpire(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const top = lathe(s, r, [0, 0.16, 0.36, 0.58, 0.8, 1], 6, 0.07, (y, k) => mix(mix(ICE.crystalDeep, ICE.crystal, y * 1.3), ICE.snow, Math.max(0, y - 0.62) * 2.2 + (k % 3 === 0 ? 0.16 : 0)));
+  closeTop(s, top, [0, 1.035, 0], ICE.snow);
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + r() * 0.5, d = 0.72 + r() * 0.2, h = 0.07 + r() * 0.1, w = 0.2 + r() * 0.12;
+    frustum(s, [Math.cos(ang) * d, 0, Math.sin(ang) * d], [Math.cos(ang) * (d + 0.14), h, Math.sin(ang) * (d + 0.14)], w, w * 0.7, 5,
+      (kk) => mix(ICE.crystalDeep, ICE.crystal, (kk % 2) * 0.8), { tip: { h: h * 0.35, color: ICE.pale } });
+  }
+  return s.build();
+}
+
+function lavaSpike(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const top = lathe(s, r, [0, 0.12, 0.3, 0.5, 0.72, 1], 5, 0.1, (y, k, lvl) =>
+    (hash3(k * 0.37 + seed, lvl * 0.61, y) > 0.86 && y < 0.7 ? mix(FIRE.lava, FIRE.lavaDeep, y * 1.4) : mix(FIRE.rockDark, FIRE.rock, (k % 3) * 0.4 + y * 0.2)));
+  closeTop(s, top, [0, 1.04, 0], FIRE.crust);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * 6.28 + r() * 0.4, d = 0.78 + r() * 0.14, h = 0.03 + r() * 0.05, w = 0.24 + r() * 0.1;
+    frustum(s, [Math.cos(ang) * d, 0, Math.sin(ang) * d], [Math.cos(ang) * d, h, Math.sin(ang) * d], w, w * 0.82, 5, FIRE.rockDark, { capTop: r() > 0.6 ? FIRE.lava : FIRE.ash, radii: outline(r, 5, 0.14) });
+  }
+  return s.build();
+}
+
+function seaStackSpire(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const levels = [0, 0.1, 0.22, 0.34, 0.48, 0.62, 0.76, 0.9, 1];
+  // Alternate layers step out slightly: stacked, weathered strata.
+  const top = lathe(s, r, levels, 7, 0.06, (_y, k, lvl) => mix(lvl % 2 ? BEACH.rock : mix(BEACH.rock, BEACH.rockDark, 0.6), BEACH.rockDark, (k % 4) * 0.08),
+    (y) => (1 - 0.85 * y) * (Math.round(y * 100) % 3 === 0 ? 1 : 0.92));
+  closeTop(s, top, [0, 1.012, 0], BEACH.moss);
+  for (let i = 0; i < 5; i++) {
+    const ang = r() * 6.28, d = 0.85 + r() * 0.2, size = 0.2 + r() * 0.14;
+    blob(s, [Math.cos(ang) * d, 0, Math.sin(ang) * d], [size, 0.02 + r() * 0.015, size], 0, i + seed, 0.2, (ny) => mix(BEACH.rockDark, BEACH.rock, ny * 0.5 + 0.5), 0);
+  }
+  return s.build();
+}
+
+/** Canopy starts here (unit height) and ends at REDWOOD_TOP; the trunk below follows the collision cone. */
+export const REDWOOD_TOP = 1.17;
+function redwood(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  // A plain brown trunk on the collision cone: no bark pattern, no facet-to-facet colour change.
+  const bark = rgb(0x7a4526);
+  s.vary = 0;
+  frustum(s, [0, 0, 0], [0, 1, 0], 1, 0.15, 8, bark, { capTop: bark });
+  s.vary = 0.07;
+  const tiers = 4;
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1);
+    const col = mix(FOREST.pineLo, FOREST.pineHi, f * 0.9);
+    skirt(s, [0, 0.93 + f * 0.13, 0], 1.45 - f * 0.85, (REDWOOD_TOP - 0.93 - f * 0.13) * (t === tiers - 1 ? 1 : 0.62), 7, col, mix(col, FOREST.pineLo, 0.6), t === 0 ? mix(FOREST.pineLo, [0, 0, 0], 0.5) : null, t * 0.45);
+  }
+  return s.build();
+}
+
+// ───────────────────────── Catalogue ─────────────────────────
+
+export interface PropModel {
+  geometry: THREE.BufferGeometry;
+  /** Share of the prop's radius the model uses. */
+  spread: number;
+  /** Allowed height as a multiple of the scaled radius; the prop's own height is clamped into it. */
+  aspect: readonly [number, number];
+  /** Props whose `variant` is below this pick the model (models are listed in rising order). */
+  upTo: number;
+}
+
+export interface WorldKit {
+  props: PropModel[];
+  /** Low clutter spread on the ground near the course; real units tall, scaled in X/Z only. */
+  scatter: THREE.BufferGeometry;
+  obstacles: THREE.BufferGeometry[];
+  material: THREE.Material;
+}
+
+function sceneryMaterial(mapId: RingsMapId): THREE.Material {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  if (mapId === 'ice') { mat.emissive.setHex(0x0a2a40); mat.emissiveIntensity = 0.5; }
+  if (mapId === 'fire') {
+    // Lava-coloured faces glow on their own, so rock and lava share one material and one draw call.
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vColor.rgb * smoothstep( 0.55, 0.85, vColor.r ) * 1.5;',
+      );
+    };
+    mat.customProgramCacheKey = () => 'rings-lava-glow';
+  }
+  mat.userData.shared = true;
+  return mat;
+}
+
+const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
+  ice: () => ({
+    props: [
+      { geometry: iceMountain(11), spread: 1, aspect: [1.3, 2.4], upTo: 0.3 },
+      { geometry: iceMountain(29), spread: 1, aspect: [1.1, 2], upTo: 0.52 },
+      { geometry: iceBerg(5), spread: 0.9, aspect: [0.6, 0.95], upTo: 0.8 },
+      { geometry: iceCrystals(17), spread: 0.8, aspect: [1, 1.9], upTo: 1.01 },
+    ],
+    scatter: iceScatter(3),
+    obstacles: [iceSpire(7), iceSpire(23)],
+  }),
+  forest: () => ({
+    props: [
+      { geometry: pineGrove(4, 4), spread: 1, aspect: [1.1, 1.7], upTo: 0.32 },
+      { geometry: pineGrove(19, 4), spread: 0.9, aspect: [1.2, 1.9], upTo: 0.56 },
+      { geometry: broadleafGrove(8), spread: 1, aspect: [0.8, 1.15], upTo: 0.8 },
+      { geometry: forestOutcrop(13), spread: 1, aspect: [0.9, 1.4], upTo: 1.01 },
+    ],
+    scatter: forestScatter(6),
+    obstacles: [redwood(2), redwood(31)],
+  }),
+  fire: () => ({
+    props: [
+      { geometry: volcano(9), spread: 1, aspect: [1, 1.7], upTo: 0.3 },
+      { geometry: volcano(41), spread: 1, aspect: [1.2, 2.1], upTo: 0.52 },
+      { geometry: basaltMesa(15), spread: 0.85, aspect: [0.7, 1.3], upTo: 0.78 },
+      { geometry: shardField(22), spread: 0.9, aspect: [1, 1.8], upTo: 1.01 },
+    ],
+    scatter: fireScatter(10),
+    obstacles: [lavaSpike(3), lavaSpike(37)],
+  }),
+  beach: () => ({
+    props: [
+      { geometry: palmIsland(12, 3), spread: 0.95, aspect: [0.95, 1.3], upTo: 0.36 },
+      { geometry: palmIsland(27, 2), spread: 0.85, aspect: [1, 1.4], upTo: 0.6 },
+      { geometry: seaStacks(18), spread: 0.8, aspect: [1, 1.9], upTo: 0.8 },
+      { geometry: shoal(33), spread: 0.9, aspect: [0.4, 0.6], upTo: 1.01 },
+    ],
+    scatter: beachScatter(14),
+    obstacles: [seaStackSpire(6), seaStackSpire(25)],
+  }),
+};
+
+const kits = new Map<RingsMapId, WorldKit>();
+
+/** The cached model set for a world, built on first use. */
+export function worldKit(mapId: RingsMapId): WorldKit {
+  let kit = kits.get(mapId);
+  if (!kit) {
+    kit = { ...BUILDERS[mapId](), material: sceneryMaterial(mapId) };
+    kits.set(mapId, kit);
+  }
+  return kit;
+}

@@ -11,6 +11,7 @@ import {
   type RingsSim,
 } from '../../core/rings/index.ts';
 import {
+  GROUND_CLUTTER,
   RINGS_THEMES,
   buildWorldObstacles,
   buildWorldScenery,
@@ -73,6 +74,7 @@ export class RingsWorld {
   private builtKey = '';
   private activeMap: RingsMapId = 'ice';
   private active = false;
+  private lowDetail = false;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
   private camPos = new THREE.Vector3(0, 26, -24);
@@ -162,6 +164,17 @@ export class RingsWorld {
     this.active = v;
     this.root.visible = v;
     if (!v) this.camInit = false;
+  }
+
+  /**
+   * Sheds the purely decorative ground clutter. Called when dynamic resolution has already
+   * fallen to its lowest steps, so a struggling machine spends what it has on the course.
+   */
+  setLowDetail(low: boolean): void {
+    if (low === this.lowDetail) return;
+    this.lowDetail = low;
+    const clutter = this.levelGroup.getObjectByName(GROUND_CLUTTER);
+    if (clutter) clutter.visible = !low;
   }
 
   isActive(): boolean {
@@ -295,8 +308,19 @@ export class RingsWorld {
     this.levelGroup.add(this.beaconMesh, this.beaconHalo);
 
     // 5. Themed hazard pillars & instanced world landmarks
-    buildWorldObstacles(level.mapId, level.obstacles, this.levelGroup, this.occluders);
-    buildWorldScenery(level.mapId, level.props, this.levelGroup);
+    buildWorldObstacles(level, this.levelGroup, this.occluders);
+    buildWorldScenery(level, this.levelGroup);
+
+    const clutter = this.levelGroup.getObjectByName(GROUND_CLUTTER);
+    if (clutter) clutter.visible = !this.lowDetail;
+
+    // Everything in a level is fixed in place except the spinning beacon: freeze the rest so
+    // the renderer stops recomputing some hundred transforms every frame.
+    this.levelGroup.traverse((o) => {
+      if (o === this.levelGroup || o === this.beaconMesh || o === this.beaconHalo) return;
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
   }
 
   private buildPlatformMesh(plat: RingPlatform, th: RingsWorldTheme): void {
@@ -341,16 +365,19 @@ export class RingsWorld {
       g.add(lip);
     }
 
-    const colH = Math.max(2, plat.surfaceY - h - RING_GEOM.waterY);
-    const colR = Math.min(w, l) * 0.34;
-    const col = new THREE.Mesh(
-      new THREE.CylinderGeometry(Math.min(w, l) * 0.22, colR, colH, 6),
-      new THREE.MeshStandardMaterial({ color: th.padCol, roughness: 0.7, metalness: 0.1 }),
-    );
-    col.position.y = -h - colH / 2;
-    this.occluders.push({ obj: col, x: plat.center[0], z: plat.center[2], minY: RING_GEOM.waterY, maxY: plat.surfaceY - h, radius: colR });
-
-    g.add(deck, edges, grid, col);
+    g.add(deck, edges, grid);
+    // Only the start pad stands on a column; the finish pad floats.
+    if (isStart) {
+      const colH = Math.max(2, plat.surfaceY - h - RING_GEOM.waterY);
+      const colR = Math.min(w, l) * 0.34;
+      const col = new THREE.Mesh(
+        new THREE.CylinderGeometry(Math.min(w, l) * 0.22, colR, colH, 6),
+        new THREE.MeshStandardMaterial({ color: th.padCol, roughness: 0.7, metalness: 0.1 }),
+      );
+      col.position.y = -h - colH / 2;
+      this.occluders.push({ obj: col, x: plat.center[0], z: plat.center[2], minY: RING_GEOM.waterY, maxY: plat.surfaceY - h, radius: colR });
+      g.add(col);
+    }
     this.levelGroup.add(g);
   }
 
@@ -359,11 +386,12 @@ export class RingsWorld {
       const child = this.levelGroup.children[0];
       this.levelGroup.remove(child);
       child.traverse((o) => {
+        if (o instanceof THREE.InstancedMesh) o.dispose(); // frees the per-instance buffers
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {
-          o.geometry.dispose();
+          // Scenery models and their material are cached for the session (see rings-props.ts).
+          if (!o.geometry.userData.shared) o.geometry.dispose();
           const m = o.material;
-          if (Array.isArray(m)) m.forEach((x) => x.dispose());
-          else m.dispose();
+          for (const x of Array.isArray(m) ? m : [m]) if (!x.userData.shared) x.dispose();
         }
       });
     }
