@@ -97,6 +97,10 @@ export interface RecordEntry { score: number; date: string; seed: number }
 export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
+  /** Endless runs: tries the run had, 0 for infinite. An infinite run is rated on accuracy, not score. */
+  lives?: number;
+  /** Hits and poses of the whole run: `rounds` keeps only the last 60, so a long run's accuracy comes from these. */
+  hits?: number; poses?: number;
 }
 export interface RingsBest { timeSec: number; deaths: number; date: string }
 interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards; rings: Record<string, RingsBest> }

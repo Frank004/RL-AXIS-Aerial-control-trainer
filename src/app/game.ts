@@ -12,7 +12,7 @@ import { angleBetweenDeg, qFromPYR, pyrFromQ, qRotate, qSlerp, DEG, type Quat, t
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
 import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition, REACTION_SEC, type SessionSpec } from '../core/rounds.ts';
 import { Rng } from '../core/rng.ts';
-import { ENDLESS_LIVES_OPTIONS, endlessLevel, runOver } from '../core/endless.ts';
+import { ENDLESS_LIVES_OPTIONS, RECENT_WINDOW, endlessLevel, rateInfinite, runOver, type InfiniteRating } from '../core/endless.ts';
 import { nextTouch, TOUCH_PARTS, TOUCH_SECONDS } from '../core/touch.ts';
 import { RoundSim, poseErrorDeg, type Recording, type RoundSetup } from '../core/roundsim.ts';
 import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
@@ -51,7 +51,7 @@ let raw: RawInput = { ...NEUTRAL_RAW };
 let eff: Effective = { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
 let round: RoundCtx | null = null;
 let review: ReviewCtx | null = null;
-let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number; lives: number } } | null = null;
+let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number; lives: number; rating: InfiniteRating } } | null = null;
 let spin = 0;
 let padStick: StickWidget, diagStick: StickWidget | null = null;
 
@@ -213,8 +213,8 @@ function renderMenu() {
     <p>${t('menu.hint')}</p>
     <nav>
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
-      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
-      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
+      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${recordTag('endless')}</span></button>
+      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${recordTag(touchKind())}</span></button>
       <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${store.ringsBest(p.ringsMode, p.ringsMap) ? formatRingsTime(store.ringsBest(p.ringsMode, p.ringsMap)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
@@ -227,16 +227,18 @@ function renderMenu() {
   focusFirst($('menu'));
 }
 
-/** Shown next to a record when the next run has infinite tries, which keeps it off the board. */
-const livesTag = () => (store.prefs.endlessLives > 0 ? '' : ` · ${t('lives.inf')}`);
+/** Next to a run button: the top score to beat, or, with infinite tries, that the run is judged on accuracy instead. */
+const recordTag = (run: RunKind) => (store.prefs.endlessLives > 0 ? `${t('menu.record')} ${store.endlessBest(store.prefs.guideMode, run)}` : `${t('lives.inf')} · ${t('menu.accuracy')}`);
+/** True while an infinite run is being played: it is rated on accuracy, never on score or record. */
+const infiniteRun = () => !!match?.endless && match.endless.lives === 0;
 
 function renderHud() {
   const arcade = round?.kind === 'arcade';
   $('hud').innerHTML = `<div class="hud-top">
     ${arcade ? `<div class="stat"><label>${t('hud.round')}</label><b id="h-round"></b></div>
-    <div class="stat"><label>${t('hud.score')}</label><b id="h-score"></b></div>
+    ${infiniteRun() ? `<div class="stat"><label>${t('hud.accuracy')}</label><b id="h-acc"></b></div>` : `<div class="stat"><label>${t('hud.score')}</label><b id="h-score"></b></div>`}
     <div class="stat"><label>${t('hud.streak')}</label><b id="h-streak"></b></div>
-    <div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>
+    ${infiniteRun() ? `<div class="stat"><label>${t('hud.recent', RECENT_WINDOW)}</label><b id="h-recent"></b></div>` : `<div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>`}
     ${match?.endless ? `<div class="stat"><label>${t('hud.level')}</label><b id="h-level"></b></div>
     <div class="stat"><label>${t('hud.lives')}</label><b id="h-lives" class="lives"></b></div>` : ''}
     ${match?.endless?.touch ? `<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
@@ -251,8 +253,11 @@ function updateHud() {
   if (!round) return;
   const set = (id: string, v: string) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
   if (match && round.kind === 'arcade') {
-    set('h-round', match.endless ? String(match.idx + 1) : `${match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-score', String(match.scorer.score));
-    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless && match.endless.lives > 0 ? match.scorer.score : 0))); // an infinite run never sets the record
+    set('h-round', match.endless ? String(match.idx + 1) : `${match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-streak', String(match.scorer.streak));
+    if (infiniteRun()) { // rates, not totals: a run that never ends on its own has no score or record worth reading
+      const r = match.endless!.rating;
+      set('h-acc', r.poses ? `${fmtPct(r.accuracy, 0)}%` : '–'); set('h-recent', r.poses ? `${fmtPct(r.recent, 0)}%` : '–');
+    } else { set('h-score', String(match.scorer.score)); set('h-record', String(Math.max(match.record, match.endless ? match.scorer.score : 0))); } // a plain match keeps the stored record on screen
     if (match.endless) {
       const lives = match.endless.lives, left = Math.max(0, lives - match.endless.misses);
       set('h-level', t(`level.${match.spec.level}` as Key)); set('h-lives', lives > 0 ? '●'.repeat(left) + '○'.repeat(lives - left) : '∞');
@@ -307,7 +312,7 @@ function startEndless(touch = false) {
   const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning, seconds);
   scene.clearBallFx();
   match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
-    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives } };
+    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives, rating: rateInfinite([], p.level) } };
   beginRound('arcade', first, first.thresholdPct);
   setScreen('arcade');
 }
@@ -315,6 +320,7 @@ function nextEndlessWave() {
   const m = match!, e = m.endless!, r = round!;
   m.scorer.level = m.spec.level; // each wave scores with the level it was played at
   const res = m.scorer.apply(m.idx, r.sim.finalErrorDeg);
+  if (e.lives === 0) e.rating = rateInfinite(m.scorer.results, e.start);
   e.flash = { hit: res.hit, pct: res.pct, t: 0 };
   scene.ringFx(res.hit, store.prefs.reducedMotion);
   const b = r.setup.ball;
@@ -397,9 +403,11 @@ function showSummary() {
   const sum = m.scorer.summary();
   const log = {
     date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
-    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds,
+    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds, lives: m.endless?.lives, hits: sum.hits, poses: sum.rounds,
   };
-  const ranked = !m.endless || m.endless.lives > 0; // infinite tries never take a place on the board
+  const inf = !!m.endless && m.endless.lives === 0;
+  const ranked = !inf; // infinite tries never take a place on the board: the run is rated on accuracy instead
+  const rating = inf ? rateInfinite(m.scorer.results, m.endless!.start) : null;
   if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds, ranked); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
   else m.isNewRecord = store.finishSession(log);
   const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];
@@ -411,15 +419,21 @@ function showSummary() {
     <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}${ranked ? '' : ` · ${t('lives.inf')}`}</span></header>
     <div class="tiles">
       ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
-      ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
-      ${m.endless
+      ${tile(t('sum.best'), String(sum.bestStreak))}
+      ${rating
+        ? `${tile(t('sum.accuracy'), rating.poses ? `${fmtPct(rating.accuracy, 1)}%` : '–', 'new')}${tile(t('sum.recent', RECENT_WINDOW), rating.poses ? `${fmtPct(rating.recent, 1)}%` : '–')}`
+        : tile(t('sum.score'), String(sum.score))}
+      ${rating ? '' : m.endless
         ? tile(t('sum.reached'), t(`level.${m.spec.level}` as Key))
         : tile(m.isNewRecord ? t('sum.newRecord') : t('sum.record'), String(store.getRecord(m.spec.level, m.mode)), m.isNewRecord ? 'new' : '')}
     </div>
-    ${m.endless ? `<h3>${t('sum.board')}${m.isNewRecord ? ` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
+    ${rating ? `<h3>${t('sum.byLevel')}</h3>
+    ${rating.byLevel.length === 0 ? `<p class="msg">${t('sum.noPoses')}</p>` : `<table class="board"><thead><tr><th>${t('sum.level')}</th><th>${t('sum.poses')}</th><th>${t('sum.hits')}</th><th>${t('sum.accuracy')}</th></tr></thead>
+    <tbody>${rating.byLevel.map((l) => `<tr><td>${t(`level.${l.level}` as Key)}</td><td>${l.poses}</td><td>${l.hits}</td><td>${fmtPct(l.accuracy, 1)}%</td></tr>`).join('')}</tbody></table>`}
+    <p class="msg">${t('sum.infNote')}</p>` : m.endless ? `<h3>${t('sum.board')}${m.isNewRecord ? ` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
     ${board.length === 0 ? `<p class="msg">${t('sum.emptyBoard')}</p>` : `<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th>${t('sum.reached')}</th><th>${t('sum.best')}</th><th>${t('sum.date')}</th></tr></thead>
     <tbody>${board.map((b, i) => `<tr class="${i === m.endless!.rank ? 'me' : ''}"><td>${i + 1}</td><td>${b.score}</td><td>${b.waves}</td><td>${t(`level.${b.level}` as Key)}</td><td>${b.bestStreak}</td><td>${i === m.endless!.rank ? t('sum.thisRun') : day(b.date)}</td></tr>`).join('')}</tbody></table>`}
-    ${!ranked ? `<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
+    ${m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
     <div class="rounds">${m.scorer.results.slice(-40).map((r) => `<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`).join('')}</div>
     <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
     <div class="row">
@@ -861,7 +875,7 @@ function settingsHtml(back: string): string {
     <p class="msg">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
     <h3>${t('lives.title')}</h3>
     <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => `<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`).join('')}</div>
-    <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
+    <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d', RECENT_WINDOW)}</p>
     <h3>${t('menu.guide')}</h3>
     <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
       <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}
