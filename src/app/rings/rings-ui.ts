@@ -1,10 +1,8 @@
 import {
-  FLIGHT_ASSISTS,
   RINGS_MODES,
   TOTAL_RINGS_LEVELS,
   formatRingsTime,
   getRingsCourse,
-  type FlightAssist,
   type ResetReason,
   type RingsCamera,
   type RingsMode,
@@ -16,7 +14,6 @@ import type { RingsBest } from '../store.ts';
 
 export interface RingsSetupOpts {
   mode: RingsMode;
-  assist: FlightAssist;
   startLevel: number;
   bestByMode: Partial<Record<RingsMode, RingsBest>>;
   backButtonHtml: string;
@@ -45,14 +42,6 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
     </div>
     <p class="msg">${t(`rings.mode.${o.mode}.d` as Key)}</p>
 
-    <h3>${t('rings.assist.title')}</h3>
-    <div class="grid2">
-      ${FLIGHT_ASSISTS.map((a) => `<button class="btn${o.assist === a ? ' sel' : ''}" data-act="rings-assist" data-v="${a}">
-        <span class="opt">${t(`rings.assist.${a}` as Key)}</span>
-      </button>`).join('')}
-    </div>
-    <p class="msg">${t(`rings.assist.${o.assist}.d` as Key)}</p>
-
     <div class="field">
       <label for="rings-start-lvl">${t('rings.startLevel')}</label>
       <div class="ctl">
@@ -74,7 +63,7 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
 }
 
 /** Static shell HTML for the in-game Rings HUD. */
-export function renderRingsHudHtml(mode: RingsMode, cam: RingsCamera, assist: FlightAssist): string {
+export function renderRingsHudHtml(mode: RingsMode, cam: RingsCamera): string {
   return `<div class="hud-top rings-hud-top">
     <div class="stat"><label>${t('hud.level')}</label><b id="r-level" class="rings-lvl"></b></div>
     <div class="stat"><label>${t('rings.hud.ring')}</label><b id="r-ring"></b></div>
@@ -93,7 +82,6 @@ export function renderRingsHudHtml(mode: RingsMode, cam: RingsCamera, assist: Fl
   <div class="rings-submeta">
     <span id="r-title" class="rings-title-pill"></span>
     <span id="r-flip" class="rings-flip-pill"></span>
-    <span id="r-assist" class="dim">${t(`rings.assist.${assist}` as Key)}</span>
   </div>
   <div class="banner" id="r-banner"></div>`;
 }
@@ -149,11 +137,7 @@ export function updateRingsHud(
 
   const boostBar = document.getElementById('r-boost');
   if (boostBar) {
-    const firing = sim.state.boosting ? 1 : 0;
-    const pct = sim.assist === 'cruise' && !sim.state.grounded
-      ? 45 + firing * 55
-      : firing * 100;
-    boostBar.style.width = `${Math.round(pct)}%`;
+    boostBar.style.width = sim.state.boosting ? '100%' : '0%';
   }
 
   const bEl = document.getElementById('r-banner');
@@ -178,7 +162,6 @@ export function renderRingsSummaryHtml(o: {
   deaths: number;
   ringsPassed: number;
   mode: RingsMode;
-  assist: FlightAssist;
   ranked: boolean;
   isNewBest: boolean;
   best: RingsBest | undefined;
@@ -190,7 +173,7 @@ export function renderRingsSummaryHtml(o: {
   return `<div class="card wide">
     <header>
       <h2>${t('rings.sum.title')}</h2>
-      <span class="dim">${t(`rings.mode.${o.mode}` as Key)} · ${t(`rings.assist.${o.assist}` as Key)}${o.ranked ? '' : ` · ${t('rings.unrankedTag')}`}</span>
+      <span class="dim">${t(`rings.mode.${o.mode}` as Key)}${o.ranked ? '' : ` · ${t('rings.unrankedTag')}`}</span>
     </header>
     <div class="tiles">
       ${tile(t('rings.hud.time'), formatRingsTime(o.elapsedSec), o.isNewBest ? 'new' : '')}

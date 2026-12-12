@@ -1,7 +1,7 @@
 import { makeBoost, stepBoost, type BoostState } from '../boost.ts';
 import { DEG, RAD, pyrFromQ, qFromPYR, qRotate, type Quat, type Vec3 } from '../math.ts';
 import { DT, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
-import { FLIGHT, type FlightAssist } from './constants.ts';
+import { FLIGHT } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 
 /** Instantaneous jump/flip action triggered on a physics tick (for HUD/FX/tests). */
@@ -147,10 +147,7 @@ export function platformUnder(x: number, z: number, platforms: readonly RingPlat
  * - **Air control**: Delegates rotation directly to `stepRotation` (RocketSim 120 Hz air torque/damping).
  */
 export class RocketFlightModel implements FlightModel {
-  readonly id: string;
-  constructor(readonly assist: FlightAssist = 'authentic') {
-    this.id = `rocket-flight:${assist}`;
-  }
+  readonly id = 'rocket-flight';
 
   step(state: FlightState, input: FlightInput, platforms: readonly RingPlatform[] = [], dt: number = DT): void {
     state.lastAction = null;
@@ -386,25 +383,17 @@ export class RocketFlightModel implements FlightModel {
       stepRotation(state.rot, input.pitch, input.yaw, input.roll, dt);
     }
 
-    // 4. Aerial translation (gravity + nose boost, or cruise assist)
+    // 4. Aerial translation (pure Rocket League gravity + nose-axis boost)
     const q = stateQuat(state.rot);
     const nose = qRotate(q, [0, 0, 1]);
     let [vx, vy, vz] = state.vel;
 
-    if (this.assist === 'authentic') {
-      vy -= FLIGHT.gravity * dt;
-      if (boost > 0) {
-        const dv = FLIGHT.boostAccel * boost * dt;
-        vx += nose[0] * dv;
-        vy += nose[1] * dv;
-        vz += nose[2] * dv;
-      }
-    } else {
-      const targetSpd = FLIGHT.cruiseTargetSpeed + (FLIGHT.cruiseBoostSpeed - FLIGHT.cruiseTargetSpeed) * boost;
-      const pull = Math.min(1, FLIGHT.cruisePullRate * dt);
-      vx += (nose[0] * targetSpd - vx) * pull;
-      vy += (nose[1] * targetSpd - vy) * pull - FLIGHT.gravity * FLIGHT.cruiseGravityMult * dt;
-      vz += (nose[2] * targetSpd - vz) * pull;
+    vy -= FLIGHT.gravity * dt;
+    if (boost > 0) {
+      const dv = FLIGHT.boostAccel * boost * dt;
+      vx += nose[0] * dv;
+      vy += nose[1] * dv;
+      vz += nose[2] * dv;
     }
 
     const sp = Math.hypot(vx, vy, vz);

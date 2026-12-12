@@ -56,12 +56,6 @@ export const FLIGHT = {
   flipMaxAngSpeed: 10.5,
   /** Default dodge deadzone if not overridden by controller settings. */
   defaultDodgeDeadzone: 0.5,
-
-  // Cruise-assist preset for practicing air roll through rings
-  cruiseGravityMult: 0.22,
-  cruiseTargetSpeed: 1050 * RL_SCALE,
-  cruiseBoostSpeed: 1550 * RL_SCALE,
-  cruisePullRate: 2.8,
 } as const;
 
 /** Ring geometry & hollow-wall trigger dimensions (from LethIceRings.udk `ringobjnew` & `TriggerVolume`). */
@@ -106,10 +100,6 @@ export const RING_SCALES = {
 /** Game modes extracted directly from `Resets` in `LethIceRings.udk`. */
 export const RINGS_MODES = ['normal', 'hard', 'impossible'] as const;
 export type RingsMode = (typeof RINGS_MODES)[number];
-
-/** Flight feel presets: Authentic RL physics or Cruise Assist for air-roll learning. */
-export const FLIGHT_ASSISTS = ['authentic', 'cruise'] as const;
-export type FlightAssist = (typeof FLIGHT_ASSISTS)[number];
 
 /** Camera styles: standard aerial follow cam or Ball-Cam style Beacon cam. */
 export const RINGS_CAMERAS = ['chase', 'beacon'] as const;

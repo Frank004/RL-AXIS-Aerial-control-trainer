@@ -64,7 +64,7 @@ describe('Rings course & platforms integrity', () => {
 
 describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, and Flip', () => {
   it('drives forward with gas, slows/reverses with brake, and steers on a platform', () => {
-    const model = new RocketFlightModel('authentic');
+    const model = new RocketFlightModel();
     const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, -10], [0, 0, 0], [0, 0, 0, 1], true);
 
     // Accelerate with gas for 0.5s
@@ -89,7 +89,7 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
   });
 
   it('driving off a platform edge without jumping grants an unlimited flip timer', () => {
-    const model = new RocketFlightModel('authentic');
+    const model = new RocketFlightModel();
     const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 25], [0, 0, 25], [0, 0, 0, 1], true);
     for (let i = 0; i < 20; i++) {
       model.step(s, { ...NEUTRAL, gas: 1 }, [TEST_PLAT], DT);
@@ -101,7 +101,7 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
   });
 
   it('1st jump adds immediate force + hold boost, and neutral 2nd jump executes double jump', () => {
-    const model = new RocketFlightModel('authentic');
+    const model = new RocketFlightModel();
     const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, 0], [0, 0, 0, 1], true);
 
     // Press and hold 1st jump for 0.15s
@@ -123,7 +123,7 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
   });
 
   it('2nd jump with stick beyond dodgeDeadzone executes a directional flip with impulse and rotation', () => {
-    const model = new RocketFlightModel('authentic');
+    const model = new RocketFlightModel();
     const s = makeFlightState([0, 30, 0], [0, -12, 10], [0, 0, 0, 1], false);
     s.jumped = true;
     s.hasFlip = true;
@@ -144,8 +144,8 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(angSpd).toBeGreaterThan(6);
   });
 
-  it('applies RocketSim gravity and nose boost in authentic mode, clamped to MAX_SPEED', () => {
-    const model = new RocketFlightModel('authentic');
+  it('applies RocketSim gravity and nose boost, clamped to MAX_SPEED', () => {
+    const model = new RocketFlightModel();
     const s = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
     model.step(s, NEUTRAL, [], DT);
     expect(s.vel[1]).toBeCloseTo(-FLIGHT.gravity * DT, 5);
@@ -158,7 +158,7 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
   });
 
   it('reuses main BOOST_MIN_TIME (0.1 s minimum burn) on a single-tick boost tap', () => {
-    const model = new RocketFlightModel('authentic');
+    const model = new RocketFlightModel();
     const s = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
     model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);
     expect(s.boosting).toBe(true);
@@ -171,14 +171,6 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(burningTicks * DT).toBeLessThanOrEqual(BOOST_MIN_TIME + DT + 1e-9);
     expect(s.boosting).toBe(false);
     expect(s.vel[2]).toBeGreaterThan(0);
-  });
-
-  it('cruise assist smoothly propels the car forward in mid-air', () => {
-    const model = new RocketFlightModel('cruise');
-    const s = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
-    for (let i = 0; i < TICK_RATE; i++) model.step(s, NEUTRAL, [], DT);
-    expect(s.vel[2]).toBeGreaterThan(15);
-    expect(s.pos[2]).toBeGreaterThan(10);
   });
 });
 
@@ -261,7 +253,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
   };
 
   it('spawns grounded on platform, advances through all levels, runs timer, and finishes cleanly', () => {
-    const sim = new RingsSim({ mode: 'normal', assist: 'authentic', course: makeMiniCourse(), flightModel: straightFlight });
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse(), flightModel: straightFlight });
     expect(sim.phase).toBe('ready');
     expect(sim.state.grounded).toBe(true);
     expect(sim.timing).toBe(false);
@@ -279,20 +271,20 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
   });
 
   it('enforces Normal, Hard (-1 level), and Impossible (back to Level 1) reset rules', () => {
-    const normal = new RingsSim({ mode: 'normal', assist: 'authentic', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
+    const normal = new RingsSim({ mode: 'normal', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
     normal.triggerReset('water');
     expect(normal.level).toBe(3);
     expect(normal.deaths).toBe(1);
     expect(normal.phase).toBe('resetting');
 
-    const hard = new RingsSim({ mode: 'hard', assist: 'authentic', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
+    const hard = new RingsSim({ mode: 'hard', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
     hard.triggerReset('miss_wall');
     expect(hard.level).toBe(2);
     hard.triggerReset('water'); // debounce ResetDelay prevents double-counting
     expect(hard.deaths).toBe(1);
     expect(hard.level).toBe(2);
 
-    const impossible = new RingsSim({ mode: 'impossible', assist: 'authentic', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
+    const impossible = new RingsSim({ mode: 'impossible', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
     impossible.triggerReset('rim');
     expect(impossible.level).toBe(1);
     expect(impossible.deaths).toBe(1);

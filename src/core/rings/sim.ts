@@ -3,7 +3,6 @@ import { DT, TICK_RATE } from '../physics.ts';
 import { evaluateStep, type ResetReason } from './collision.ts';
 import {
   RESET_DELAY_SEC,
-  type FlightAssist,
   type RingsMode,
 } from './constants.ts';
 import { getRingsCourse, type RingGate, type RingsLevel } from './course.ts';
@@ -30,7 +29,6 @@ export type RingsEvent =
 
 export interface RingsConfig {
   mode: RingsMode;
-  assist: FlightAssist;
   startLevel?: number;
   course?: readonly RingsLevel[];
   flightModel?: FlightModel;
@@ -49,7 +47,6 @@ export interface RingsConfig {
  */
 export class RingsSim {
   readonly mode: RingsMode;
-  readonly assist: FlightAssist;
   readonly course: readonly RingsLevel[];
   readonly flight: FlightModel;
 
@@ -74,9 +71,8 @@ export class RingsSim {
 
   constructor(cfg: RingsConfig) {
     this.mode = cfg.mode;
-    this.assist = cfg.assist;
     this.course = cfg.course ?? getRingsCourse();
-    this.flight = cfg.flightModel ?? new RocketFlightModel(cfg.assist);
+    this.flight = cfg.flightModel ?? new RocketFlightModel();
     const start = Math.max(1, Math.min(this.course.length, cfg.startLevel ?? 1));
     this.level = start;
     this.ranked = start === 1;

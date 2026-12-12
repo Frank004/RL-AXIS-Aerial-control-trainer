@@ -4,7 +4,7 @@ import { ENDLESS_LIVES, insertScore, type BoardEntry } from '../core/endless.ts'
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 import type { RollSet } from '../core/guide.ts';
-import type { FlightAssist, RingsCamera, RingsMode } from '../core/rings/index.ts';
+import type { RingsCamera, RingsMode } from '../core/rings/index.ts';
 
 export type PadBinding = { kind: 'button'; index: number } | { kind: 'axis'; index: number; dir: 1 | -1 } | null;
 export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'gas' | 'brake' | 'jump' | 'pause' | 'hint';
@@ -76,7 +76,6 @@ export interface Prefs {
   boost: boolean;
   /** Rings mode settings. */
   ringsMode: RingsMode;
-  ringsAssist: FlightAssist;
   ringsCamera: RingsCamera;
   ringsStartLevel: number;
 }
@@ -92,7 +91,7 @@ const defaultPrefs = (): Prefs => ({
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES, boost: false,
-  ringsMode: 'normal', ringsAssist: 'authentic', ringsCamera: 'chase', ringsStartLevel: 1,
+  ringsMode: 'normal', ringsCamera: 'chase', ringsStartLevel: 1,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
