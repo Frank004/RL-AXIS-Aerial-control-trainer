@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeState, DT } from '../src/core/physics.ts';
+import { DT } from '../src/core/physics.ts';
 import { BOOST_MIN_TIME, makeBoost, stepBoost } from '../src/core/boost.ts';
 import { RoundSim } from '../src/core/roundsim.ts';
 import { generateSession } from '../src/core/rounds.ts';

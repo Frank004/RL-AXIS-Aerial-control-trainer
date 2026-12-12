@@ -14,7 +14,6 @@ import {
   createCarMaterials,
   finalizeGeometry,
   mergeParts,
-  roundedShape,
   sculptedProfile,
   strutBetween,
   type CarPalette,
