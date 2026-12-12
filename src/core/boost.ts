@@ -4,8 +4,8 @@
  * The one timing rule is from RocketSim (MIT License, Copyright (c) 2022 ZealanL)
  *   commit c2baacb8f4b441dd8505e63c2aeb5a1679b60b02
  *   src/Sim/Car/Car.cpp  Car::_UpdateBoost, src/RLConst.h BOOST_MIN_TIME
- * What the boost does to the car is not: RocketSim pushes the car forward, this trainer
- * (which never moves the car) scales its rotation instead. See physics.ts.
+ * As in RocketSim, boosting has no effect on the air-control rotation; the car never
+ * moves here, so the forward push has nothing to act on. See physics.ts.
  */
 
 /** Once started, a boost burns for at least this long even if the button is let go. */

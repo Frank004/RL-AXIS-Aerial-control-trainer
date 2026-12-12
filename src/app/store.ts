@@ -47,7 +47,7 @@ export interface Prefs {
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
-  /** Experimental boost: a held button turns the car faster, with no meter to run out. Boosted runs stay off the records. */
+  /** Boost button, as in Rocket League: held during the aerial, shown as a flame, with no effect on the rotation. Infinite. */
   boost: boolean;
 }
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
@@ -68,8 +68,6 @@ export interface RecordEntry { score: number; date: string; seed: number }
 export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
-  /** Played with the experimental boost: logged, never a record. */
-  boost?: boolean;
 }
 interface Stats { records: Record<string, RecordEntry>; sessions: SessionLog[]; endless: Boards; touch: Boards; touchFree: Boards }
 type Boards = Partial<Record<GuideMode, BoardEntry[]>>;
@@ -116,10 +114,9 @@ export const store = {
     save(K.stats, this.stats);
     return rank;
   },
-  /** Called once when a match ends. Returns true if it set a new record. An unranked match (boost on) is only logged. */
-  finishSession(log: SessionLog, ranked = true): boolean {
+  /** Called once when a match ends. Returns true if it set a new record. */
+  finishSession(log: SessionLog): boolean {
     this.stats.sessions = [log, ...this.stats.sessions].slice(0, 30);
-    if (!ranked) { save(K.stats, this.stats); return false; }
     const key = this.recordKey(log.level, log.guideMode);
     const isNew = log.score > (this.stats.records[key]?.score ?? 0);
     if (isNew) this.stats.records[key] = { score: log.score, date: log.date, seed: log.seed };

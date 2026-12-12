@@ -5,7 +5,7 @@ import { store, ACTIONS, GUIDE_POS, BALL_SKINS, type ActionId, type GuidePos, ty
 import { t, fmt, fmtPct, setLang, getLang, type Key } from './i18n.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
-import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, BOOST_ROTATION_GAIN, makeState, stepRotation, stateQuat, type RotState } from '../core/physics.ts';
+import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat, type RotState } from '../core/physics.ts';
 import { makeBoost, stepBoost } from '../core/boost.ts';
 import { angleBetweenDeg, qFromPYR, pyrFromQ, qRotate, qSlerp, DEG, type Quat, type Vec3 } from '../core/math.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
@@ -45,7 +45,7 @@ let raw: RawInput = { ...NEUTRAL_RAW };
 let eff: Effective = { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
 let round: RoundCtx | null = null;
 let review: ReviewCtx | null = null;
-let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; boost: boolean; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number; lives: number } } | null = null;
+let match: { spec: SessionSpec; scorer: Scorer; idx: number; mode: GuideMode; record: number; isNewRecord: boolean; rolls: RollSet; endless?: { rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number; touch: boolean; run: RunKind; start: Level; seconds: number; lives: number } } | null = null;
 let spin = 0;
 let padStick: StickWidget, diagStick: StickWidget | null = null;
 
@@ -86,12 +86,12 @@ const practicePct = () => LEVEL_CONFIG[store.prefs.level].thresholdPct;
 /** Which board the ball-touch run goes on with the current settings. */
 const touchKind = (): RunKind => (store.prefs.touchGhost ? 'touch' : 'touchFree');
 
-function updateGuide(tick: number, state: RotState, target: Quat, remaining: number | null, mode: GuideMode | 'off', thresholdPct: number, boost = 0) {
+function updateGuide(tick: number, state: RotState, target: Quat, remaining: number | null, mode: GuideMode | 'off', thresholdPct: number) {
   const err = angleBetweenDeg(stateQuat(state), target);
   if (err < guide.bestErr - 1) { guide.bestErr = err; guide.lastImprove = tick; }
   if (tick >= guide.next) {
     const t0 = performance.now();
-    const r = recommend(state, target, { tuning: store.profile.tuning, rolls: guideRolls(), ...hintLimits(thresholdPct), remainingTicks: remaining, prev: guide.shown, plan: guide.plan, boost });
+    const r = recommend(state, target, { tuning: store.profile.tuning, rolls: guideRolls(), ...hintLimits(thresholdPct), remainingTicks: remaining, prev: guide.shown, plan: guide.plan });
     guide.plan = r.plan;
     guide.ms = guide.ms * 0.9 + (performance.now() - t0) * 0.1; // measured apart from rendering
     guide.next = tick + 12; // about 10 times per second
@@ -242,7 +242,7 @@ function updateHud() {
   const set = (id: string, v: string) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
   if (match && round.kind === 'arcade') {
     set('h-round', match.endless ? String(match.idx + 1) : `${match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-score', String(match.scorer.score));
-    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless && match.endless.lives > 0 && !match.boost ? match.scorer.score : 0))); // an infinite or boosted run never sets the record
+    set('h-streak', String(match.scorer.streak)); set('h-record', String(Math.max(match.record, match.endless && match.endless.lives > 0 ? match.scorer.score : 0))); // an infinite run never sets the record
     if (match.endless) {
       const lives = match.endless.lives, left = Math.max(0, lives - match.endless.misses);
       set('h-level', t(`level.${match.spec.level}` as Key)); set('h-lives', lives > 0 ? '●'.repeat(left) + '○'.repeat(lives - left) : '∞');
@@ -274,7 +274,7 @@ function updateHud() {
 function startMatch(seed?: number, seconds = store.prefs.timerSec) {
   const p = store.prefs;
   const s = seed ?? (Math.floor(Math.random() * 0xffffffff) >>> 0);
-  match = { spec: generateSession(s, p.level, ROUNDS_PER_MATCH, guideRolls(), seconds), scorer: new Scorer(p.level), idx: 0, mode: p.guideMode, record: store.getRecord(p.level, p.guideMode), isNewRecord: false, rolls: guideRolls(), boost: p.boost };
+  match = { spec: generateSession(s, p.level, ROUNDS_PER_MATCH, guideRolls(), seconds), scorer: new Scorer(p.level), idx: 0, mode: p.guideMode, record: store.getRecord(p.level, p.guideMode), isNewRecord: false, rolls: guideRolls() };
   beginRound('arcade', match.spec.rounds[0], match.spec.rounds[0].thresholdPct);
   setScreen('arcade');
 }
@@ -297,7 +297,7 @@ function startEndless(touch = false) {
   const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning, seconds);
   scene.clearBallFx();
   match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
-    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, boost: p.boost, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives } };
+    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives } };
   beginRound('arcade', first, first.thresholdPct);
   setScreen('arcade');
 }
@@ -387,18 +387,18 @@ function showSummary() {
   const sum = m.scorer.summary();
   const log = {
     date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
-    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds, boost: m.boost || undefined,
+    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds,
   };
-  const ranked = (!m.endless || m.endless.lives > 0) && !m.boost; // infinite tries and the experimental boost never take a place on the board
+  const ranked = !m.endless || m.endless.lives > 0; // infinite tries never take a place on the board
   if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds, ranked); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
-  else m.isNewRecord = store.finishSession(log, ranked);
+  else m.isNewRecord = store.finishSession(log);
   const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];
   const day = (iso: string) => new Date(iso).toLocaleDateString(getLang(), { day: 'numeric', month: 'short' });
   round = null;
   setScreen('summary');
   const tile = (label: string, v: string, cls = '') => `<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   $('summary').innerHTML = `<div class="card wide">
-    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}${m.endless && m.endless.lives <= 0 ? ` · ${t('lives.inf')}` : ''}${m.boost ? ` · ${t('hud.boost')}` : ''}</span></header>
+    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}${ranked ? '' : ` · ${t('lives.inf')}`}</span></header>
     <div class="tiles">
       ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
       ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
@@ -409,8 +409,7 @@ function showSummary() {
     ${m.endless ? `<h3>${t('sum.board')}${m.isNewRecord ? ` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
     ${board.length === 0 ? `<p class="msg">${t('sum.emptyBoard')}</p>` : `<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th>${t('sum.reached')}</th><th>${t('sum.best')}</th><th>${t('sum.date')}</th></tr></thead>
     <tbody>${board.map((b, i) => `<tr class="${i === m.endless!.rank ? 'me' : ''}"><td>${i + 1}</td><td>${b.score}</td><td>${b.waves}</td><td>${t(`level.${b.level}` as Key)}</td><td>${b.bestStreak}</td><td>${i === m.endless!.rank ? t('sum.thisRun') : day(b.date)}</td></tr>`).join('')}</tbody></table>`}
-    ${m.boost ? '' : !ranked ? `<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
-    ${m.boost ? `<p class="msg">${t('sum.boostUnranked')}</p>` : ''}
+    ${!ranked ? `<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? `<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
     <div class="rounds">${m.scorer.results.slice(-40).map((r) => `<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`).join('')}</div>
     <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
     <div class="row">
@@ -437,7 +436,7 @@ function updateRound(dt: number) {
     if (match?.endless?.flash && (match.endless.flash.t += dt) > 1.1) match.endless.flash = null;
     if (match?.endless && match.endless.levelUp > 0) match.endless.levelUp -= dt;
     if (r.sim.done) { if (r.kind === 'arcade' && match?.endless) nextEndlessWave(); else finishRound(); }
-    else updateGuide(r.sim.tick, r.sim.state, r.setup.target, r.sim.remainingTicks(), mode, r.thresholdPct, r.sim.boosting ? 1 : 0);
+    else updateGuide(r.sim.tick, r.sim.state, r.setup.target, r.sim.remainingTicks(), mode, r.thresholdPct);
   } else {
     r.t += dt;
     eff = processInput(raw, store.profile.tuning);
@@ -514,8 +513,8 @@ function updatePractice(dt: number) {
   eff = processInput(raw, tuning);
   while (prac.acc >= DT) {
     prac.prev.set(prac.state);
-    prac.boosting = store.prefs.boost && stepBoost(prac.boost, raw.boost, DT);
-    stepRotation(prac.state, eff.pitch, eff.yaw, eff.roll, DT, prac.boosting ? 1 : 0);
+    prac.boosting = store.prefs.boost && stepBoost(prac.boost, raw.boost, DT); // shown as a flame; as in Rocket League it does not turn the car
+    stepRotation(prac.state, eff.pitch, eff.yaw, eff.roll, DT);
     prac.tick++; prac.acc -= DT;
     if (prac.cal && prac.cal.samples.length < TICK_RATE * 120) {
       prac.cal.samples.push({
@@ -525,7 +524,7 @@ function updatePractice(dt: number) {
       });
     }
   }
-  updateGuide(prac.tick, prac.state, prac.target, null, prac.guideOn ? 'learn' : 'off', practicePct(), prac.boosting ? 1 : 0);
+  updateGuide(prac.tick, prac.state, prac.target, null, prac.guideOn ? 'learn' : 'off', practicePct());
   const err = angleBetweenDeg(stateQuat(prac.state), prac.target);
   $('p-err').textContent = `${fmt(err, 1)}°`;
   $('p-pct').textContent = `${fmtPct(matchPercent(err), 2)}%`;
@@ -760,7 +759,7 @@ function settingsHtml(back: string): string {
     <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
     <h3>${t('boost.title')}</h3>
     <div class="row">${[false, true].map((v) => `<button class="btn small${p.boost === v ? ' sel' : ''}" data-act="set-boost" data-v="${v ? 'on' : 'off'}" aria-pressed="${p.boost === v}">${t(v ? 'common.on' : 'common.off')}</button>`).join('')}</div>
-    <p class="msg">${p.boost ? t('boost.on.d', String(Math.round((BOOST_ROTATION_GAIN - 1) * 100))) : t('boost.off.d')}</p>
+    <p class="msg">${t(p.boost ? 'boost.on.d' : 'boost.off.d')}</p>
     <h3>${t('menu.guide')}</h3>
     <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
       <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}
@@ -822,8 +821,9 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     const on = el.dataset.v === 'on';
     if (on === store.prefs.boost) return;
     store.prefs.boost = on; store.savePrefs();
-    if (screen === 'arcade' && match) { overlays.length = 0; renderOverlay(); if (match.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; } // a run is either boosted or not, from its first pose
-    else { if (screen === 'practice') { if (round) { round = null; setScreen('practice'); estimate(); } prac.boost = makeBoost(); prac.boosting = false; renderPractice(); } renderOverlay(); }
+    if (round) { round.sim.boostOn = on; renderHud(); } // same physics either way: only the flame and the HUD mark change
+    if (screen === 'practice') { prac.boost = makeBoost(); prac.boosting = false; renderPractice(); }
+    renderOverlay();
   },
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },

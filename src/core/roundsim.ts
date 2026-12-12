@@ -83,7 +83,7 @@ export class RoundSim {
   boosting = false;
   private acc = 0;
 
-  constructor(public readonly setup: RoundSetup, public tuning: InputTuning, public readonly boostOn = false) {
+  constructor(public readonly setup: RoundSetup, public tuning: InputTuning, public boostOn = false) {
     this.state = makeState(setup.start, setup.startW);
     this.prev = makeState(setup.start, setup.startW);
     this.rec = new Recording(setup.durationTicks, { seed: setup.seed, simVersion: SIM_VERSION, tuning: { ...tuning }, target: setup.target, roundIndex: setup.index });
@@ -97,8 +97,8 @@ export class RoundSim {
     const e = processInput(raw, this.tuning);
     this.lastEff = e;
     this.prev.set(this.state);
-    this.boosting = this.boostOn && stepBoost(this.boost, raw.boost, DT);
-    stepRotation(this.state, e.pitch, e.yaw, e.roll, DT, this.boosting ? 1 : 0);
+    this.boosting = this.boostOn && stepBoost(this.boost, raw.boost, DT); // recorded and shown; as in Rocket League it does not turn the car
+    stepRotation(this.state, e.pitch, e.yaw, e.roll, DT);
     const t = this.tick;
     this.rec.boost[t] = this.boosting ? 1 : 0;
     this.rec.raw.set([raw.sx, raw.sy, raw.rollLeft, raw.rollRight, raw.airRoll ? 1 : 0], t * 5);

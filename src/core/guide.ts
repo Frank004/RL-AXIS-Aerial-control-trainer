@@ -58,8 +58,6 @@ export interface GuideOptions {
   plan?: GuidePlan | null;
   /** A stuck car only starts a multi-leg manoeuvre when its error (deg) is above this. Defaults to 8. */
   planMinDeg?: number;
-  /** Boost applied in the rollouts, 0..1: the guide plans for the boost the player is holding right now. */
-  boost?: number;
 }
 export type RollSet = GuideOptions['rolls'];
 export const ALL_ROLLS: RollSet = { left: true, right: true, mod: true };
@@ -249,7 +247,6 @@ export function recommend(state: RotState, target: Quat, o: GuideOptions): Guide
 
   const first = buildActions(o, !o.fast);
   const rest = buildActions(o, false);
-  const boost = o.boost ?? 0;
   const beamW = o.fast ? 4 : 8;
   const maxDepth = o.fast ? 3 : 4;
   const prevIdx = o.prev ? first.findIndex((c) => sameAction(c.a, o.prev!)) : -1;
@@ -279,7 +276,7 @@ export function recommend(state: RotState, target: Quat, o: GuideOptions): Guide
           const c = acts[i];
           const s = new Float64Array(STATE_SIZE);
           s.set(n.s);
-          for (let k = 0; k < seg; k++) stepRotation(s, c.p, c.y, c.r, DT, boost);
+          for (let k = 0; k < seg; k++) stepRotation(s, c.p, c.y, c.r, DT);
           let changes = n.changes;
           if (prevA && !sameAction(prevA, c.a)) changes += prevA.roll !== c.a.roll ? 2 : 1;
           let cost = leafCost(s, goal, atContact && last);
@@ -346,7 +343,7 @@ export function recommend(state: RotState, target: Quat, o: GuideOptions): Guide
     const probe = new Float64Array(STATE_SIZE);
     probe.set(state);
     const c = first[best.first];
-    for (let k = 0; k < 6; k++) stepRotation(probe, c.p, c.y, c.r, DT, boost);
+    for (let k = 0; k < 6; k++) stepRotation(probe, c.p, c.y, c.r, DT);
     if (Math.hypot(probe[4], probe[5], probe[6]) < speed - 0.05) phase = 'brake';
   }
   return { action, phase, predictedErrDeg: errDegTo(best.s, target), errDeg: errNow, sequence, segTicks: res.SEG, plan };
@@ -382,11 +379,11 @@ export function simulateGuided(
   let eff = processInput(actionToRaw(cur), o.tuning);
   for (let t = 0; t < ticks; t++) {
     if (t >= nextPlan) {
-      const r = recommend(s, target, { tuning: o.tuning, rolls: o.rolls, fast: o.fast, holdDeg: o.holdDeg, planMinDeg: o.planMinDeg, boost: o.boost, prev, plan, remainingTicks: o.clocked ? ticks - t : null });
+      const r = recommend(s, target, { tuning: o.tuning, rolls: o.rolls, fast: o.fast, holdDeg: o.holdDeg, planMinDeg: o.planMinDeg, prev, plan, remainingTicks: o.clocked ? ticks - t : null });
       cur = r.action; prev = cur; plan = r.plan; nextPlan = t + Math.min(maxReplan, r.segTicks);
       eff = processInput(actionToRaw(cur), o.tuning);
     }
-    stepRotation(s, eff.pitch, eff.yaw, eff.roll, DT, o.boost ?? 0);
+    stepRotation(s, eff.pitch, eff.yaw, eff.roll, DT);
     actions.push(cur);
     states.set(s, (t + 1) * STATE_SIZE);
   }
