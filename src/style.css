@@ -62,7 +62,12 @@ p { margin: 0; line-height: 1.5; }
 .card { background: var(--hull); border: 1px solid var(--line); border-radius: 6px; padding: 24px; width: min(560px, 100%); min-width: 0; max-height: calc(100dvh - 40px); overflow: auto; overscroll-behavior: contain; display: grid; gap: 12px; }
 .card.wide { width: min(860px, 100%); }
 /* the title and Back stay in reach while a long card scrolls */
-.card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; position: sticky; top: -24px; z-index: 2; margin: -24px -24px 0; padding: 18px 24px 10px; background: var(--hull); border-bottom: 1px solid rgba(44, 55, 101, .5); }
+.card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; position: sticky; top: -24px; z-index: 2; margin: -24px -24px 0; padding: 18px 24px 10px; background: var(--hull); border-bottom: 1px solid rgba(44, 55, 101, .5); flex-wrap: wrap; }
+/* settings tabs sit in the sticky header, so the group in view can change from anywhere in a long page */
+.tabs { display: flex; gap: 6px; flex: 1 1 100%; }
+.tabs .tab { flex: 1; justify-content: center; background: transparent; color: var(--dim); font-family: var(--display); letter-spacing: .08em; text-transform: uppercase; }
+.tabs .tab.sel { background: var(--hull-2); color: var(--amber); border-color: var(--amber); box-shadow: none; }
+.tabpage { display: grid; gap: 12px; min-width: 0; }
 .opt { display: grid; gap: 2px; }
 .opt small { color: var(--dim); font-weight: 400; font-size: 12.5px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

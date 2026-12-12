@@ -19,7 +19,10 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const show = (id: string, v: boolean) => { $(id).hidden = !v; };
 
 type Screen = 'loading' | 'menu' | 'arcade' | 'summary' | 'practice';
-type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'levels' | 'touch';
+type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'touch';
+/** Settings are grouped the way Rocket League does it: how the game plays, how it is controlled, how it looks. */
+const SETTINGS_TABS = ['gameplay', 'controls', 'interface'] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number];
 interface RoundCtx {
   kind: 'arcade' | 'timed';
   setup: RoundSetup; thresholdPct: number;
@@ -34,7 +37,7 @@ interface ReviewCtx {
 let scene: Scene3D;
 let screen: Screen = 'loading';
 const overlays: OverlayId[] = [];
-let levelsFromPause = false;
+let settingsTab: SettingsTab = 'gameplay';
 let pauseReason: Key | null = null;
 let awaitNeutral = false;
 let raw: RawInput = { ...NEUTRAL_RAW };
@@ -201,7 +204,6 @@ function renderMenu() {
       <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
       <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
-      <button class="btn" data-act="levels">${t('menu.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
     </nav>
@@ -633,7 +635,6 @@ function closeOverlay() {
   const id = overlays.pop();
   diagStick = null;
   if (id === 'pause' || (overlays.length === 0 && (screen === 'arcade' || screen === 'practice'))) { awaitNeutral = true; pauseReason = null; }
-  if (id === 'levels') levelsFromPause = false;
   renderOverlay();
   if (!overlays.length) {
     if (screen === 'menu') renderMenu();
@@ -654,8 +655,9 @@ function renderOverlay() {
   const el = $('overlay');
   if (!top) { el.innerHTML = ''; overlayShown = ''; return; }
   // Re-rendering the same overlay (an option was picked) keeps the focus and scroll where they were.
-  const same = overlayShown === `${overlays.length}:${top}`;
-  overlayShown = `${overlays.length}:${top}`;
+  const key = `${overlays.length}:${top}${top === 'settings' ? `:${settingsTab}` : ''}`; // a tab switch is a new page: focus goes to the tab, not to a control by index
+  const same = overlayShown === key;
+  overlayShown = key;
   const NAV = 'button, input, select, a';
   const keepIdx = same ? [...el.querySelectorAll(NAV)].indexOf(document.activeElement as Element) : -1;
   const keepScroll = same ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
@@ -668,28 +670,14 @@ function renderOverlay() {
       <div class="stack">
         <button class="btn primary" data-act="close" data-back data-focus>${t('pause.continue')}</button>
         <button class="btn" data-act="cars">${t('pause.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
-        ${arcade ? `<button class="btn" data-act="levels-pause">${t('pause.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>` : ''}
+        ${arcade ? `<button class="btn" data-act="difficulty">${t('pause.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>` : ''}
         <button class="btn" data-act="settings">${t('pause.settings')}</button>
         ${arcade && match?.endless ? `<button class="btn" data-act="end-run">${t('pause.endRun')}</button>` : ''}
         ${arcade ? `<button class="btn" data-act="restart">${t('pause.restart')}</button>` : ''}
         <button class="btn" data-act="menu">${t('pause.menu')}</button>
       </div></div>`;
-  } else if (top === 'levels') {
-    el.innerHTML = `<div class="card wide"><header><h2>${t('menu.difficulty')}</h2>${back}</header>
-      ${levelsFromPause ? `<p class="msg warn">${t('pause.diffNote')}</p>` : ''}
-      <div class="stack">${LEVELS.map((l) => `<button class="btn${p.level === l ? ' sel' : ''}" data-act="set-level" data-v="${l}" ${p.level === l ? 'data-focus' : ''}>
-        <span class="opt">${t(`level.${l}` as Key)}<small>${p.timerSec ? t(`level.${l}.d` as Key).replace(/· [\d.,]+ s ·/, `· ${fmt(p.timerSec, 1)} s ·`) : t(`level.${l}.d` as Key)}</small></span><span class="val">${t('menu.record')} ${store.getRecord(l, p.guideMode)}</span></button>`).join('')}</div>
-      ${levelsFromPause ? '' : `<h3>${t('timer.title')}</h3>
-      <div class="row">${[0, ...TOUCH_SECONDS].map((v) => `<button class="btn small${p.timerSec === v ? ' sel' : ''}" data-act="set-timer" data-v="${v}" aria-pressed="${p.timerSec === v}">${v ? `${fmt(v, 1)} s` : t('touch.speed.auto')}</button>`).join('')}</div>
-      <p class="msg">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
-      <h3>${t('lives.title')}</h3>
-      <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => `<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`).join('')}</div>
-      <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
-      <h3>${t('menu.guide')}</h3>
-      <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
-        <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}</div>`;
   } else if (top === 'touch') {
-    // Difficulty and timer are set once in the Difficulty menu; here they are only shown.
+    // Difficulty and timer are set once in Settings › Gameplay; here they are only shown.
     const now = `${t(`level.${p.level}` as Key)} · ${TOUCH_PARTS[p.level].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${fmt(p.timerSec || LEVEL_CONFIG[p.level].arrivalSec, 1)} s · ${p.endlessLives ? t('lives.n', String(p.endlessLives)) : t('lives.inf')}`;
     const pick = (act: string, v: string, on: boolean, title: string, sub: string) => `<button class="btn${on ? ' sel' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}"><span class="opt">${title}<small>${sub}</small></span></button>`;
     el.innerHTML = `<div class="card wide"><header><h2>${t('menu.touch')}</h2>${back}</header>
@@ -716,7 +704,7 @@ function renderOverlay() {
       </ul>
       <p class="msg">${t('credits.disclaimer')}</p></div>`;
   } else el.innerHTML = settingsHtml(back);
-  if (top === 'settings') diagStick = new StickWidget($<HTMLCanvasElement>('diag-stick'));
+  diagStick = top === 'settings' && document.getElementById('diag-stick') ? new StickWidget($<HTMLCanvasElement>('diag-stick')) : null; // only the Controls tab has the canvas
   const kept = keepIdx >= 0 ? el.querySelectorAll<HTMLElement>(NAV)[keepIdx] : null;
   if (keepScroll) { el.scrollTop = keepScroll[0]; if (el.firstElementChild) el.firstElementChild.scrollTop = keepScroll[1]; }
   if (kept) kept.focus({ preventScroll: true }); else focusFirst(el);
@@ -747,10 +735,34 @@ function settingsHtml(back: string): string {
       ${dups.length ? `<span class="msg warn" style="grid-column:1/-1">${t('set.dup', dups.map((d) => t(`act.${d}` as Key)).join(', '))}</span>` : ''}</div>`;
   };
   const lv = LEVELS.map((l) => `${t(`level.${l}` as Key)} ${LEVEL_CONFIG[l].arrivalSec} s`).join(' · ');
-  return `<div class="card wide"><header><h2>${t('set.title')}</h2>${back}</header>
-    <div class="field"><label>${t('set.language')}</label><div class="ctl"><button class="btn small" data-act="lang" data-focus>${t('set.langSwitch')}</button></div></div>
+  const inRun = screen === 'arcade' && !!match; // from pause: a level change restarts the match, and the run keeps its timer, tries and guide
+  const tabs = `<div class="tabs" role="tablist">${SETTINGS_TABS.map((k) => `<button class="btn small tab${settingsTab === k ? ' sel' : ''}" role="tab" aria-selected="${settingsTab === k}" data-act="set-tab" data-v="${k}" ${settingsTab === k ? 'data-focus' : ''}>${t(`set.tab.${k}` as Key)}</button>`).join('')}</div>`;
+  const gameplay = () => `
+    ${inRun ? `<p class="msg warn">${t('pause.diffNote')}</p>` : ''}
+    <h3>${t('menu.difficulty')}</h3>
+    <div class="stack">${LEVELS.map((l) => `<button class="btn${p.level === l ? ' sel' : ''}" data-act="set-level" data-v="${l}">
+      <span class="opt">${t(`level.${l}` as Key)}<small>${p.timerSec ? t(`level.${l}.d` as Key).replace(/· [\d.,]+ s ·/, `· ${fmt(p.timerSec, 1)} s ·`) : t(`level.${l}.d` as Key)}</small></span><span class="val">${t('menu.record')} ${store.getRecord(l, p.guideMode)}</span></button>`).join('')}</div>
+    ${inRun ? `<div class="field"><label>${t('set.ghostSpeed')}</label><div class="ctl msg">${lv}</div></div>` : `<h3>${t('timer.title')}</h3>
+    <div class="row">${[0, ...TOUCH_SECONDS].map((v) => `<button class="btn small${p.timerSec === v ? ' sel' : ''}" data-act="set-timer" data-v="${v}" aria-pressed="${p.timerSec === v}">${v ? `${fmt(v, 1)} s` : t('touch.speed.auto')}</button>`).join('')}</div>
+    <p class="msg">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
+    <h3>${t('lives.title')}</h3>
+    <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => `<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`).join('')}</div>
+    <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
+    <h3>${t('menu.guide')}</h3>
+    <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
+      <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}
+    <h3>${t('set.game')}</h3>
+    <div class="field"><label>${t('set.practiceArrival')}</label><div class="ctl"><input type="number" min="1" max="10" step="0.5" value="${p.practiceArrivalSec}" data-in="p-arrival"></div></div>
+    <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
+    <div class="field"><label>${t('set.auto')}</label><div class="ctl">${check('auto', p.autoAdvance)}</div></div>
+    <div class="row" style="margin-top:8px"><button class="btn small danger" data-act="reset-stats">${t('set.resetStats')}</button></div>`;
+  const iface = () => `
+    <div class="field"><label>${t('set.language')}</label><div class="ctl"><button class="btn small" data-act="lang">${t('set.langSwitch')}</button></div></div>
     <div class="field"><label>${t('set.guidePos')}</label><div class="ctl">${GUIDE_POS.map((v) => `<button class="btn small${p.guidePos === v ? ' sel' : ''}" data-act="guide-pos" data-v="${v}" aria-pressed="${p.guidePos === v}">${t(`set.guidePos.${v}` as Key)}</button>`).join('')}</div></div>
-    <h3>${t('set.controller')}</h3>
+    <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
+    <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
+    <div class="field"><label>${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>`;
+  const controls = () => `
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${controller.deviceName() ? ` — <span class="num">${controller.deviceName().slice(0, 60)}</span>` : ''}</p>
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>
@@ -770,15 +782,9 @@ function settingsHtml(back: string): string {
     <h3>${t('set.diag')}</h3>
     <div class="diag"><canvas id="diag-stick" width="110" height="110"></canvas><dl>
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
-    <h3>${t('set.game')}</h3>
-    <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
-    <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
-    <div class="field"><label>${t('set.ghostSpeed')}</label><div class="ctl msg">${lv}</div></div>
-    <div class="field"><label>${t('set.practiceArrival')}</label><div class="ctl"><input type="number" min="1" max="10" step="0.5" value="${p.practiceArrivalSec}" data-in="p-arrival"></div></div>
-    <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
-    <div class="field"><label>${t('set.auto')}</label><div class="ctl">${check('auto', p.autoAdvance)}</div></div>
-    <div class="field"><label>${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>
-    <div class="row" style="margin-top:8px"><button class="btn small danger" data-act="reset-profile">${t('set.reset')}</button><button class="btn small danger" data-act="reset-stats">${t('set.resetStats')}</button></div></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn small danger" data-act="reset-profile">${t('set.reset')}</button></div>`;
+  const body = settingsTab === 'gameplay' ? gameplay() : settingsTab === 'controls' ? controls() : iface();
+  return `<div class="card wide"><header><h2>${t('set.title')}</h2>${back}${tabs}</header><div class="tabpage" role="tabpanel">${body}</div></div>`;
 }
 
 function updateSettingsDiag() {
@@ -802,8 +808,8 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
   practice: () => startPractice(),
-  levels: () => openOverlay('levels'),
-  'levels-pause': () => { levelsFromPause = true; openOverlay('levels'); },
+  difficulty: () => { settingsTab = 'gameplay'; openOverlay('settings'); },
+  'set-tab': (el) => { if (controller.capturing) return; settingsTab = el.dataset.v as SettingsTab; renderOverlay(); },
   cars: () => openOverlay('cars'),
   settings: () => openOverlay('settings'),
   credits: () => openOverlay('credits'),
@@ -812,7 +818,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   hint: () => { if (round) guide.hintUntil = round.sim.tick + 2 * TICK_RATE; },
   'set-level': (el) => {
     store.prefs.level = el.dataset.v as Level; store.savePrefs();
-    if (levelsFromPause) { overlays.length = 0; levelsFromPause = false; renderOverlay(); if (match?.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; } // new match keeps records comparable
+    if (screen === 'arcade' && match) { overlays.length = 0; renderOverlay(); if (match.endless) startEndless(match.endless.touch); else startMatch(); awaitNeutral = true; } // new match keeps records comparable
     else renderOverlay();
   },
   'set-mode': (el) => {

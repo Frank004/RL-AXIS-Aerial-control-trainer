@@ -103,8 +103,11 @@ docs/         asset inventory, calibration report
   the car crooked.
   On a hit the ball is knocked away along the contact line; on a miss it drops away in
   red. It has its own top-10 board per guide mode.
-- The Difficulty menu sets the difficulty and the timer (seconds per pose, 2 to 6, or
-  each difficulty's own time) once, for every mode.
+- Settings is split into three tabs, as in Rocket League: Gameplay (difficulty, timer
+  with seconds per pose from 2 to 6 or each difficulty's own time, tries, guide mode,
+  round pacing), Controls (controller, air rolls, bindings, diagnostics) and Interface
+  (language, guide position, overlays, reduced motion). Difficulty and timer are set
+  there once, for every mode.
 - Ball touches opens on a setup screen with one choice, ghost car on or off, and shows
   the difficulty and timer in use. With the ghost off only the
   ball comes in, with the contact zone painted on it (amber, green once the part is lined up),
