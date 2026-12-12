@@ -20,8 +20,6 @@ const PALETTE = {
   pillar: 0x2a577d,
   beacon: 0xffc857,
   guideLine: 0x6be8ff,
-  boostCore: 0xfff0b3,
-  boostOuter: 0xff7b29,
 } as const;
 
 interface RingMeshBundle {
@@ -44,9 +42,6 @@ export class RingsWorld {
   readonly root = new THREE.Group();
   private levelGroup = new THREE.Group();
   private oceanGroup = new THREE.Group();
-  private boostFlame = new THREE.Group();
-  private boostOuterMat: THREE.MeshBasicMaterial;
-  private boostCoreMat: THREE.MeshBasicMaterial;
 
   private ringBundles: RingMeshBundle[] = [];
   private beaconMesh: THREE.Mesh | null = null;
@@ -62,34 +57,11 @@ export class RingsWorld {
   private camInit = false;
   private heading = new THREE.Vector3(0, 0, 1);
 
-  constructor(private scene: THREE.Scene, private playerGroup: THREE.Group) {
+  constructor(private scene: THREE.Scene, _playerGroup?: THREE.Group) {
     this.root.visible = false;
     this.buildOcean();
     this.root.add(this.oceanGroup, this.levelGroup);
     this.scene.add(this.root);
-
-    // Exhaust boost flame mounted behind the player car (-Z is rear in AXIS car frame)
-    this.boostOuterMat = new THREE.MeshBasicMaterial({
-      color: PALETTE.boostOuter,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    });
-    this.boostCoreMat = new THREE.MeshBasicMaterial({
-      color: PALETTE.boostCore,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-    });
-    const outerCone = new THREE.Mesh(new THREE.ConeGeometry(0.46, 3.2, 10), this.boostOuterMat);
-    outerCone.rotation.x = -Math.PI / 2;
-    outerCone.position.set(0, 0.28, -3.55);
-    const coreCone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 2.0, 8), this.boostCoreMat);
-    coreCone.rotation.x = -Math.PI / 2;
-    coreCone.position.set(0, 0.28, -2.95);
-    this.boostFlame.add(outerCone, coreCone);
-    this.boostFlame.visible = false;
-    this.playerGroup.add(this.boostFlame);
   }
 
   private buildOcean(): void {
@@ -117,7 +89,6 @@ export class RingsWorld {
     this.active = v;
     this.root.visible = v;
     if (!v) {
-      this.boostFlame.visible = false;
       this.camInit = false;
     }
   }
@@ -415,18 +386,7 @@ export class RingsWorld {
       this.beaconHalo.rotation.x = Math.PI * 0.35;
     }
 
-    // Boost exhaust flame (works on ground and in air)
-    const boostOn = sim.phase !== 'resetting' && (sim.lastBoost > 0.05 || (sim.assist === 'cruise' && !sim.state.grounded));
-    this.boostFlame.visible = boostOn;
-    if (boostOn) {
-      const power = sim.assist === 'cruise' && !sim.state.grounded ? 0.55 + sim.lastBoost * 0.65 : sim.lastBoost;
-      const flicker = 0.88 + 0.24 * Math.sin(timeSec * 48);
-      this.boostFlame.scale.set(0.85 + 0.3 * power, 0.85 + 0.3 * power, power * flicker);
-      this.boostOuterMat.opacity = 0.55 + 0.35 * power;
-      this.boostCoreMat.opacity = 0.7 + 0.25 * power;
-    }
-
-    // Compute camera position & target
+    // Compute camera position & target (boost flame is rendered via Scene3D.setBoost from main)
     const carVec = new THREE.Vector3(px, py, pz);
     const ringTarget = new THREE.Vector3(...sim.activeRing.center);
     const nose = qRotate(playerQuat, [0, 0, 1]);

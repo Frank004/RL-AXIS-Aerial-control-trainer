@@ -70,7 +70,7 @@ const FINE_ERR_DEG = 4, FINE_SPEED = 1.2;
 const PLAN_MIN_DEG = 8;
 
 export function actionToRaw(a: GuideAction): RawInput {
-  return { sx: a.sx, sy: a.sy, rollLeft: a.roll === 'left' ? 1 : 0, rollRight: a.roll === 'right' ? 1 : 0, airRoll: a.roll === 'mod' };
+  return { sx: a.sx, sy: a.sy, rollLeft: a.roll === 'left' ? 1 : 0, rollRight: a.roll === 'right' ? 1 : 0, airRoll: a.roll === 'mod', boost: false };
 }
 export const sameAction = (a: GuideAction, b: GuideAction) => a.sx === b.sx && a.sy === b.sy && a.roll === b.roll;
 

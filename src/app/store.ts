@@ -7,8 +7,8 @@ import type { RollSet } from '../core/guide.ts';
 import type { FlightAssist, RingsCamera, RingsMode } from '../core/rings/index.ts';
 
 export type PadBinding = { kind: 'button'; index: number } | { kind: 'axis'; index: number; dir: 1 | -1 } | null;
-export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'gas' | 'brake' | 'jump' | 'boost' | 'pause' | 'hint';
-export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'gas', 'brake', 'jump', 'boost', 'pause', 'hint'];
+export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'gas' | 'brake' | 'jump' | 'pause' | 'hint';
+export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'boost', 'gas', 'brake', 'jump', 'pause', 'hint'];
 
 export const PROFILE_VERSION = 1;
 export interface Profile {
@@ -26,16 +26,16 @@ export function defaultProfile(): Profile {
     tuning: { ...DEFAULT_TUNING },
     dodgeDeadzone: 0.5,
     axisX: 0, axisY: 1,
-    // Standard RL-friendly mapping with zero overlap:
-    // 2=X/□, 1=B/○, 4=LB/L1, 7=RT/R2 (gas), 6=LT/L2 (brake), 0=A/✕ (jump), 5=RB/R1 (boost), 9=Menu, 3=Y/△
+    // Standard RL-friendly mapping with zero overlap (every action remappable in Settings › Controls):
+    // 2=X/□, 1=B/○, 4=LB/L1, 5=RB/R1 (boost), 7=RT/R2 (gas), 6=LT/L2 (brake), 0=A/✕ (jump), 9=Menu, 3=Y/△
     pad: {
       rollLeft: { kind: 'button', index: 2 },
       rollRight: { kind: 'button', index: 1 },
       airRoll: { kind: 'button', index: 4 },
+      boost: { kind: 'button', index: 5 },
       gas: { kind: 'button', index: 7 },
       brake: { kind: 'button', index: 6 },
       jump: { kind: 'button', index: 0 },
-      boost: { kind: 'button', index: 5 },
       pause: { kind: 'button', index: 9 },
       hint: { kind: 'button', index: 3 },
     },
@@ -43,10 +43,10 @@ export function defaultProfile(): Profile {
       rollLeft: 'KeyQ',
       rollRight: 'KeyE',
       airRoll: 'ShiftLeft',
+      boost: 'KeyF',
       gas: 'KeyW',
       brake: 'KeyS',
       jump: 'Space',
-      boost: 'KeyF',
       pause: 'Escape',
       hint: 'KeyH',
     },
@@ -72,7 +72,9 @@ export interface Prefs {
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
-  /** Ice Rings mode settings. */
+  /** Boost button, as in Rocket League: held during the aerial, shown as a flame, with no effect on the rotation. Infinite. */
+  boost: boolean;
+  /** Rings mode settings. */
   ringsMode: RingsMode;
   ringsAssist: FlightAssist;
   ringsCamera: RingsCamera;
@@ -89,7 +91,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES, boost: false,
   ringsMode: 'normal', ringsAssist: 'authentic', ringsCamera: 'chase', ringsStartLevel: 1,
 });
 

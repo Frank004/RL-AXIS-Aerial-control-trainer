@@ -149,9 +149,10 @@ export function updateRingsHud(
 
   const boostBar = document.getElementById('r-boost');
   if (boostBar) {
+    const firing = sim.state.boosting ? 1 : 0;
     const pct = sim.assist === 'cruise' && !sim.state.grounded
-      ? 45 + sim.lastBoost * 55
-      : Math.min(100, sim.lastBoost * 100);
+      ? 45 + firing * 55
+      : firing * 100;
     boostBar.style.width = `${Math.round(pct)}%`;
   }
 

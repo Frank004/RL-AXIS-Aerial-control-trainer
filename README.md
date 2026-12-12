@@ -2,8 +2,8 @@
 
 A browser exercise for aerial car control. Your car floats at a fixed point, a ghost car
 flies in showing the orientation to match, and a stick guide shows which way to push and
-which roll button to hold from your current pose and spin. Rotation only: no ball,
-driving, jump or boost.
+which roll button to hold from your current pose and spin. Rotation only: no
+driving or jump. An optional boost button behaves as in the game: it never changes the rotation.
 
 Made by **XL Studio**. English by default; switch to Spanish in Settings.
 
@@ -33,6 +33,7 @@ output `dist` (already set in `vercel.json`).
 | Air Roll Left | X | □ | Q |
 | Air Roll Right | B | ○ | E |
 | Air Roll (stick X becomes roll) | LB | L1 | Shift |
+| Boost (only with the Boost option on) | RT | R2 | Space |
 | Hint (Brief help mode) | Y | △ | H |
 | Pause | Menu | Options | Esc |
 
@@ -78,50 +79,17 @@ docs/         asset inventory, calibration report
 - Pushing the stick up tips the nose down unless Invert pitch is on.
 - Both directional rolls held cancel out. A directional roll owns roll and leaves yaw on
   the stick, even if the Air Roll modifier is also held.
-- A round passes from a 90% match, on every difficulty: 18° of total orientation error,
-  the safe zone. Shown percentages round down, so a miss never reads 90%. The see-through box around your car shows
-  it; the box is a visual aid and the angle is the rule.
-- Easy rounds use 40° to 70° on one axis (the plan said 15° to 45°), so holding still
-  never lands inside the safe zone.
-- The safe zone box is hidden by default and can be switched on in Settings. The car gets a green outline live in every guide
-  mode as soon as the car is inside the tolerance.
-- Endless run: poses keep coming with no stop between them. Each one is judged at contact
-  (green or red) and the next starts from wherever the car is, spin included. The run
-  starts at the chosen difficulty, steps up every 12 poses until hard, and ends on the
-  third miss with a summary and a top-10 score board (one board per guide mode, kept in
-  the browser). Runs with no points are not listed.
-- Ball touches: an endless run where a ball comes down with every ghost. The ghost shows
-  the pose that meets the ball with the nose (easy), the nose or roof (medium), or any of
-  six touches (hard): nose, roof, back, reset (all four wheels, as in a flip reset), front
-  wheels, back wheels. The tyres a wheel touch uses light up, and the HUD and
-  a label above the ball name the part (amber, green once the touch is good).
-  Touches are judged on Rocket League's Octane hitbox, to scale with the ball and with the
-  car turning about the same point as in the game (sizes from RocketSim). Both cars share
-  it, and Settings can draw it around yours (off by default): the ball may meet the part
-  anywhere on its face of the box, and the level's tolerance comes on top. With the ghost
-  on, the rest of the orientation counts too, except for wheel touches, which count with
-  the car crooked.
-  On a hit the ball is knocked away along the contact line; on a miss it drops away in
-  red. It has its own top-10 board per guide mode.
-- Settings is split into three tabs, as in Rocket League: Gameplay (difficulty, timer
-  with seconds per pose from 2 to 6 or each difficulty's own time, tries, guide mode,
-  round pacing), Controls (controller, air rolls, bindings, diagnostics) and Interface
-  (language, guide position, overlays, reduced motion). Difficulty and timer are set
-  there once, for every mode.
-- Ball touches opens on a setup screen with one choice, ghost car on or off, and shows
-  the difficulty and timer in use. With the ghost off only the
-  ball comes in, with the contact zone painted on it (amber, green once the part is lined up),
-  and the pass rule is the angle between that part and the ball, so any roll
-  about the contact line counts. Those runs go on a separate board.
-- Difficulty is shared by every mode: endless and ball-touch runs start at the chosen
-  level and step up from there every 12 poses, and free practice uses that level's safe
-  zone.
-- The arrival ring is hidden; it appears only at contact on a hit, as a green burst (a
-  plain green flash with reduced motion).
-- The ghost's nose arrow is always red so the front of the car is never in doubt.
-- Settings has "Air rolls you use" (Air Roll Left, Air Roll Right, Air Roll with the
-  stick, any combination). Hints only suggest those, and arcade rounds are checked as
-  reachable with only those.
+
+### Boost
+
+Settings › Gameplay › Boost, off by default. It is the Rocket League boost as far as rotation
+goes: in the game, and in RocketSim, `Car::_UpdateBoost` applies a forward force along the nose
+and the air-control torque never reads it, so boosting does not change how fast the car turns.
+This trainer never moves the car, so holding boost changes nothing in the simulation; the
+button is there so you train the same hands as in a real aerial. Boost is infinite (the
+unlimited-boost mutator), with RocketSim's 0.1 s minimum burn once started. A flame shows it on
+the car, the HUD marks it, the recording keeps it for the review, and since the physics is the
+same, records and top scores count as always.
 
 ## Status
 

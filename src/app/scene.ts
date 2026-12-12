@@ -71,6 +71,8 @@ export class Scene3D {
   private bursts: THREE.Mesh[] = [];
   private fx: { hit: boolean; start: number; still: boolean } | null = null;
   private car: CarKind = 'rally';
+  /** Boost flame: two cones out of the back of the player's car, shown only while the boost fires. */
+  private flame = new THREE.Group();
   /** Ball that comes in with the ghost, and the copy that flies off after contact. */
   private ballSkin: BallSkin = 'classic';
   /** One hexagon texture per skin: plain white for the classic ball, a flag otherwise. Loaded on first use. Declared before the balls, which take it. */
@@ -127,6 +129,19 @@ export class Scene3D {
     this.hitbox.position.set(...(HITBOX.max.map((v, i) => (v + HITBOX.min[i]) / 2) as Vec3));
     this.hitbox.visible = false;
     this.player.add(this.hitbox);
+    for (const [r, len, color, op] of [[0.34, 2.2, 0xff7a1a, 0.7], [0.18, 1.5, 0xfff0b0, 0.95]] as const) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
+      cone.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
+      cone.position.z = -len / 2;
+      this.flame.add(cone);
+    }
+    // A glow that always faces the camera, so the boost reads from behind too, where the cones are seen end-on.
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffa040, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(1.6, 1.6, 1);
+    glow.position.z = -0.25;
+    this.flame.add(glow);
+    this.flame.visible = false;
+    this.player.add(this.flame);
     this.scene.add(this.player, this.ghost, this.ball, this.ballOut);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
@@ -272,12 +287,20 @@ export class Scene3D {
 
   setCar(kind: CarKind) {
     this.car = kind;
+    if (this.halfExtents[kind]) this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
     for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
     for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
     for (const k of CAR_KINDS) {
       if (this.playerModels[k]) this.playerModels[k].visible = k === kind;
       if (this.ghostModels[k]) this.ghostModels[k].visible = k === kind;
     }
+  }
+  /** Show the boost flame. It flickers a little so it reads as fire, not as a fixed part of the car. */
+  setBoost(on: boolean) {
+    this.flame.visible = on;
+    if (!on) return;
+    const f = 0.85 + 0.15 * Math.sin(performance.now() * 0.045) * Math.cos(performance.now() * 0.031);
+    this.flame.scale.set(f, f, 0.8 + 0.4 * f);
   }
   setPlayer(q: Quat, visible = true, pos: Vec3 = [0, 0, 0]) {
     this.player.visible = visible;
@@ -683,6 +706,21 @@ function paintPentagons(g: { geo: THREE.BufferGeometry; pentVerts: number }, c: 
   a.needsUpdate = true;
 }
 
+/** Soft radial glow for the boost flame. */
+function glowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,200,120,0.9)');
+  grad.addColorStop(0.6, 'rgba(255,120,30,0.35)');
+  grad.addColorStop(1, 'rgba(255,100,0,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 function whiteTexture(): THREE.Texture {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   t.needsUpdate = true;

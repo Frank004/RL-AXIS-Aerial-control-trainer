@@ -1,3 +1,4 @@
+import { makeBoost, stepBoost, type BoostState } from '../boost.ts';
 import { DEG, RAD, pyrFromQ, qFromPYR, qRotate, type Quat, type Vec3 } from '../math.ts';
 import { DT, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
 import { FLIGHT, type FlightAssist } from './constants.ts';
@@ -28,6 +29,10 @@ export interface FlightState {
   flipDir: [number, number];
   /** Previous tick's jump button state for clean rising-edge detection. */
   prevJumpDown: boolean;
+  /** Shared RocketSim boost timer (`BOOST_MIN_TIME = 0.1 s` minimum burn from `core/boost.ts`). */
+  boostState: BoostState;
+  /** True on ticks where boost is actively firing (held or inside the 0.1 s minimum burn). */
+  boosting: boolean;
   /** Most recent jump/flip/landing event from the last tick. */
   lastAction: JumpAction;
 }
@@ -80,6 +85,8 @@ export function makeFlightState(
     flipActiveTime: 0,
     flipDir: [0, 0],
     prevJumpDown: false,
+    boostState: makeBoost(),
+    boosting: false,
     lastAction: null,
   };
 }
@@ -100,6 +107,8 @@ export function cloneFlightState(s: FlightState): FlightState {
     flipActiveTime: s.flipActiveTime,
     flipDir: [s.flipDir[0], s.flipDir[1]],
     prevJumpDown: s.prevJumpDown,
+    boostState: { boosting: s.boostState.boosting, boostingTime: s.boostState.boostingTime },
+    boosting: s.boosting,
     lastAction: s.lastAction,
   };
 }
@@ -145,7 +154,10 @@ export class RocketFlightModel implements FlightModel {
 
   step(state: FlightState, input: FlightInput, platforms: readonly RingPlatform[] = [], dt: number = DT): void {
     state.lastAction = null;
-    const boost = clamp01(input.boost);
+    // Reuse main's RocketSim boost firing rule (`BOOST_MIN_TIME = 0.1 s` minimum burn, infinite boost).
+    const boostHeld = clamp01(input.boost) > 0.05;
+    state.boosting = stepBoost(state.boostState, boostHeld, dt);
+    const boost = state.boosting ? 1 : 0;
     const gas = clamp01(input.gas);
     const brake = clamp01(input.brake);
     const steer = clamp1(input.steer);

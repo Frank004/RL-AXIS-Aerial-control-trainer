@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BOOST_MIN_TIME } from '../src/core/boost.ts';
 import { DT, TICK_RATE } from '../src/core/physics.ts';
 import {
   FLIGHT,
@@ -154,6 +155,22 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     }
     expect(speedOf(s.vel)).toBeLessThanOrEqual(FLIGHT.maxSpeed + 1e-6);
     expect(s.pos[2]).toBeGreaterThan(100);
+  });
+
+  it('reuses main BOOST_MIN_TIME (0.1 s minimum burn) on a single-tick boost tap', () => {
+    const model = new RocketFlightModel('authentic');
+    const s = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(s.boosting).toBe(true);
+    let burningTicks = 1;
+    for (let i = 0; i < 30; i++) {
+      model.step(s, NEUTRAL, [], DT);
+      if (s.boosting) burningTicks++;
+    }
+    expect(burningTicks * DT).toBeGreaterThanOrEqual(BOOST_MIN_TIME - 1e-9);
+    expect(burningTicks * DT).toBeLessThanOrEqual(BOOST_MIN_TIME + DT + 1e-9);
+    expect(s.boosting).toBe(false);
+    expect(s.vel[2]).toBeGreaterThan(0);
   });
 
   it('cruise assist smoothly propels the car forward in mid-air', () => {

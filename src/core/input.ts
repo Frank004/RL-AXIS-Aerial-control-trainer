@@ -5,8 +5,10 @@ export interface RawInput {
   sx: number; sy: number;
   rollLeft: number; rollRight: number; // 0..1
   airRoll: boolean; // generic modifier
+  /** Boost button held. Only read when the Boost option is on. */
+  boost: boolean;
 }
-export const NEUTRAL_RAW: RawInput = { sx: 0, sy: 0, rollLeft: 0, rollRight: 0, airRoll: false };
+export const NEUTRAL_RAW: RawInput = { sx: 0, sy: 0, rollLeft: 0, rollRight: 0, airRoll: false, boost: false };
 
 export interface InputTuning {
   sensitivity: number;   // Aerial Sensitivity, 1.00 default
@@ -57,5 +59,5 @@ export function processInput(raw: RawInput, t: InputTuning): Effective {
 }
 
 export function isNeutral(raw: RawInput, dz = 0.2): boolean {
-  return Math.abs(raw.sx) < dz && Math.abs(raw.sy) < dz && raw.rollLeft < 0.2 && raw.rollRight < 0.2 && !raw.airRoll;
+  return Math.abs(raw.sx) < dz && Math.abs(raw.sy) < dz && raw.rollLeft < 0.2 && raw.rollRight < 0.2 && !raw.airRoll && !raw.boost;
 }
