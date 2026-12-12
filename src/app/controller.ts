@@ -53,6 +53,7 @@ class Controller {
     addEventListener('keydown', (e) => {
       if (this.capturing) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) e.preventDefault();
+      if (this.isActionKey(e)) e.preventDefault();
       if (!e.repeat) {
         this.lastDevice = 'keyboard';
         for (const a of ACTIONS) if (store.profile.keys[a] === e.code) this.edges.add(a);
@@ -69,12 +70,19 @@ class Controller {
       }
       this.keys.add(e.code);
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
     addEventListener('gamepadconnected', (e) => { if (this.padIndex === null) this.padIndex = e.gamepad.index; this.onChange?.(); });
     addEventListener('gamepaddisconnected', (e) => {
       if (e.gamepad.index === this.padIndex) { this.padIndex = null; this.clear(); this.onDisconnect?.(); }
       this.onChange?.();
     });
+  }
+
+  /** A key bound to a play action, pressed over a button or select: it must play, not click or open the control. A text or number box keeps its keys. */
+  private isActionKey(e: KeyboardEvent): boolean {
+    const el = e.target;
+    if (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(el.type)) return false;
+    return ACTIONS.some((a) => store.profile.keys[a] === e.code && a !== 'pause' && a !== 'hint');
   }
 
   pad(): Gamepad | null {
@@ -138,6 +146,7 @@ class Controller {
       raw.rollLeft = this.bindValue(p, pr.pad.rollLeft);
       raw.rollRight = this.bindValue(p, pr.pad.rollRight);
       raw.airRoll = this.bindValue(p, pr.pad.airRoll) > 0.5;
+      raw.boost = this.bindValue(p, pr.pad.boost) > 0.5;
       const pressed = p.buttons.map((b) => b.pressed);
       const edge = (i: number) => pressed[i] && !this.prevButtons[i];
       if (pressed.some((v, i) => v && !this.prevButtons[i]) || Math.hypot(x, y) > 0.5) this.lastDevice = 'pad';
@@ -176,6 +185,7 @@ class Controller {
     if (key('rollLeft')) raw.rollLeft = 1;
     if (key('rollRight')) raw.rollRight = 1;
     if (key('airRoll')) raw.airRoll = true;
+    if (key('boost')) raw.boost = true;
     return raw;
   }
 

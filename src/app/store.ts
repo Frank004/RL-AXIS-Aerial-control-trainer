@@ -6,8 +6,8 @@ import type { CarKind } from './cars.ts';
 import type { RollSet } from '../core/guide.ts';
 
 export type PadBinding = { kind: 'button'; index: number } | { kind: 'axis'; index: number; dir: 1 | -1 } | null;
-export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'pause' | 'hint';
-export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'pause', 'hint'];
+export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'pause' | 'hint';
+export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'boost', 'pause', 'hint'];
 
 export const PROFILE_VERSION = 1;
 export interface Profile {
@@ -22,9 +22,9 @@ export function defaultProfile(): Profile {
     version: PROFILE_VERSION,
     tuning: { ...DEFAULT_TUNING },
     axisX: 0, axisY: 1,
-    // Standard mapping: 2 = X / Square, 1 = B / Circle, 4 = LB / L1, 9 = Menu / Options, 3 = Y / Triangle
-    pad: { rollLeft: { kind: 'button', index: 2 }, rollRight: { kind: 'button', index: 1 }, airRoll: { kind: 'button', index: 4 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 3 } },
-    keys: { rollLeft: 'KeyQ', rollRight: 'KeyE', airRoll: 'ShiftLeft', pause: 'Escape', hint: 'KeyH' },
+    // Standard mapping: 2 = X / Square, 1 = B / Circle, 4 = LB / L1, 7 = RT / R2, 9 = Menu / Options, 3 = Y / Triangle
+    pad: { rollLeft: { kind: 'button', index: 2 }, rollRight: { kind: 'button', index: 1 }, airRoll: { kind: 'button', index: 4 }, boost: { kind: 'button', index: 7 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 3 } },
+    keys: { rollLeft: 'KeyQ', rollRight: 'KeyE', airRoll: 'ShiftLeft', boost: 'Space', pause: 'Escape', hint: 'KeyH' },
   };
 }
 
@@ -47,6 +47,8 @@ export interface Prefs {
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
+  /** Boost button, as in Rocket League: held during the aerial, shown as a flame, with no effect on the rotation. Infinite. */
+  boost: boolean;
 }
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
 export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
@@ -59,7 +61,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES, boost: false,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }

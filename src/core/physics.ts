@@ -12,7 +12,13 @@
  * In RocketSim the torque is multiplied by the world inertia tensor before being
  * applied, so inertia cancels and (torque - damping) * CAR_TORQUE_SCALE is directly
  * the angular acceleration in rad/s^2. Only that rotational part is ported: there is
- * no translation, flip, jump, boost or ground contact here.
+ * no translation, flip, jump or ground contact here.
+ *
+ * Boost. In RocketSim (and Rocket League) boost is a forward force only: _UpdateBoost
+ * applies a central force along the nose and _UpdateAirTorque never reads it, so it does
+ * not change how fast the car turns. This trainer has no translation, so holding boost
+ * here changes nothing in this step, exactly as in the game. The boost input is kept
+ * (button, timing, flame, replay) so the player trains the same hands as in an aerial.
  *
  * Axis mapping. RocketSim uses forward=+X, right=+Y, up=+Z (a mirrored labelling of a
  * right-handed solver) with torque directions -right (pitch), +up (yaw), -forward (roll).

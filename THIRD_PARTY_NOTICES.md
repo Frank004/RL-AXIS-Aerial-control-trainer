@@ -3,11 +3,13 @@
 ## RocketSim
 
 The air-rotation model in `src/core/physics.ts` is a TypeScript port of the air-control
-part of `Car::_UpdateAirTorque` and its constants from RocketSim.
+part of `Car::_UpdateAirTorque` and its constants from RocketSim. The boost timing in
+`src/core/boost.ts` (the 0.1 s minimum burn) follows `Car::_UpdateBoost` and `BOOST_MIN_TIME`.
+As in RocketSim, boost has no effect on the air rotation.
 
 - Source: https://github.com/ZealanL/RocketSim
 - Commit: `c2baacb8f4b441dd8505e63c2aeb5a1679b60b02`
-- Files: `src/Sim/Car/Car.cpp`, `src/RLConst.h`
+- Files: `src/Sim/Car/Car.cpp` (`_UpdateAirTorque`, `_UpdateBoost`), `src/RLConst.h`
 
 ```
 MIT License
