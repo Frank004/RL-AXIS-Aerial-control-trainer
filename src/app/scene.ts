@@ -127,12 +127,17 @@ export class Scene3D {
     this.hitbox.position.set(...(HITBOX.max.map((v, i) => (v + HITBOX.min[i]) / 2) as Vec3));
     this.hitbox.visible = false;
     this.player.add(this.hitbox);
-    for (const [r, len, color, op] of [[0.26, 1.3, 0xff8a2a, 0.75], [0.14, 0.9, 0xfff0b0, 0.95]] as const) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false }));
+    for (const [r, len, color, op] of [[0.34, 2.2, 0xff7a1a, 0.7], [0.18, 1.5, 0xfff0b0, 0.95]] as const) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
       cone.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
       cone.position.z = -len / 2;
       this.flame.add(cone);
     }
+    // A glow that always faces the camera, so the boost reads from behind too, where the cones are seen end-on.
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffa040, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(1.6, 1.6, 1);
+    glow.position.z = -0.25;
+    this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
     this.scene.add(this.player, this.ghost, this.ball, this.ballOut);
@@ -679,6 +684,21 @@ function paintPentagons(g: { geo: THREE.BufferGeometry; pentVerts: number }, c: 
   a.needsUpdate = true;
 }
 
+/** Soft radial glow for the boost flame. */
+function glowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,200,120,0.9)');
+  grad.addColorStop(0.6, 'rgba(255,120,30,0.35)');
+  grad.addColorStop(1, 'rgba(255,100,0,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 function whiteTexture(): THREE.Texture {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   t.needsUpdate = true;
