@@ -72,8 +72,6 @@ export interface Prefs {
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
-  /** Boost button, as in Rocket League: held during the aerial, shown as a flame, with no effect on the rotation. Infinite. */
-  boost: boolean;
   /** Rings mode settings. */
   ringsMode: RingsMode;
   ringsCamera: RingsCamera;
@@ -90,7 +88,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES, boost: false,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMode: 'normal', ringsCamera: 'chase', ringsStartLevel: 1,
 });
 

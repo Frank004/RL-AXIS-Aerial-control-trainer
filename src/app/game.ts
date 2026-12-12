@@ -211,9 +211,9 @@ function renderMenu() {
     <div><h1 class="logo">${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p></div>
     <p>${t('menu.hint')}</p>
     <nav>
-      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}${boostTag()}</span></button>
-      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}${boostTag()}</span></button>
-      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}${boostTag()}</span></button>
+      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
+      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
+      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
       <button class="btn" data-act="rings">${t('menu.rings')}<span class="val">${store.ringsBest(p.ringsMode) ? formatRingsTime(store.ringsBest(p.ringsMode)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
@@ -228,7 +228,6 @@ function renderMenu() {
 
 /** Shown next to a record when the next run has infinite tries, which keeps it off the board. */
 const livesTag = () => (store.prefs.endlessLives > 0 ? '' : ` · ${t('lives.inf')}`);
-const boostTag = () => (store.prefs.boost ? ` · ${t('hud.boost')}` : '');
 
 function renderHud() {
   const arcade = round?.kind === 'arcade';
@@ -242,7 +241,7 @@ function renderHud() {
     ${match?.endless?.touch ? `<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
     <div class="clock" id="h-clockbox"><div class="stat"><label>${t('hud.contact')}</label></div><b id="h-clock" class="num"></b><div class="bar"><i id="h-bar"></i></div></div>
     <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
-    ${store.prefs.boost ? `<div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>` : ''}
+    <div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>
     <button class="btn small" data-act="pause">${t('hud.pause')}</button>
   </div><div class="banner" id="h-banner"></div><div class="balltag" id="h-balltag" hidden></div>`;
 }
@@ -330,7 +329,7 @@ function nextEndlessWave() {
 }
 
 function beginRound(kind: 'arcade' | 'timed', setup: RoundSetup, thresholdPct: number) {
-  round = { kind, setup, thresholdPct, sim: new RoundSim(setup, store.profile.tuning, store.prefs.boost), phase: 'prep', t: 0, alpha: 0 };
+  round = { kind, setup, thresholdPct, sim: new RoundSim(setup, store.profile.tuning, true), phase: 'prep', t: 0, alpha: 0 };
   resetGuide();
   show('result', false);
   controller.flushEdges();
@@ -582,7 +581,7 @@ function renderPractice() {
     <button class="btn small" data-act="pause">${t('hud.pause')}</button>
     <button class="btn small" data-act="menu">${t('prac.exit')}</button>
   </div>
-  <div class="live"><div class="stat"><label>${t('hud.error')}</label></div><b id="p-err"></b><div class="num dim" id="p-pct"></div>${store.prefs.boost ? `<div class="num dim boostnum" id="p-boost"></div>` : ''}</div>
+  <div class="live"><div class="stat"><label>${t('hud.error')}</label></div><b id="p-err"></b><div class="num dim" id="p-pct"></div><div class="num dim boostnum" id="p-boost"></div></div>
   <div class="demo" id="p-demobox" hidden><div class="vp" id="p-demoview"></div>
     <div class="drow"><canvas id="p-demostick" width="70" height="70"></canvas><div><b>${t('prac.demoLabel')}</b><div id="p-demotext"></div></div></div></div>`;
   demoStick = new StickWidget($<HTMLCanvasElement>('p-demostick'));
@@ -602,7 +601,7 @@ function updatePractice(dt: number) {
   eff = processInput(raw, tuning);
   while (prac.acc >= DT) {
     prac.prev.set(prac.state);
-    prac.boosting = store.prefs.boost && stepBoost(prac.boost, raw.boost, DT); // shown as a flame; as in Rocket League it does not turn the car
+    prac.boosting = stepBoost(prac.boost, raw.boost, DT); // shown as a flame; as in Rocket League it does not turn the car
     stepRotation(prac.state, eff.pitch, eff.yaw, eff.roll, DT);
     prac.tick++; prac.acc -= DT;
     if (prac.cal && prac.cal.samples.length < TICK_RATE * 120) {
@@ -856,9 +855,6 @@ function settingsHtml(back: string): string {
     <h3>${t('lives.title')}</h3>
     <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => `<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`).join('')}</div>
     <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
-    <h3>${t('boost.title')}</h3>
-    <div class="row">${[false, true].map((v) => `<button class="btn small${p.boost === v ? ' sel' : ''}" data-act="set-boost" data-v="${v ? 'on' : 'off'}" aria-pressed="${p.boost === v}">${t(v ? 'common.on' : 'common.off')}</button>`).join('')}</div>
-    <p class="msg">${t(p.boost ? 'boost.on.d' : 'boost.off.d')}</p>
     <h3>${t('menu.guide')}</h3>
     <div class="stack">${GUIDE_MODES.map((m) => `<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
       <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`).join('')}</div>`}
@@ -929,14 +925,6 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'touch-ghost': (el) => { store.prefs.touchGhost = el.dataset.v === 'on'; store.savePrefs(); renderOverlay(); },
   'set-timer': (el) => { store.prefs.timerSec = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
   'set-lives': (el) => { store.prefs.endlessLives = +el.dataset.v!; store.savePrefs(); renderOverlay(); },
-  'set-boost': (el) => {
-    const on = el.dataset.v === 'on';
-    if (on === store.prefs.boost) return;
-    store.prefs.boost = on; store.savePrefs();
-    if (round) { round.sim.boostOn = on; renderHud(); } // same physics either way: only the flame and the HUD mark change
-    if (screen === 'practice') { prac.boost = makeBoost(); prac.boosting = false; renderPractice(); }
-    renderOverlay();
-  },
   'touch-go': () => { overlays.length = 0; renderOverlay(); startEndless(true); awaitNeutral = true; },
   'end-run': () => { overlays.length = 0; renderOverlay(); if (match?.scorer.results.length) showSummary(); else { round = null; match = null; setScreen('menu'); } },
   practice: () => startPractice(),
