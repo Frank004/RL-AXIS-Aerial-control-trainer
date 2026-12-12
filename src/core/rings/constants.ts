@@ -94,6 +94,8 @@ export const PLATFORM_GEOM = {
   endHalfWidth: 22,
   endHalfLength: 22,
   thickness: 3.2,
+  /** Distance of the painted start line from the front edge of the start platform. */
+  startLineInset: 2.4,
 } as const;
 
 /** The 5 ring scale tiers observed in `LethIceRings.udk`. */

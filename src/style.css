@@ -27,7 +27,7 @@ p { margin: 0; line-height: 1.5; }
 #loading { background: var(--void); pointer-events: auto !important; }
 
 .btn { font: 600 15px var(--body); color: var(--ink); background: var(--hull-2); border: 1px solid var(--line); border-radius: 4px; padding: 10px 16px; cursor: pointer; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 14px; transition: background .12s, border-color .12s, transform .08s; }
-@media (hover: hover) { .btn:hover { background: #26315c; border-color: #46548f; } .btn.primary:hover { background: #ffc45e; } }
+@media (hover: hover) { .btn:hover { background: #26315c; border-color: #46548f; } .btn.primary:hover { background: #ffc45e; } .rings-map-btn:hover .rings-map-shot img { filter: none; } .rings-map-btn:hover { transform: translateY(-2px); } .rings-mode-btn:not(.sel):hover { background: var(--hull-2); color: var(--ink); } .rings-mode-btn.sel:hover { background: var(--ghost); } }
 .btn:active { transform: translateY(1px); }
 .btn:focus-visible, input:focus-visible, select:focus-visible, .nav-on { outline: 2px solid var(--ghost); outline-offset: 2px; }
 .btn.primary { background: var(--amber); color: #1a1204; border-color: var(--amber); }
@@ -232,29 +232,44 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-banner small { letter-spacing: .12em; margin-top: 4px; line-height: 1.35; }
 .rings-banner[data-kind="ready"] { top: auto; bottom: max(26px, calc(var(--sab) + 18px)); padding: 10px 18px; border-radius: 8px; background: rgba(10, 14, 28, .78); border: 1px solid rgba(79, 227, 255, .3); backdrop-filter: blur(4px); font-size: 26px; letter-spacing: .08em; text-shadow: none; }
 .rings-banner[data-kind="ready"] small { font: 500 13.5px var(--body); letter-spacing: .01em; text-transform: none; color: var(--ink); opacity: .92; }
-.rings-setup { gap: 10px; }
-.rings-map-btn { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; padding: 11px 13px; border-left: 3px solid var(--map-accent, var(--ghost)); }
-.rings-map-btn.sel { border-color: var(--map-accent, var(--ghost)); box-shadow: inset 0 0 0 1px var(--map-accent, var(--ghost)); background: color-mix(in srgb, var(--map-accent, var(--ghost)) 12%, var(--hull-2)); }
-.rings-map-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
-.rings-map-head { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; }
-.rings-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--map-accent, var(--ghost)); flex: none; }
-.rings-stars { color: var(--map-accent, var(--amber)); letter-spacing: .05em; white-space: nowrap; font-size: 12px; }
-.rings-map-meta { display: grid; gap: 3px; width: 100%; }
-.rings-map-count { font-size: 11.5px; color: var(--map-accent, var(--ghost)); letter-spacing: .04em; text-transform: uppercase; }
-.rings-map-desc { color: var(--dim); font-weight: 400; font-size: 12.5px; line-height: 1.35; }
-.rings-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.rings-mode-btn { justify-content: center; text-align: center; padding: 9px 10px; }
-.rings-lvl-trigger { min-width: 240px; max-width: 100%; padding: 8px 12px; gap: 10px; }
-.rings-lvl-cur { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-setup { gap: 14px; }
+.rings-setup h3 { margin: 0 0 8px; font-size: 13px; }
+.rings-maps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rings-map-btn { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0; overflow: hidden; border-radius: 8px; background: var(--hull-2); transition: border-color .15s, box-shadow .15s, transform .15s; }
+.rings-map-shot { position: relative; display: block; aspect-ratio: 16 / 10; background: color-mix(in srgb, var(--map-accent, var(--ghost)) 22%, var(--void)); overflow: hidden; }
+.rings-map-shot img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(.85) brightness(.88); transition: filter .2s, transform .3s; }
+.rings-map-shot::after { content: ""; position: absolute; inset: 55% 0 0; background: linear-gradient(transparent, rgba(10, 14, 28, .7)); pointer-events: none; }
+.rings-map-btn.sel { border-color: var(--map-accent, var(--ghost)); box-shadow: 0 0 0 1px var(--map-accent, var(--ghost)), 0 10px 24px -14px var(--map-accent, var(--ghost)); background: color-mix(in srgb, var(--map-accent, var(--ghost)) 14%, var(--hull-2)); }
+.rings-map-btn.sel .rings-map-shot img { filter: none; transform: scale(1.04); }
+.rings-map-check { position: absolute; top: 7px; left: 7px; z-index: 1; width: 22px; height: 22px; border-radius: 50%; background: var(--map-accent, var(--ghost)); display: none; place-items: center; }
+.rings-map-check svg { width: 13px; height: 13px; fill: none; stroke: #0a0e1c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.rings-map-btn.sel .rings-map-check { display: grid; }
+.rings-stars { position: absolute; top: 7px; right: 7px; z-index: 1; padding: 2px 7px; border-radius: 99px; background: rgba(10, 14, 28, .72); color: var(--map-accent, var(--amber)); font-size: 11px; letter-spacing: .06em; white-space: nowrap; }
+.rings-map-info { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 9px 11px 10px; min-width: 0; }
+.rings-map-head { font: 700 17px var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.rings-map-count { font-size: 11px; color: var(--dim); letter-spacing: .03em; white-space: nowrap; }
+.rings-map-btn.sel .rings-map-count { color: var(--map-accent, var(--ghost)); }
+.rings-map-blurb { margin: -4px 0 0; padding-left: 10px; border-left: 3px solid var(--map-accent, var(--ghost)); font-size: 13.5px; line-height: 1.4; color: var(--ink); }
+.rings-options { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; padding-top: 14px; border-top: 1px solid rgba(44, 55, 101, .5); }
+.rings-opt { min-width: 0; display: grid; gap: 0; }
+.rings-opt .msg { margin: 8px 0 0; line-height: 1.4; }
+.rings-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--void); }
+.rings-mode-btn { justify-content: center; text-align: center; padding: 10px 8px; border: 0; border-radius: 0; background: transparent; color: var(--dim); }
+.rings-mode-btn + .rings-mode-btn { border-left: 1px solid var(--line); }
+.rings-mode-btn.sel { background: var(--ghost); color: #06121c; box-shadow: none; }
+.rings-lvl-trigger { width: 100%; min-width: 0; padding: 10px 12px; gap: 10px; }
+.rings-lvl-cur { display: flex; align-items: baseline; gap: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-lvl-chev { flex: none; color: var(--ghost); }
-.rings-lvl-list { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 220px; overflow: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--void); }
+.rings-lvl-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-height: 208px; overflow: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--void); }
 .rings-lvl-opt { justify-content: flex-start; gap: 8px; padding: 7px 10px; text-align: left; }
-.rings-lvl-num { color: var(--dim); min-width: 24px; flex: none; }
+.rings-lvl-num { color: var(--ghost); min-width: 18px; flex: none; }
 .rings-lvl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rings-best { gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.rings-controls-msg { margin: 0; }
+.rings-launch-btn { flex: 0 1 340px; gap: 18px; justify-content: space-between; font-weight: 700; padding: 13px 18px; font-size: 16px; }
+.rings-clock b.held { opacity: .55; }
 .rings-setup-foot { position: sticky; bottom: -24px; z-index: 2; margin: 4px -24px -24px; padding: 12px 24px; background: var(--hull); border-top: 1px solid rgba(44, 55, 101, .6); display: flex; gap: 10px; align-items: center; }
-.rings-launch-btn { flex: 1 1 auto; justify-content: center; font-weight: 700; }
-.rings-controls-btn { flex: 0 0 auto; justify-content: center; }
+.rings-controls-btn { flex: 0 0 auto; justify-content: center; margin-right: auto; }
+.rings-setup-foot .rings-launch-btn { order: 2; } /* fixed-width primary action, at the right end of the bar */
 .rings-summary-actions .rings-again-btn { justify-content: center; }
 
 /* ---------- small screens ----------
@@ -328,21 +343,20 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rev-col .foot canvas { width: 64px; height: 64px; } .rev-col .foot .data { font-size: 12px; }
   .rev-bar { padding: 8px 10px; }
   /* Rings: 2x2 maps, 3-col modes, sticky footer, 2-band top HUD with zero overlap */
-  .rings-setup { gap: 8px; padding: 16px; }
-  .rings-setup header { top: -16px; margin: -16px -16px 0; padding: 12px 16px 8px; }
-  .rings-setup h3 { margin: 8px 0 2px; font-size: 14px; }
-  .rings-intro { font-size: 12px; line-height: 1.4; }
+  .rings-setup { gap: 10px; padding: 16px; }
   .rings-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .rings-map-btn { padding: 9px 10px; gap: 4px; }
-  .rings-map-head { font-size: 14px; gap: 5px; }
-  .rings-dot { width: 7px; height: 7px; }
-  .rings-stars { font-size: 11px; letter-spacing: .02em; }
-  .rings-map-count { font-size: 11px; }
-  .rings-map-desc { font-size: 11.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .rings-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .rings-mode-btn { padding: 8px 6px; font-size: 13.5px; }
-  .rings-level-field .ctl, .rings-level-field select, .rings-lvl-trigger { width: 100%; max-width: 100%; min-width: 0; }
-  .rings-lvl-list { grid-template-columns: 1fr; max-height: 200px; }
+  .rings-map-shot { aspect-ratio: 16 / 9; }
+  .rings-map-info { padding: 7px 9px 8px; }
+  .rings-map-head { font-size: 15px; }
+  .rings-map-blurb { font-size: 12.5px; }
+  .rings-options { grid-template-columns: 1fr; gap: 12px; padding-top: 10px; }
+  .rings-mode-btn { padding: 9px 4px; font-size: 13.5px; }
+  .rings-lvl-list { grid-template-columns: 1fr 1fr; max-height: 200px; }
+  .rings-setup-foot .rings-launch-btn { order: 0; }
+  .rings-controls-btn { margin-right: 0; }
+  .rings-launch-btn { flex: 1 1 auto; padding: 12px 14px; justify-content: center; white-space: nowrap; }
+  .rings-launch-btn .val { display: none; }
+  .rings-setup header { top: -16px; margin: -16px -16px 0; padding: 12px 16px 8px; }
   .rings-setup-foot { bottom: -16px; margin: 2px -16px -16px; padding: 10px 16px max(10px, var(--sab)); }
   .rings-setup-foot .rings-btn-full { display: none; }
   .rings-setup-foot .rings-btn-short { display: inline; }
@@ -378,6 +392,14 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .card, .card.wide { width: min(760px, 100%); max-height: calc(100dvh - 16px); padding: 14px 18px 18px; gap: 8px; }
   .card header { top: -14px; margin: -14px -18px 0; padding: 10px 18px 8px; }
   h2 { font-size: 22px; } h3 { margin: 10px 0 4px; }
+  .rings-setup { gap: 8px; }
+  .rings-setup h3 { margin: 0 0 5px; }
+  .rings-map-shot { aspect-ratio: 16 / 7; }
+  .rings-map-info { padding: 5px 9px 6px; }
+  .rings-map-head { font-size: 14px; }
+  .rings-options { padding-top: 8px; gap: 14px; }
+  .rings-mode-btn, .rings-lvl-trigger { padding: 7px 8px; }
+  .rings-launch-btn { padding: 9px 14px; }
   .carpick .vp { height: 110px; }
   .diag canvas, .diag { height: auto; }
   /* menu: logo small, the options in two columns, the whole thing scrolls if it must */
@@ -433,18 +455,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   /* summary */
   .tiles { grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { padding: 6px 10px; } .tile b { font-size: 20px; }
   /* Rings: compact 2x2 setup, single-row top HUD, bottom-docked submeta & ready pill */
-  .rings-setup { gap: 6px; padding: 12px 16px 14px; }
   .rings-setup header { top: -12px; margin: -12px -16px 0; padding: 8px 16px 6px; }
-  .rings-intro { display: none; }
-  .rings-setup h3 { margin: 4px 0 2px; font-size: 13px; }
-  .rings-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .rings-map-btn { padding: 7px 10px; gap: 3px; }
-  .rings-map-head { font-size: 14px; }
-  .rings-map-desc { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rings-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .rings-mode-btn { padding: 6px 8px; font-size: 13px; }
   .rings-mode-desc { font-size: 11.5px; }
-  .rings-lvl-list { grid-template-columns: 1fr 1fr; max-height: 150px; }
   .rings-setup-foot { bottom: -14px; margin: 2px -16px -14px; padding: 8px 16px max(8px, var(--sab)); }
   .rings-setup-foot .btn { padding: 8px 14px; font-size: 14px; }
   .rings-hud-chrome { padding: max(6px, var(--sat)) max(10px, var(--sar)) 0 max(10px, var(--sal)); gap: 0; }
@@ -484,7 +496,6 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .btn { min-height: 44px; } .btn.small { min-height: 40px; padding: 8px 12px; }
   .rings-act-btn { min-height: 40px; padding: 8px 10px; }
   .rings-icon-btn { min-width: 40px; width: 40px; padding: 8px; }
-  .rings-mode-btn, .rings-setup-foot .btn { min-height: 44px; }
   .link { min-height: 40px; display: inline-flex; align-items: center; }
   input[type=checkbox] { width: 24px; height: 24px; }
   input[type=number], select { font-size: 16px; min-height: 40px; }
@@ -523,7 +534,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .enter .card { animation: settle .4s var(--ease-out) backwards; }
 .enter .card .tile { animation: rise .36s var(--ease-out) backwards; animation-delay: calc(120ms + var(--i, 0) * 40ms); }
 .enter .card .tile:nth-child(2) { --i: 1; } .enter .card .tile:nth-child(3) { --i: 2; } .enter .card .tile:nth-child(4) { --i: 3; } .enter .card .tile:nth-child(5) { --i: 4; } .enter .card .tile:nth-child(6) { --i: 5; }
-@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .badge-new { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .rings-map-btn, .rings-map-shot img { transition: none; } .rings-map-btn:hover, .rings-map-btn.sel .rings-map-shot img { transform: none; } .badge-new { animation: none; } }
 
 .vp { overflow: hidden; }
 .vp canvas { width: 100%; height: 100%; display: block; }

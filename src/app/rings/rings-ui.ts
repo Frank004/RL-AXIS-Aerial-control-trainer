@@ -30,6 +30,14 @@ const HUD_ICONS = {
   pause: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6M10.5 3.2v9.6"/></svg>',
 } as const;
 
+/** In-engine screenshots of each world, shown on the map cards (`public/rings/`). */
+const MAP_SHOT: Record<RingsMapId, string> = {
+  beach: `${import.meta.env.BASE_URL}rings/beach.jpg`,
+  ice: `${import.meta.env.BASE_URL}rings/ice.jpg`,
+  forest: `${import.meta.env.BASE_URL}rings/forest.jpg`,
+  fire: `${import.meta.env.BASE_URL}rings/fire.jpg`,
+};
+
 const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(4 - n);
 
 const isTouchOnly = () =>
@@ -64,64 +72,68 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
     ? t('rings.bestVal', formatRingsTime(o.best.timeSec), o.best.deaths)
     : t('rings.noBest');
 
+  const check = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.6"/></svg>';
+
   return `<div class="card wide rings-setup">
     <header><h2>${t('rings.title')}</h2>${o.backButtonHtml}</header>
-    <p class="msg rings-intro">${t('rings.intro')}</p>
 
-    <h3>${t('rings.map.title')}</h3>
-    <div class="grid2 rings-maps">
+    <div class="rings-maps" role="group" aria-label="${t('rings.map.title')}">
       ${RINGS_MAPS.map((m) => {
         const meta = RINGS_MAP_META[m];
         const selected = o.mapId === m;
         return `<button class="btn rings-map-btn${selected ? ' sel' : ''}" data-act="rings-map" data-v="${m}" aria-pressed="${selected}" style="--map-accent:${meta.accent}">
-          <span class="rings-map-top">
-            <span class="rings-map-head"><i class="rings-dot"></i>${t(`rings.map.${m}` as Key)}</span>
-            <span class="val rings-stars" aria-label="${meta.tier}/4">${stars(meta.tier)}</span>
+          <span class="rings-map-shot">
+            <img src="${MAP_SHOT[m]}" alt="" width="720" height="405" decoding="async">
+            <span class="rings-map-check">${check}</span>
+            <span class="rings-stars" aria-label="${meta.tier}/4">${stars(meta.tier)}</span>
           </span>
-          <span class="rings-map-meta">
+          <span class="rings-map-info">
+            <span class="rings-map-head">${t(`rings.map.${m}` as Key)}</span>
             <span class="rings-map-count num">${t('rings.map.ringsPerLvl', mapRingsRange(m))}</span>
-            <small class="rings-map-desc">${t(`rings.map.${m}.d` as Key)}</small>
           </span>
         </button>`;
       }).join('')}
     </div>
+    <p class="rings-map-blurb" style="--map-accent:${RINGS_MAP_META[o.mapId].accent}">${t(`rings.map.${o.mapId}.d` as Key)}</p>
 
-    <h3>${t('rings.mode.title')}</h3>
-    <div class="grid3 rings-modes">
-      ${RINGS_MODES.map((m) => {
-        const selected = o.mode === m;
-        return `<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">
-          <span class="opt">${t(`rings.mode.${m}` as Key)}</span>
-        </button>`;
-      }).join('')}
-    </div>
-    <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
+    <div class="rings-options">
+      <section class="rings-opt">
+        <h3>${t('rings.mode.title')}</h3>
+        <div class="rings-modes" role="group" aria-label="${t('rings.mode.title')}">
+          ${RINGS_MODES.map((m) => {
+            const selected = o.mode === m;
+            return `<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
+          }).join('')}
+        </div>
+        <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
+      </section>
 
-    <div class="field rings-level-field">
-      <label for="rings-lvl-btn">${t('rings.startLevel')}</label>
-      <div class="ctl">
-        <button id="rings-lvl-btn" class="btn rings-lvl-trigger${pickerOpen ? ' sel' : ''}" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox">
-          <span class="rings-lvl-cur">${currentLvl.number}. ${currentLvl.title[lang]}</span>
+      <section class="rings-opt">
+        <h3 id="rings-lvl-label">${t('rings.startLevel')}</h3>
+        <button id="rings-lvl-btn" class="btn rings-lvl-trigger${pickerOpen ? ' sel' : ''}" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox" aria-labelledby="rings-lvl-label rings-lvl-cur">
+          <span class="rings-lvl-cur" id="rings-lvl-cur"><span class="rings-lvl-num num">${currentLvl.number}</span>${currentLvl.title[lang]}</span>
           <span class="val rings-lvl-chev" aria-hidden="true">${pickerOpen ? '▴' : '▾'}</span>
         </button>
-      </div>
-      ${pickerOpen ? `<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
-        ${course.map((lvl) => {
-          const sel = lvl.number === o.startLevel;
-          return `<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}"${sel ? ' data-focus' : ''}>
-            <span class="rings-lvl-num num">${lvl.number}.</span>
-            <span class="rings-lvl-name">${lvl.title[lang]}</span>
-          </button>`;
-        }).join('')}
-      </div>` : ''}
-      ${o.startLevel > 1 ? `<div class="note">${t('rings.practiceNote')}</div>` : ''}
+        <p class="msg rings-lvl-note${o.startLevel > 1 ? ' warn' : ''}">${o.startLevel > 1 ? t('rings.practiceNote') : `${t('rings.best')}: ${bestLine}`}</p>
+      </section>
     </div>
+    ${pickerOpen ? `<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
+      ${course.map((lvl) => {
+        const sel = lvl.number === o.startLevel;
+        return `<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}"${sel ? ' data-focus' : ''}>
+          <span class="rings-lvl-num num">${lvl.number}</span>
+          <span class="rings-lvl-name">${lvl.title[lang]}</span>
+        </button>`;
+      }).join('')}
+    </div>` : ''}
 
-    <div class="kv rings-best"><span>${t('rings.best')} (${t(`rings.map.${o.mapId}` as Key)} · ${t(`rings.mode.${o.mode}` as Key)})</span><b>${bestLine}</b></div>
     ${controlsSummaryHtml()}
 
     <footer class="rings-setup-foot">
-      <button class="btn primary rings-launch-btn" data-act="rings-go"${pickerOpen ? '' : ' data-focus'}>${t('rings.launch')}</button>
+      <button class="btn primary rings-launch-btn" data-act="rings-go"${pickerOpen ? '' : ' data-focus'}>
+        <span>${t('rings.launch')}</span>
+        <span class="val">${t(`rings.map.${o.mapId}` as Key)} · ${t(`rings.mode.${o.mode}` as Key)}${o.startLevel > 1 ? ` · ${currentLvl.number}` : ''}</span>
+      </button>
       <button class="btn rings-controls-btn" data-act="rings-controls">
         <span class="rings-btn-full">${t('rings.remapControls')}</span>
         <span class="rings-btn-short">${t('rings.remapShort')}</span>
@@ -190,6 +202,8 @@ export function updateRingsHud(
   set('r-level', `${lvl.number}/${TOTAL_RINGS_LEVELS}`);
   set('r-ring', `${Math.min(sim.ringIndex + 1, lvl.rings.length)}/${lvl.rings.length}`);
   set('r-time', formatRingsTime(sim.elapsedSec));
+  // The clock only counts past the start line: show it held while the car is on the platform or dead.
+  document.getElementById('r-time')?.classList.toggle('held', !sim.clockRunning && sim.phase !== 'finished');
   set('r-deaths', String(sim.deaths));
   set('r-title', lvl.title[lang]);
 

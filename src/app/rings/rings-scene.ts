@@ -361,7 +361,7 @@ export class RingsWorld {
         new THREE.BoxGeometry(w * 0.72, 0.12, 1.8),
         new THREE.MeshBasicMaterial({ color: rimHex }),
       );
-      lip.position.set(0, 0.06, plat.halfLength - 2.4);
+      lip.position.set(0, 0.06, plat.halfLength - PLATFORM_GEOM.startLineInset); // the start line: the run clock starts here
       g.add(lip);
     }
 

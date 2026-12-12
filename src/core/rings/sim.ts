@@ -1,7 +1,8 @@
-import { qFromPYR, type Vec3 } from '../math.ts';
+import { RAD, qFromPYR, type Vec3 } from '../math.ts';
 import { DT, TICK_RATE } from '../physics.ts';
 import { evaluateStep, resolveRingImpacts, type ResetReason } from './collision.ts';
 import {
+  PLATFORM_GEOM,
   RESET_DELAY_SEC,
   type RingsMapId,
   type RingsMode,
@@ -46,7 +47,9 @@ export interface RingsConfig {
  * - Hard mode: failing drops 1 level (`max(1, level - 1)`).
  * - Impossible mode: failing resets all the way back to Level 1.
  * - Debounced `ResetDelay` cooldown between crash and respawn.
- * - Timer begins once the player moves/launches off Level 1's platform and stops on Level 20 completion.
+ * - The run clock only counts flight: it starts when the car crosses the start line (or leaves the
+ *   start platform any other way) and pauses on every death and every level clear, until the car
+ *   crosses the start line again. It stops for good on Level 20 completion.
  */
 export class RingsSim {
   readonly mapId: RingsMapId;
@@ -62,7 +65,10 @@ export class RingsSim {
   deaths = 0;
   ringsPassed = 0;
   elapsedTicks = 0;
+  /** True once the run has begun (first launch) and until it is finished. */
   timing = false;
+  /** True once the car has crossed the start line (or left the start platform) since its last spawn. */
+  launched = false;
   lastResetReason: ResetReason | null = null;
   lastBoost = 0;
 
@@ -120,7 +126,25 @@ export class RingsSim {
     this.state = makeFlightState(lvl.spawnPos, [0, 0, 0], q, true);
     this.prev = cloneFlightState(this.state);
     this.phase = 'ready';
+    this.launched = false;
     this.resetDelayTicks = 0;
+  }
+
+  /** True while the run clock is counting: in flight, past the start line, not dead. */
+  get clockRunning(): boolean {
+    return this.timing && this.launched && this.phase === 'flying';
+  }
+
+  /** Whether the car is past the start line of its start platform, or off the platform altogether. */
+  private pastStartLine(): boolean {
+    const p = this.currentLevel.startPlatform;
+    const dx = this.state.pos[0] - p.center[0];
+    const dz = this.state.pos[2] - p.center[2];
+    const rad = -p.yawDeg * RAD;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    return lz >= p.halfLength - PLATFORM_GEOM.startLineInset || lz < -p.halfLength || Math.abs(lx) > p.halfWidth;
   }
 
   /** Jump directly to any level (for practice); marks the run unranked. */
@@ -156,8 +180,6 @@ export class RingsSim {
 
     if (this.phase === 'finished') return;
 
-    if (this.timing) this.elapsedTicks++;
-
     if (this.phase === 'resetting') {
       this.resetDelayTicks--;
       if (this.resetDelayTicks <= 0) {
@@ -188,6 +210,9 @@ export class RingsSim {
     }
 
     if (this.phase !== 'flying') return;
+
+    if (!this.launched && this.pastStartLine()) this.launched = true;
+    if (this.clockRunning) this.elapsedTicks++;
 
     const rimImpact = resolveRingImpacts(this.state.pos, this.state.vel, lvl.rings);
     if (rimImpact && rimImpact.impactSpeed > 1) {

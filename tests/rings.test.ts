@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOOST_MIN_TIME } from '../src/core/boost.ts';
 import { DT, TICK_RATE } from '../src/core/physics.ts';
 import {
+  PLATFORM_GEOM,
   FLIGHT,
   RING_GEOM,
   RINGS_MAPS,
@@ -357,6 +358,53 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(sim.elapsedSec).toBeGreaterThan(1);
     const events = sim.drainEvents();
     expect(events.some((e) => e.type === 'finish' && e.ranked)).toBe(true);
+  });
+
+  it('holds the clock on the start platform and only counts past the start line', () => {
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse() });
+    const line = 20 - PLATFORM_GEOM.startLineInset; // start platform half-length 20, centred on z = 0
+    // Driving towards the line: the run has begun, but no time is counted yet.
+    while (sim.state.pos[2] < line - 1) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.timing).toBe(true);
+    expect(sim.launched).toBe(false);
+    expect(sim.clockRunning).toBe(false);
+    expect(sim.elapsedTicks).toBe(0);
+    // Past the line it counts every tick.
+    while (!sim.launched) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    const t0 = sim.elapsedTicks;
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.elapsedTicks).toBe(t0 + 2);
+    expect(sim.clockRunning).toBe(true);
+  });
+
+  it('pauses the clock on every death until the car crosses the start line again', () => {
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse() });
+    while (!sim.launched) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.triggerReset('manual');
+    const frozen = sim.elapsedTicks;
+    // Through the death delay, the respawn and a wait on the platform: nothing is counted.
+    for (let i = 0; i < TICK_RATE * 3; i++) sim.stepTick(NEUTRAL);
+    expect(sim.phase).toBe('ready');
+    expect(sim.clockRunning).toBe(false);
+    expect(sim.elapsedTicks).toBe(frozen);
+    // Driving on the platform still does not count; crossing the line does.
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.phase).toBe('flying');
+    expect(sim.elapsedTicks).toBe(frozen);
+    while (!sim.launched) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.elapsedTicks).toBeGreaterThan(frozen);
+  });
+
+  it('counts as launched when the car leaves the start platform sideways or backwards', () => {
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse() });
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.launched).toBe(false);
+    sim.state.pos[0] = 19; // platform half-width is 18
+    sim.stepTick(NEUTRAL);
+    expect(sim.launched).toBe(true);
   });
 
   it('continues the run cleanly after colliding with a ring rim in RingsSim', () => {
