@@ -30,6 +30,7 @@ interface RingMeshBundle {
   innerMat: THREE.MeshBasicMaterial;
   radius: number;
   isCheckpoint: boolean;
+  visualState: 'none' | 'passed' | 'active' | 'upcoming';
 }
 
 /**
@@ -51,11 +52,19 @@ export class RingsWorld {
   private builtLevelNum = -1;
   private active = false;
 
-  // Smoothed camera state so follow/beacon camera glides without snapping
+  // Smoothed camera state + reusable scratch vectors (zero per-frame GC allocations)
   private camPos = new THREE.Vector3(0, 26, -24);
   private camLook = new THREE.Vector3(0, 22, 20);
+  private smoothAim = new THREE.Vector3(0, 26, 60);
   private camInit = false;
   private heading = new THREE.Vector3(0, 0, 1);
+  private readonly tmpCar = new THREE.Vector3();
+  private readonly tmpCur = new THREE.Vector3();
+  private readonly tmpNext = new THREE.Vector3();
+  private readonly tmpAim = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpDesPos = new THREE.Vector3();
+  private readonly tmpDesLook = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene, _playerGroup?: THREE.Group) {
     this.root.visible = false;
@@ -126,21 +135,18 @@ export class RingsWorld {
       g.quaternion.setFromUnitVectors(zAxis, normal);
 
       const tube = Math.max(0.55, r.radius * RING_GEOM.tubeRatio);
+      // Keep outer torus opaque (no expensive full-screen transparent overdraw as the ring passes camera edges).
       const outerMat = new THREE.MeshStandardMaterial({
         color: r.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringUpcoming,
         emissive: r.isCheckpoint ? 0x553300 : 0x0b2942,
         emissiveIntensity: 0.65,
         roughness: 0.28,
         metalness: 0.22,
-        transparent: true,
-        opacity: 0.95,
       });
       const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 12, 40), outerMat);
 
       const innerMat = new THREE.MeshBasicMaterial({
         color: r.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringNextGlow,
-        transparent: true,
-        opacity: 0.75,
       });
       const inner = new THREE.Mesh(new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 40), innerMat);
 
@@ -166,6 +172,7 @@ export class RingsWorld {
         innerMat,
         radius: r.radius,
         isCheckpoint: r.isCheckpoint,
+        visualState: 'none',
       });
     }
 
@@ -332,8 +339,10 @@ export class RingsWorld {
     alpha: number,
     cameraMode: RingsCamera,
     timeSec: number,
+    dtSec = 1 / 60,
   ): { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number } {
     this.loadLevel(sim.currentLevel);
+    const dt = Math.min(0.05, Math.max(0.001, dtSec));
 
     // Interpolate player position & rotation cleanly between ticks
     const a = sim.phase === 'flying' ? Math.max(0, Math.min(1, alpha)) : 1;
@@ -346,35 +355,33 @@ export class RingsWorld {
     // Keep the ocean grid centered near the player so it feels infinite
     this.oceanGroup.position.set(Math.round(px / 25) * 25, 0, Math.round(pz / 25) * 25);
 
-    // Update ring visuals (passed -> green translucent, active -> bright pulse, upcoming -> glacial blue)
+    // Update ring visuals only on state transitions + gentle emissive pulse on the active ring (no scale snap / overdraw)
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.2);
     for (let i = 0; i < this.ringBundles.length; i++) {
       const b = this.ringBundles[i];
-      if (i < sim.ringIndex) {
-        b.outerMat.color.setHex(PALETTE.ringPassed);
-        b.outerMat.emissive.setHex(0x0b3b24);
-        b.outerMat.emissiveIntensity = 0.35;
-        b.outerMat.opacity = 0.38;
-        b.innerMat.color.setHex(PALETTE.ringPassed);
-        b.innerMat.opacity = 0.3;
-        b.group.scale.setScalar(1);
-      } else if (i === sim.ringIndex) {
-        const col = b.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringNext;
-        b.outerMat.color.setHex(col);
-        b.outerMat.emissive.setHex(col);
-        b.outerMat.emissiveIntensity = 0.55 + pulse * 0.45;
-        b.outerMat.opacity = 1;
-        b.innerMat.color.setHex(b.isCheckpoint ? 0xffe49e : PALETTE.ringNextGlow);
-        b.innerMat.opacity = 0.8 + pulse * 0.2;
-        b.group.scale.setScalar(1 + pulse * 0.025);
-      } else {
-        b.outerMat.color.setHex(b.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringUpcoming);
-        b.outerMat.emissive.setHex(b.isCheckpoint ? 0x3b2600 : 0x091d33);
-        b.outerMat.emissiveIntensity = 0.35;
-        b.outerMat.opacity = 0.82;
-        b.innerMat.color.setHex(b.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringNext);
-        b.innerMat.opacity = 0.35;
-        b.group.scale.setScalar(1);
+      const want: RingMeshBundle['visualState'] =
+        i < sim.ringIndex ? 'passed' : i === sim.ringIndex ? 'active' : 'upcoming';
+      if (b.visualState !== want) {
+        b.visualState = want;
+        if (want === 'passed') {
+          b.outerMat.color.setHex(PALETTE.ringPassed);
+          b.outerMat.emissive.setHex(0x0b3b24);
+          b.outerMat.emissiveIntensity = 0.35;
+          b.innerMat.color.setHex(PALETTE.ringPassed);
+        } else if (want === 'active') {
+          const col = b.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringNext;
+          b.outerMat.color.setHex(col);
+          b.outerMat.emissive.setHex(col);
+          b.innerMat.color.setHex(b.isCheckpoint ? 0xffe49e : PALETTE.ringNextGlow);
+        } else {
+          b.outerMat.color.setHex(b.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringUpcoming);
+          b.outerMat.emissive.setHex(b.isCheckpoint ? 0x3b2600 : 0x091d33);
+          b.outerMat.emissiveIntensity = 0.35;
+          b.innerMat.color.setHex(b.isCheckpoint ? PALETTE.ringCheckpoint : PALETTE.ringNext);
+        }
+      }
+      if (want === 'active') {
+        b.outerMat.emissiveIntensity = 0.55 + pulse * 0.4;
       }
     }
 
@@ -386,36 +393,60 @@ export class RingsWorld {
       this.beaconHalo.rotation.x = Math.PI * 0.35;
     }
 
-    // Compute camera position & target (boost flame is rendered via Scene3D.setBoost from main)
-    const carVec = new THREE.Vector3(px, py, pz);
-    const ringTarget = new THREE.Vector3(...sim.activeRing.center);
+    // Compute camera position & target with smooth pre-blending past the active ring so passing a ring never hesitates
+    const lvl = sim.currentLevel;
+    const carVec = this.tmpCar.set(px, py, pz);
+    const curRing = this.tmpCur.set(...sim.activeRing.center);
+    const nextPos = sim.ringIndex + 1 < lvl.rings.length ? lvl.rings[sim.ringIndex + 1].center : lvl.beaconPos;
+    const nextRing = this.tmpNext.set(...nextPos);
+
+    // As the car gets within 28 units of the active ring, smoothly shift camera aim ahead to the next ring!
+    const distToCur = carVec.distanceTo(curRing);
+    const lookAheadBlend = Math.max(0, Math.min(1, (28 - distToCur) / 22));
+    const rawAim = this.tmpAim.lerpVectors(curRing, nextRing, lookAheadBlend * lookAheadBlend);
+    const aimAlpha = this.camInit ? 1 - Math.exp(-7 * dt) : 1;
+    this.smoothAim.lerp(rawAim, aimAlpha);
+
     const nose = qRotate(playerQuat, [0, 0, 1]);
     const vel = sim.state.vel;
     const spd = Math.hypot(vel[0], vel[1], vel[2]);
 
-    let desiredPos: THREE.Vector3;
-    let desiredLook: THREE.Vector3;
+    const desiredPos = this.tmpDesPos;
+    const desiredLook = this.tmpDesLook;
 
     if (cameraMode === 'beacon') {
-      // Ball-Cam style: camera sits behind the car along the line from the next ring through the car!
-      const toRing = ringTarget.clone().sub(carVec);
-      const dist = toRing.length();
-      const dir = dist > 0.5 ? toRing.divideScalar(dist) : new THREE.Vector3(nose[0], nose[1], nose[2]).normalize();
-      desiredPos = carVec.clone().addScaledVector(dir, -17.5);
+      // Ball-Cam style: camera tracks the smoothly pre-blended target so crossing a ring plane never snaps or stalls
+      const dir = this.tmpDir.subVectors(this.smoothAim, carVec);
+      const dist = dir.length();
+      if (dist > 0.5) dir.divideScalar(dist);
+      else dir.set(nose[0], nose[1], nose[2]).normalize();
+      desiredPos.copy(carVec).addScaledVector(dir, -17.5);
       desiredPos.y = Math.max(RING_GEOM.waterY + 3.5, desiredPos.y + 5.2);
-      desiredLook = carVec.clone().addScaledVector(dir, 14);
+      desiredLook.copy(carVec).addScaledVector(dir, 18);
     } else {
-      // Rocket League follow cam: tracks car heading while grounded on platforms, or flight velocity in air
-      const hDir = sim.state.grounded
-        ? new THREE.Vector3(nose[0], 0, nose[2]).normalize()
-        : spd > 8
-          ? new THREE.Vector3(vel[0], vel[1] * 0.22, vel[2]).normalize()
-          : ringTarget.clone().sub(carVec).setY(0).normalize();
-      if (hDir.lengthSq() > 0.01) this.heading.lerp(hDir, this.camInit ? 0.1 : 1).normalize();
-      desiredPos = carVec.clone().addScaledVector(this.heading, -18.5);
+      // Rocket League follow cam: locked smoothly behind heading/velocity, never pulled backward by a ring being passed
+      const hDir = this.tmpDir;
+      if (sim.state.grounded) {
+        hDir.set(nose[0], 0, nose[2]);
+      } else if (spd > 8) {
+        hDir.set(vel[0], vel[1] * 0.2, vel[2]);
+      } else {
+        hDir.subVectors(this.smoothAim, carVec).setY(0);
+      }
+      if (hDir.lengthSq() > 0.001) {
+        hDir.normalize();
+        const hAlpha = this.camInit ? 1 - Math.exp(-6.5 * dt) : 1;
+        this.heading.lerp(hDir, hAlpha).normalize();
+      }
+      desiredPos.copy(carVec).addScaledVector(this.heading, -18.5);
       desiredPos.y = Math.max(RING_GEOM.waterY + 3.5, carVec.y + 5.8);
-      const ahead = carVec.clone().addScaledVector(this.heading, 16);
-      desiredLook = sim.state.grounded ? ahead.lerp(ringTarget, 0.16) : ahead.lerp(ringTarget, 0.28);
+      // Look smoothly forward along heading (zero backward pull when close to a ring!)
+      desiredLook.copy(carVec).addScaledVector(this.heading, 20);
+      // Subtle lateral preview toward the far-ahead target only when it is comfortably ahead
+      const aimDist = carVec.distanceTo(this.smoothAim);
+      if (aimDist > 22) {
+        desiredLook.lerp(this.smoothAim, sim.state.grounded ? 0.1 : 0.14);
+      }
     }
 
     if (!this.camInit) {
@@ -423,8 +454,9 @@ export class RingsWorld {
       this.camLook.copy(desiredLook);
       this.camInit = true;
     } else {
-      this.camPos.lerp(desiredPos, 0.14);
-      this.camLook.lerp(desiredLook, 0.18);
+      // Frame-rate independent tight follow damping (no rubber-band hesitation)
+      this.camPos.lerp(desiredPos, 1 - Math.exp(-14 * dt));
+      this.camLook.lerp(desiredLook, 1 - Math.exp(-16 * dt));
     }
 
     const fov = 56 + Math.min(12, spd * 0.12);
