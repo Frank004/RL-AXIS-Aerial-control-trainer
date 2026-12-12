@@ -780,8 +780,8 @@ function seaStackSpire(seed: number): THREE.BufferGeometry {
 
 /** Canopy starts here (unit height) and ends at REDWOOD_TOP; the trunk below follows the collision cone. */
 export const REDWOOD_TOP = 1.17;
-function redwood(seed: number): THREE.BufferGeometry {
-  const s = new Soup(), r = rng(seed);
+function redwood(_seed: number): THREE.BufferGeometry {
+  const s = new Soup();
   // A plain brown trunk on the collision cone: no bark pattern, no facet-to-facet colour change.
   const bark = rgb(0x7a4526);
   s.vary = 0;

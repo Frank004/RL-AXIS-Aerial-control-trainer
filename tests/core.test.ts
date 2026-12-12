@@ -19,7 +19,7 @@ const STARTS: Quat[] = [qFromPYR(0, 0, 0), qFromPYR(0, 0, 180), qFromPYR(0, 90, 
 describe('milestone 1: simulation', () => {
   it('axes turn the expected way from four starting orientations', () => {
     for (const q of STARTS) {
-      const nose = qRotate(q, [0, 0, 1]), roof = qRotate(q, [0, 1, 0]), right = qRotate(q, [-1, 0, 0]);
+      const roof = qRotate(q, [0, 1, 0]), right = qRotate(q, [-1, 0, 0]);
       const sp = stateQuat(run(q, 1, 0, 0, 20));
       expect(dot(qRotate(sp, [0, 0, 1]), roof)).toBeGreaterThan(0.01); // pitch+ : nose moves toward old roof
       const sy = stateQuat(run(q, 0, 1, 0, 20));
