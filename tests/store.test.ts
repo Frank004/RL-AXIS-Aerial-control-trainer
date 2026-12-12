@@ -489,7 +489,7 @@ describe('store', () => {
 
   it('does not call onSaveError when the save works', async () => {
     const s = await boot(makeStorage());
-    const hook = vi.fn();
+    const hook = vi.fn<(e: unknown) => void>();
     s.onSaveError = hook;
     s.savePrefs(); s.resetStats();
     expect(hook).not.toHaveBeenCalled();
