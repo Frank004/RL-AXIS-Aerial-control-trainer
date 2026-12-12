@@ -1,6 +1,6 @@
 import { qFromPYR, type Vec3 } from '../math.ts';
 import { DT, TICK_RATE } from '../physics.ts';
-import { evaluateStep, type ResetReason } from './collision.ts';
+import { evaluateStep, resolveRingImpacts, type ResetReason } from './collision.ts';
 import {
   RESET_DELAY_SEC,
   type RingsMapId,
@@ -24,6 +24,7 @@ export type RingsEvent =
   | { type: 'launch'; level: number }
   | { type: 'jump_action'; action: Exclude<JumpAction, null> }
   | { type: 'ring_pass'; level: number; ringIndex: number; ringsInLevel: number; centerDist: number }
+  | { type: 'ring_hit'; level: number; ringIndex: number; impactSpeed: number }
   | { type: 'level_clear'; completedLevel: number; nextLevel: number; title: { en: string; es: string } }
   | { type: 'reset'; reason: ResetReason; deaths: number; nextLevel: number }
   | { type: 'finish'; elapsedSec: number; deaths: number; mapId: RingsMapId; mode: RingsMode; ranked: boolean };
@@ -188,9 +189,20 @@ export class RingsSim {
 
     if (this.phase !== 'flying') return;
 
+    const rimImpact = resolveRingImpacts(this.state.pos, this.state.vel, lvl.rings);
+    if (rimImpact && rimImpact.impactSpeed > 1) {
+      this.state.flipActiveTime = 0;
+      this.pendingEvents.push({
+        type: 'ring_hit',
+        level: this.level,
+        ringIndex: rimImpact.ringIndex,
+        impactSpeed: rimImpact.impactSpeed,
+      });
+    }
+
     const ring = this.activeRing;
     const anchor: Vec3 = this.ringIndex === 0 ? lvl.startPlatform.center : lvl.rings[this.ringIndex - 1].center;
-    const hit = evaluateStep(prevPos, this.state.pos, ring, lvl.obstacles, anchor);
+    const hit = evaluateStep(prevPos, this.state.pos, ring, lvl.obstacles, anchor, !!rimImpact);
 
     if (hit.kind === 'pass') {
       this.ringsPassed++;

@@ -606,7 +606,9 @@ export class Scene3D {
       this.updateView(v.cam);
       const cam = this.view;
       cam.aspect = w / h;
-      cam.zoom = Math.min(1, Math.max(0.5, cam.aspect / 1.5)); // keep the horizontal framing on narrow screens
+      cam.zoom = v.cam === 'rings'
+        ? Math.min(1, Math.max(0.62, cam.aspect / 1.25))
+        : Math.min(1, Math.max(0.5, cam.aspect / 1.5)); // keep the horizontal framing on narrow screens
       if (v.shiftX || v.shiftY) cam.setViewOffset(w, h, -Math.round((v.shiftX ?? 0) * w), -Math.round((v.shiftY ?? 0) * h), w, h); else if (cam.view?.enabled) cam.clearViewOffset();
       cam.updateProjectionMatrix();
       r.render(this.scene, cam);

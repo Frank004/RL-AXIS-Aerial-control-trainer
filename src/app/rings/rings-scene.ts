@@ -33,6 +33,19 @@ const PARTICLE_COUNT = 140;
 const PARTICLE_SPAN = 180;
 const PARTICLE_HEIGHT = 95;
 
+/** Rocket League Car Cam / Ring Cam parameters (rigidly anchored to the car, zero position lag). */
+const RL_CAM = {
+  distance: 14.8,
+  height: 4.5,
+  lookHeight: 2.8,
+  lookForward: 3.6,
+  swivelRate: 7.5,
+  beaconTurnRate: 8.0,
+  pitchBiasRate: 5.5,
+  airSwivelMinSpeed: 6,
+  teleportSq: 225,
+} as const;
+
 /**
  * Dedicated Three.js renderer for all 4 Rings worlds (Beach, Ice, Forest, Fire).
  *
@@ -61,19 +74,20 @@ export class RingsWorld {
   private activeMap: RingsMapId = 'ice';
   private active = false;
 
-  // Smoothed camera state + reusable scratch vectors (zero per-frame GC allocations)
+  // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
   private camPos = new THREE.Vector3(0, 26, -24);
   private camLook = new THREE.Vector3(0, 22, 20);
   private smoothAim = new THREE.Vector3(0, 26, 60);
+  private lastCarPos = new THREE.Vector3();
   private camInit = false;
   private heading = new THREE.Vector3(0, 0, 1);
+  private beaconDir = new THREE.Vector3(0, 0, 1);
+  private pitchBias = 0;
   private readonly tmpCar = new THREE.Vector3();
   private readonly tmpCur = new THREE.Vector3();
   private readonly tmpNext = new THREE.Vector3();
   private readonly tmpAim = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
-  private readonly tmpDesPos = new THREE.Vector3();
-  private readonly tmpDesLook = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene, _playerGroup?: THREE.Group) {
     this.root.visible = false;
@@ -194,7 +208,7 @@ export class RingsWorld {
       const normal = new THREE.Vector3(...r.normal).normalize();
       g.quaternion.setFromUnitVectors(zAxis, normal);
 
-      const tube = Math.max(0.55, r.radius * RING_GEOM.tubeRatio);
+      const tube = Math.max(RING_GEOM.minTubeRadius, r.radius * RING_GEOM.tubeRatio);
       const outerMat = new THREE.MeshStandardMaterial({
         color: r.isCheckpoint ? th.ringCheckpoint : th.ringUpcoming,
         emissive: r.isCheckpoint ? 0x553300 : th.ringUpcomingEmissive,
@@ -433,69 +447,99 @@ export class RingsWorld {
       this.beaconHalo.rotation.x = Math.PI * 0.35;
     }
 
-    // Smooth camera tracking with pre-blending past the active ring
+    // Rocket League-style camera: always locked directly to the car (zero position lag),
+    // only smoothing horizontal swivel / beacon aim direction so the car never drifts out of frame.
     const carVec = this.tmpCar.set(px, py, pz);
     const curRing = this.tmpCur.set(...sim.activeRing.center);
     const nextPos = sim.ringIndex + 1 < lvl.rings.length ? lvl.rings[sim.ringIndex + 1].center : lvl.beaconPos;
     const nextRing = this.tmpNext.set(...nextPos);
-
-    const distToCur = carVec.distanceTo(curRing);
-    const lookAheadBlend = Math.max(0, Math.min(1, (28 - distToCur) / 22));
-    const rawAim = this.tmpAim.lerpVectors(curRing, nextRing, lookAheadBlend * lookAheadBlend);
-    const aimAlpha = this.camInit ? 1 - Math.exp(-7 * dt) : 1;
-    this.smoothAim.lerp(rawAim, aimAlpha);
-
     const nose = qRotate(playerQuat, [0, 0, 1]);
     const vel = sim.state.vel;
     const spd = Math.hypot(vel[0], vel[1], vel[2]);
 
-    const desiredPos = this.tmpDesPos;
-    const desiredLook = this.tmpDesLook;
+    const teleported = !this.camInit || this.lastCarPos.distanceToSquared(carVec) > RL_CAM.teleportSq;
+    this.lastCarPos.copy(carVec);
+
+    const distToCur = carVec.distanceTo(curRing);
+    const lookAheadBlend = Math.max(0, Math.min(1, (28 - distToCur) / 22));
+    const rawAim = this.tmpAim.lerpVectors(curRing, nextRing, lookAheadBlend * lookAheadBlend);
+
+    if (teleported) {
+      this.smoothAim.copy(curRing);
+      const nLen = Math.hypot(nose[0], nose[2]);
+      if (nLen > 1e-3) this.heading.set(nose[0] / nLen, 0, nose[2] / nLen);
+      else this.heading.set(0, 0, 1);
+      this.beaconDir.subVectors(curRing, carVec);
+      if (this.beaconDir.lengthSq() > 1e-4) this.beaconDir.normalize();
+      else this.beaconDir.copy(this.heading);
+      this.pitchBias = 0;
+      this.camInit = true;
+    } else {
+      this.smoothAim.lerp(rawAim, 1 - Math.exp(-7 * dt));
+    }
 
     if (cameraMode === 'beacon') {
       const dir = this.tmpDir.subVectors(this.smoothAim, carVec);
-      const dist = dir.length();
-      if (dist > 0.5) dir.divideScalar(dist);
-      else dir.set(nose[0], nose[1], nose[2]).normalize();
-      desiredPos.copy(carVec).addScaledVector(dir, -17.5);
-      desiredPos.y = Math.max(RING_GEOM.waterY + 3.5, desiredPos.y + 5.2);
-      desiredLook.copy(carVec).addScaledVector(dir, 18);
+      if (dir.lengthSq() > 0.25) {
+        dir.normalize();
+        this.beaconDir.lerp(dir, 1 - Math.exp(-RL_CAM.beaconTurnRate * dt)).normalize();
+      }
+      this.camPos.set(
+        carVec.x - this.beaconDir.x * RL_CAM.distance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y - this.beaconDir.y * RL_CAM.distance * 0.45 + RL_CAM.height),
+        carVec.z - this.beaconDir.z * RL_CAM.distance,
+      );
+      this.camLook.set(
+        carVec.x + this.beaconDir.x * 10,
+        carVec.y + this.beaconDir.y * 10 + 1.8,
+        carVec.z + this.beaconDir.z * 10,
+      );
     } else {
       const hDir = this.tmpDir;
+      let hasTargetHeading = false;
       if (sim.state.grounded) {
-        hDir.set(nose[0], 0, nose[2]);
-      } else if (spd > 8) {
-        hDir.set(vel[0], vel[1] * 0.2, vel[2]);
+        const nLen = Math.hypot(nose[0], nose[2]);
+        if (nLen > 1e-3) {
+          hDir.set(nose[0] / nLen, 0, nose[2] / nLen);
+          hasTargetHeading = true;
+        }
       } else {
-        hDir.subVectors(this.smoothAim, carVec).setY(0);
+        const hSpd = Math.hypot(vel[0], vel[2]);
+        if (hSpd > RL_CAM.airSwivelMinSpeed) {
+          const vx = vel[0] / hSpd;
+          const vz = vel[2] / hSpd;
+          // Follow flight heading when flying forward/turning, but hold steady on direct head-on rebounds
+          if (vx * this.heading.x + vz * this.heading.z > -0.35) {
+            hDir.set(vx, 0, vz);
+            hasTargetHeading = true;
+          }
+        }
       }
-      if (hDir.lengthSq() > 0.001) {
-        hDir.normalize();
-        const hAlpha = this.camInit ? 1 - Math.exp(-6.5 * dt) : 1;
-        this.heading.lerp(hDir, hAlpha).normalize();
+      if (hasTargetHeading) {
+        this.heading.lerp(hDir, 1 - Math.exp(-RL_CAM.swivelRate * dt));
+        this.heading.y = 0;
+        if (this.heading.lengthSq() > 1e-6) this.heading.normalize();
       }
-      desiredPos.copy(carVec).addScaledVector(this.heading, -18.5);
-      desiredPos.y = Math.max(RING_GEOM.waterY + 3.5, carVec.y + 5.8);
-      desiredLook.copy(carVec).addScaledVector(this.heading, 20);
-      const aimDist = carVec.distanceTo(this.smoothAim);
-      if (aimDist > 22) {
-        desiredLook.lerp(this.smoothAim, sim.state.grounded ? 0.1 : 0.14);
-      }
-    }
 
-    if (!this.camInit) {
-      this.camPos.copy(desiredPos);
-      this.camLook.copy(desiredLook);
-      this.camInit = true;
-    } else {
-      this.camPos.lerp(desiredPos, 1 - Math.exp(-14 * dt));
-      this.camLook.lerp(desiredLook, 1 - Math.exp(-16 * dt));
+      const wantPitchBias = sim.state.grounded ? 0 : Math.max(-2.0, Math.min(2.2, vel[1] * 0.045));
+      this.pitchBias += (wantPitchBias - this.pitchBias) * (1 - Math.exp(-RL_CAM.pitchBiasRate * dt));
+
+      this.camPos.set(
+        carVec.x - this.heading.x * RL_CAM.distance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + RL_CAM.height - this.pitchBias * 0.55),
+        carVec.z - this.heading.z * RL_CAM.distance,
+      );
+      this.camLook.set(
+        carVec.x + this.heading.x * RL_CAM.lookForward,
+        carVec.y + RL_CAM.lookHeight + this.pitchBias,
+        carVec.z + this.heading.z * RL_CAM.lookForward,
+      );
     }
 
     // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
     this.updateCameraSightline(this.camPos.x, this.camPos.y, this.camPos.z, px, py, pz);
 
-    const fov = 56 + Math.min(12, spd * 0.12);
+    const fov = 60 + Math.min(10, spd * 0.11);
     return {
       playerPos,
       playerQuat,

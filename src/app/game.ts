@@ -1,3 +1,4 @@
+import pkg from '../../package.json';
 import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneState } from './scene.ts';
 import { StickWidget } from './stick.ts';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
@@ -214,7 +215,7 @@ function renderMenu() {
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
       <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
       <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
-      <button class="btn" data-act="rings">${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${store.ringsBest(p.ringsMode, p.ringsMap) ? formatRingsTime(store.ringsBest(p.ringsMode, p.ringsMap)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
+      <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${store.ringsBest(p.ringsMode, p.ringsMap) ? formatRingsTime(store.ringsBest(p.ringsMode, p.ringsMap)!.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
       <button class="btn" data-act="settings">${t('menu.settings')}</button>
@@ -222,7 +223,7 @@ function renderMenu() {
     <div class="meta"><span>${t('menu.record')} · ${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}: <b class="num">${store.getRecord(p.level, p.guideMode)}</b></span>
     <span id="menu-device">${deviceLine()}</span><span class="dim navhint">${navHint()}</span></div>
   </div>
-  <aside class="corner"><strong>${t('credits.by')}</strong><button class="link" data-act="credits">${t('credits.sources')}</button></aside>`;
+  <aside class="corner"><strong>${t('credits.by')}</strong><span class="dim num">v${pkg.version}</span><button class="link" data-act="credits">${t('credits.sources')}</button></aside>`;
   focusFirst($('menu'));
 }
 
@@ -723,6 +724,7 @@ function updateReview(dt: number) {
 
 // ---------- overlays ----------
 function openOverlay(id: OverlayId) {
+  if (id === 'rings') ringsLevelOpen = false;
   overlays.push(id);
   clearEnter(); // the re-render on close must not replay the entrance
   controller.clear(); // drop any held input while in a menu
@@ -730,6 +732,7 @@ function openOverlay(id: OverlayId) {
 }
 function closeOverlay() {
   const id = overlays.pop();
+  if (id === 'rings') ringsLevelOpen = false;
   diagStick = null;
   if (id === 'pause' || (overlays.length === 0 && (screen === 'arcade' || screen === 'practice' || screen === 'rings'))) { awaitNeutral = true; pauseReason = null; }
   renderOverlay();
@@ -747,18 +750,20 @@ function pause(reason: Key | null = null) {
 }
 
 let overlayShown = '';
+let ringsLevelOpen = false;
 function renderOverlay() {
   const top = overlays[overlays.length - 1];
   show('overlay', !!top);
   const el = $('overlay');
-  if (!top) { el.innerHTML = ''; overlayShown = ''; return; }
+  if (!top) { el.innerHTML = ''; overlayShown = ''; ringsLevelOpen = false; return; }
   // Re-rendering the same overlay (an option was picked) keeps the focus and scroll where they were.
-  const key = `${overlays.length}:${top}${top === 'settings' ? `:${settingsTab}` : ''}`; // a tab switch is a new page: focus goes to the tab, not to a control by index
+  const key = `${overlays.length}:${top}${top === 'settings' ? `:${settingsTab}` : ''}${top === 'rings' ? `:${ringsLevelOpen ? 'lvl' : 'main'}` : ''}`; // a tab switch or level-list toggle moves focus intentionally
   const same = overlayShown === key;
+  const keepCardScroll = same || (top === 'rings' && overlayShown.startsWith(`${overlays.length}:rings:`));
   overlayShown = key;
   const NAV = 'button, input, select, a';
   const keepIdx = same ? [...el.querySelectorAll(NAV)].indexOf(document.activeElement as Element) : -1;
-  const keepScroll = same ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
+  const keepScroll = keepCardScroll ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
   const back = `<button class="btn small" data-act="close" data-back>${t(overlays.length > 1 || top !== 'pause' ? 'common.back' : 'pause.continue')}</button>`;
   const p = store.prefs;
   if (top === 'pause') {
@@ -781,6 +786,7 @@ function renderOverlay() {
       mapId: p.ringsMap,
       mode: p.ringsMode,
       startLevel: p.ringsStartLevel,
+      levelPickerOpen: ringsLevelOpen,
       best: store.ringsBest(p.ringsMode, p.ringsMap),
       backButtonHtml: back,
     });
@@ -916,7 +922,23 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rings-controls': () => { settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { store.prefs.ringsMap = el.dataset.v as RingsMapId; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { store.prefs.ringsMode = el.dataset.v as RingsMode; store.savePrefs(); renderOverlay(); },
-  'rings-go': () => { overlays.length = 0; renderOverlay(); startRings(); awaitNeutral = true; },
+  'rings-lvl-toggle': () => {
+    ringsLevelOpen = !ringsLevelOpen;
+    renderOverlay();
+    if (!ringsLevelOpen) {
+      const btn = document.getElementById('rings-lvl-btn');
+      if (btn) markNav(btn);
+    }
+  },
+  'rings-lvl-pick': (el) => {
+    store.prefs.ringsStartLevel = Math.max(1, Math.min(20, +el.dataset.v! || 1));
+    store.savePrefs();
+    ringsLevelOpen = false;
+    renderOverlay();
+    const btn = document.getElementById('rings-lvl-btn');
+    if (btn) markNav(btn);
+  },
+  'rings-go': () => { ringsLevelOpen = false; overlays.length = 0; renderOverlay(); startRings(); awaitNeutral = true; },
   'rings-again': () => { startRings(); awaitNeutral = true; },
   'rings-reset': () => { if (ringsCtx) ringsCtx.sim.triggerReset('manual'); },
   'rings-cam': () => {
@@ -1037,7 +1059,6 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   'p-speed': (el) => { prac.demoSpeed = +el.value; },
   'rv-time': (el) => { const v = review!; v.t = +el.value; v.playing = false; $('rv-play').textContent = t('rev.play'); },
   'rv-speed': (el) => { review!.speed = +el.value; },
-  'rings-start-lvl': (el) => { store.prefs.ringsStartLevel = Math.max(1, Math.min(20, +el.value || 1)); store.savePrefs(); renderOverlay(); },
 };
 
 // ---------- focus + controller navigation ----------
@@ -1097,11 +1118,24 @@ function nudge(el: HTMLElement, h: number): boolean {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
+  if (el.dataset.act === 'rings-lvl-toggle') {
+    store.prefs.ringsStartLevel = Math.max(1, Math.min(20, store.prefs.ringsStartLevel + h));
+    store.savePrefs();
+    renderOverlay();
+    const btn = document.getElementById('rings-lvl-btn');
+    if (btn) markNav(btn);
+    return true;
+  }
   return false;
 }
 function activate(el: HTMLElement) {
   if (el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement) el.click();
   else if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) el.click();
+  else if (el instanceof HTMLSelectElement && el.options.length > 0) {
+    el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 }
 
 /**
@@ -1200,7 +1234,16 @@ function navigate() {
       else markNav(items[0]);
     }
   }
-  if (back) root.querySelector<HTMLElement>('[data-back]')?.click();
+  if (back) {
+    if (overlays[overlays.length - 1] === 'rings' && ringsLevelOpen) {
+      ringsLevelOpen = false;
+      renderOverlay();
+      const btn = document.getElementById('rings-lvl-btn');
+      if (btn) markNav(btn);
+    } else {
+      root.querySelector<HTMLElement>('[data-back]')?.click();
+    }
+  }
 }
 
 // ---------- render ----------
@@ -1249,6 +1292,7 @@ function buildViews(): View[] {
     views.push({
       el: null,
       cam: 'rings',
+      shiftY: upright() ? 0.05 : 0,
       before: () => {
         sceneState({ env: false, player: f.playerQuat, playerPos: f.playerPos, ghost: null });
         scene.setRingsCamera(f.camPos, f.camLook, f.fov);
@@ -1428,7 +1472,8 @@ export function boot() {
   controller.onChange = () => {
     const d = document.getElementById('menu-device');
     if (d && screen === 'menu') d.textContent = deviceLine(); else deviceLine();
-    if (overlays[overlays.length - 1] === 'settings' && !controller.capturing) renderOverlay();
+    const topOv = overlays[overlays.length - 1];
+    if ((topOv === 'settings' && !controller.capturing) || topOv === 'rings') renderOverlay();
     padKey = '';
   };
   requestAnimationFrame((n) => { last = n; requestAnimationFrame(frame); });

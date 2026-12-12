@@ -19,91 +19,153 @@ export interface RingsSetupOpts {
   mapId: RingsMapId;
   mode: RingsMode;
   startLevel: number;
+  levelPickerOpen?: boolean;
   best: RingsBest | undefined;
   backButtonHtml: string;
 }
 
+const HUD_ICONS = {
+  cam: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 4.75h7.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="m10.75 7.2 3.5-2v5.6l-3.5-2"/></svg>',
+  reset: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 7.5a4.8 4.8 0 1 1 1.2 3.7"/><path d="M2.2 4.3v3.3h3.3"/></svg>',
+  pause: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6M10.5 3.2v9.6"/></svg>',
+} as const;
+
 const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(4 - n);
+
+const isTouchOnly = () =>
+  typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+const mapRingsRange = (mapId: RingsMapId): string => {
+  const counts = getRingsCourse(mapId).map((lvl) => lvl.rings.length);
+  const min = Math.min(...counts);
+  const max = Math.max(...counts);
+  return min === max ? String(min) : `${min}–${max}`;
+};
+
+function controlsSummaryHtml(): string {
+  const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost') => controller.actionLabel(a) ?? '—';
+  const hasPad = !!controller.deviceKind();
+  if (isTouchOnly() && !hasPad) {
+    return `<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
+  }
+  const key = isTouchOnly() || (hasPad && controller.lastDevice === 'pad')
+    ? 'rings.controlsPad'
+    : 'rings.controlsDyn';
+  return `<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'))}</p>`;
+}
 
 /** Renders the Rings setup modal with the 4 escalating maps, checkpoint mode, and start level. */
 export function renderRingsSetupHtml(o: RingsSetupOpts): string {
   const lang = getLang();
   const course = getRingsCourse(o.mapId);
+  const currentLvl = course[Math.max(0, Math.min(course.length - 1, o.startLevel - 1))];
+  const pickerOpen = !!o.levelPickerOpen;
   const bestLine = o.best
     ? t('rings.bestVal', formatRingsTime(o.best.timeSec), o.best.deaths)
     : t('rings.noBest');
 
-  const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost') => controller.actionLabel(a) ?? '—';
-
-  return `<div class="card wide">
+  return `<div class="card wide rings-setup">
     <header><h2>${t('rings.title')}</h2>${o.backButtonHtml}</header>
-    <p class="msg">${t('rings.intro')}</p>
+    <p class="msg rings-intro">${t('rings.intro')}</p>
 
     <h3>${t('rings.map.title')}</h3>
     <div class="grid2 rings-maps">
       ${RINGS_MAPS.map((m) => {
         const meta = RINGS_MAP_META[m];
-        return `<button class="btn rings-map-btn${o.mapId === m ? ' sel' : ''}" data-act="rings-map" data-v="${m}" style="--map-accent:${meta.accent}">
-          <span class="opt">
+        const selected = o.mapId === m;
+        return `<button class="btn rings-map-btn${selected ? ' sel' : ''}" data-act="rings-map" data-v="${m}" aria-pressed="${selected}" style="--map-accent:${meta.accent}">
+          <span class="rings-map-top">
             <span class="rings-map-head"><i class="rings-dot"></i>${t(`rings.map.${m}` as Key)}</span>
-            <small>${t(`rings.map.${m}.d` as Key)}</small>
+            <span class="val rings-stars" aria-label="${meta.tier}/4">${stars(meta.tier)}</span>
           </span>
-          <span class="val rings-stars" aria-label="${meta.tier}/4">${stars(meta.tier)}</span>
+          <span class="rings-map-meta">
+            <span class="rings-map-count num">${t('rings.map.ringsPerLvl', mapRingsRange(m))}</span>
+            <small class="rings-map-desc">${t(`rings.map.${m}.d` as Key)}</small>
+          </span>
         </button>`;
       }).join('')}
     </div>
 
     <h3>${t('rings.mode.title')}</h3>
-    <div class="grid3">
-      ${RINGS_MODES.map((m) => `<button class="btn${o.mode === m ? ' sel' : ''}" data-act="rings-mode" data-v="${m}">
-        <span class="opt">${t(`rings.mode.${m}` as Key)}</span>
-      </button>`).join('')}
+    <div class="grid3 rings-modes">
+      ${RINGS_MODES.map((m) => {
+        const selected = o.mode === m;
+        return `<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">
+          <span class="opt">${t(`rings.mode.${m}` as Key)}</span>
+        </button>`;
+      }).join('')}
     </div>
-    <p class="msg">${t(`rings.mode.${o.mode}.d` as Key)}</p>
+    <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
 
-    <div class="field">
-      <label for="rings-start-lvl">${t('rings.startLevel')}</label>
+    <div class="field rings-level-field">
+      <label for="rings-lvl-btn">${t('rings.startLevel')}</label>
       <div class="ctl">
-        <select id="rings-start-lvl" data-in="rings-start-lvl">
-          ${course.map((lvl) => `<option value="${lvl.number}" ${lvl.number === o.startLevel ? 'selected' : ''}>${lvl.number}. ${lvl.title[lang]}</option>`).join('')}
-        </select>
+        <button id="rings-lvl-btn" class="btn rings-lvl-trigger${pickerOpen ? ' sel' : ''}" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox">
+          <span class="rings-lvl-cur">${currentLvl.number}. ${currentLvl.title[lang]}</span>
+          <span class="val rings-lvl-chev" aria-hidden="true">${pickerOpen ? '▴' : '▾'}</span>
+        </button>
       </div>
+      ${pickerOpen ? `<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
+        ${course.map((lvl) => {
+          const sel = lvl.number === o.startLevel;
+          return `<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}"${sel ? ' data-focus' : ''}>
+            <span class="rings-lvl-num num">${lvl.number}.</span>
+            <span class="rings-lvl-name">${lvl.title[lang]}</span>
+          </button>`;
+        }).join('')}
+      </div>` : ''}
       ${o.startLevel > 1 ? `<div class="note">${t('rings.practiceNote')}</div>` : ''}
     </div>
 
-    <div class="kv"><span>${t('rings.best')} (${t(`rings.map.${o.mapId}` as Key)} · ${t(`rings.mode.${o.mode}` as Key)})</span><b>${bestLine}</b></div>
-    <p class="msg">${t('rings.controlsDyn', lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'))}</p>
+    <div class="kv rings-best"><span>${t('rings.best')} (${t(`rings.map.${o.mapId}` as Key)} · ${t(`rings.mode.${o.mode}` as Key)})</span><b>${bestLine}</b></div>
+    ${controlsSummaryHtml()}
 
-    <div class="row">
-      <button class="btn primary" data-act="rings-go" data-focus>${t('rings.launch')}</button>
-      <button class="btn" data-act="rings-controls">${t('rings.remapControls')}</button>
-    </div>
+    <footer class="rings-setup-foot">
+      <button class="btn primary rings-launch-btn" data-act="rings-go"${pickerOpen ? '' : ' data-focus'}>${t('rings.launch')}</button>
+      <button class="btn rings-controls-btn" data-act="rings-controls">
+        <span class="rings-btn-full">${t('rings.remapControls')}</span>
+        <span class="rings-btn-short">${t('rings.remapShort')}</span>
+      </button>
+    </footer>
   </div>`;
 }
 
 /** Static shell HTML for the in-game Rings HUD. */
 export function renderRingsHudHtml(mapId: RingsMapId, mode: RingsMode, cam: RingsCamera): string {
   const accent = RINGS_MAP_META[mapId].accent;
-  return `<div class="hud-top rings-hud-top">
-    <div class="stat"><label>${t('hud.level')}</label><b id="r-level" class="rings-lvl" style="color:${accent}"></b></div>
-    <div class="stat"><label>${t('rings.hud.ring')}</label><b id="r-ring"></b></div>
-    <div class="clock rings-clock">
-      <div class="stat"><label>${t(`rings.map.${mapId}` as Key)} · ${t(`rings.mode.${mode}` as Key)}</label></div>
-      <b id="r-time" class="num">00:00.0</b>
-      <div class="bar rings-boost-bar"><i id="r-boost"></i></div>
+  const camFull = t(`rings.cam.${cam}` as Key);
+  const camShort = t(`rings.cam.${cam}.short` as Key);
+  const resetLbl = t('rings.hud.reset');
+  const pauseLbl = t('hud.pause');
+
+  return `<div class="rings-hud-chrome">
+    <div class="hud-top rings-hud-top">
+      <div class="stat rings-stat rings-stat-level"><label>${t('hud.level')}</label><b id="r-level" class="rings-lvl" style="color:${accent}"></b></div>
+      <div class="stat rings-stat rings-stat-ring"><label>${t('rings.hud.ring')}</label><b id="r-ring"></b></div>
+      <div class="clock rings-clock">
+        <div class="stat"><label>${t(`rings.map.${mapId}` as Key)} · ${t(`rings.mode.${mode}` as Key)}</label></div>
+        <b id="r-time" class="num">00:00.0</b>
+        <div class="bar rings-boost-bar"><i id="r-boost"></i></div>
+      </div>
+      <div class="stat rings-stat rings-stat-deaths"><label>${t('rings.hud.deaths')}</label><b id="r-deaths" class="lives">0</b></div>
+      <div class="rings-hud-actions">
+        <button class="btn small rings-act-btn rings-cam-btn" data-act="rings-cam" id="r-cam" aria-label="${camFull}" title="${camFull}">
+          ${HUD_ICONS.cam}<span id="r-cam-full" class="rings-btn-full">${camFull}</span><span id="r-cam-short" class="rings-btn-short">${camShort}</span>
+        </button>
+        <button class="btn small rings-act-btn rings-icon-btn" data-act="rings-reset" aria-label="${resetLbl}" title="${resetLbl}">
+          ${HUD_ICONS.reset}<span class="rings-btn-full">${resetLbl}</span>
+        </button>
+        <button class="btn small rings-act-btn rings-icon-btn" data-act="pause" aria-label="${pauseLbl}" title="${pauseLbl}">
+          ${HUD_ICONS.pause}<span class="rings-btn-full">${pauseLbl}</span>
+        </button>
+      </div>
     </div>
-    <div class="stat"><label>${t('rings.hud.deaths')}</label><b id="r-deaths" class="lives">0</b></div>
-    <div class="rings-hud-actions">
-      <button class="btn small" data-act="rings-cam" id="r-cam">${t(`rings.cam.${cam}` as Key)}</button>
-      <button class="btn small" data-act="rings-reset">${t('rings.hud.reset')}</button>
-      <button class="btn small" data-act="pause">${t('hud.pause')}</button>
+    <div class="rings-submeta">
+      <span id="r-title" class="rings-title-pill" style="border-color:${accent}66"></span>
+      <span id="r-flip" class="rings-flip-pill"></span>
     </div>
   </div>
-  <div class="rings-submeta">
-    <span id="r-title" class="rings-title-pill" style="border-color:${accent}66"></span>
-    <span id="r-flip" class="rings-flip-pill"></span>
-  </div>
-  <div class="banner" id="r-banner"></div>`;
+  <div class="banner rings-banner" id="r-banner" hidden></div>`;
 }
 
 export interface RingsBannerState {
@@ -130,7 +192,16 @@ export function updateRingsHud(
   set('r-time', formatRingsTime(sim.elapsedSec));
   set('r-deaths', String(sim.deaths));
   set('r-title', lvl.title[lang]);
-  set('r-cam', t(`rings.cam.${cam}` as Key));
+
+  const camFull = t(`rings.cam.${cam}` as Key);
+  const camShort = t(`rings.cam.${cam}.short` as Key);
+  set('r-cam-full', camFull);
+  set('r-cam-short', camShort);
+  const camBtn = document.getElementById('r-cam');
+  if (camBtn && camBtn.getAttribute('aria-label') !== camFull) {
+    camBtn.setAttribute('aria-label', camFull);
+    camBtn.setAttribute('title', camFull);
+  }
 
   const flipEl = document.getElementById('r-flip');
   if (flipEl) {
@@ -163,12 +234,18 @@ export function updateRingsHud(
   const bEl = document.getElementById('r-banner');
   if (!bEl) return;
   let html = '';
+  let kind = '';
   if (banner) {
+    kind = banner.kind;
     const cls = banner.kind === 'fail' ? 'wave miss' : banner.kind === 'pass' ? 'wave hit' : '';
     html = `<span class="${cls}">${banner.text}</span>${banner.sub ? `<small>${banner.sub}</small>` : ''}`;
   } else if (sim.phase === 'ready') {
-    html = `${lvl.title[lang]}<small>${t('rings.readyPrompt')}</small>`;
+    kind = 'ready';
+    const promptKey = isTouchOnly() && !controller.deviceKind() ? 'rings.readyPromptTouch' : 'rings.readyPrompt';
+    html = `<span class="rings-ready-title">${lvl.title[lang]}</span><small>${t(promptKey)}</small>`;
   }
+  bEl.hidden = !html;
+  if (bEl.dataset.kind !== kind) bEl.dataset.kind = kind;
   if (bEl.innerHTML !== html) bEl.innerHTML = html;
 }
 
@@ -193,20 +270,20 @@ export function renderRingsSummaryHtml(o: {
   const tile = (label: string, v: string, cls = '') =>
     `<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   const bestLabel = o.best ? formatRingsTime(o.best.timeSec) : '—';
-  return `<div class="card wide">
+  return `<div class="card wide rings-summary">
     <header>
       <h2>${t('rings.sum.title')} · ${t(`rings.map.${o.mapId}` as Key)}</h2>
       <span class="dim">${t(`rings.mode.${o.mode}` as Key)}${o.ranked ? '' : ` · ${t('rings.unrankedTag')}`}</span>
     </header>
-    <div class="tiles">
-      ${tile(t('rings.hud.time'), formatRingsTime(o.elapsedSec), o.isNewBest ? 'new' : '')}
+    <div class="tiles rings-summary-tiles">
+      ${tile(t('rings.hud.time'), formatRingsTime(o.elapsedSec), `rings-tile-hero ${o.isNewBest ? 'new' : ''}`)}
       ${tile(t('rings.hud.deaths'), String(o.deaths))}
       ${tile(o.isNewBest ? t('sum.newRecord') : t('rings.best'), bestLabel, o.isNewBest ? 'new' : '')}
     </div>
     <p class="msg">${t('rings.sum.congrats', `${t(`rings.map.${o.mapId}` as Key)} (${t(`rings.mode.${o.mode}` as Key)})`, formatRingsTime(o.elapsedSec), o.ringsPassed)}</p>
     ${!o.ranked ? `<p class="msg warn">${t('rings.practiceNote')}</p>` : ''}
-    <div class="row">
-      <button class="btn primary" data-act="rings-again" data-focus>${t('rings.sum.again')}</button>
+    <div class="row rings-summary-actions">
+      <button class="btn primary rings-again-btn" data-act="rings-again" data-focus>${t('rings.sum.again')}</button>
       <button class="btn" data-act="rings-setup">${t('rings.sum.setup')}</button>
       <button class="btn" data-act="menu" data-back>${t('sum.menu')}</button>
     </div>

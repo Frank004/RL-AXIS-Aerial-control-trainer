@@ -74,8 +74,8 @@ class Controller {
       this.keys.add(e.code);
     });
     addEventListener('keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
-    addEventListener('pointerdown', (e) => { if (e.button === 0 && e.target instanceof HTMLCanvasElement) this.mouseBoost = true; });
-    addEventListener('pointerup', (e) => { if (e.button === 0) this.mouseBoost = false; });
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0 && e.target instanceof HTMLCanvasElement) this.mouseBoost = true; });
+    addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) this.mouseBoost = false; });
     addEventListener('blur', () => { this.mouseBoost = false; });
     addEventListener('gamepadconnected', (e) => { if (this.padIndex === null) this.padIndex = e.gamepad.index; this.onChange?.(); });
     addEventListener('gamepaddisconnected', (e) => {

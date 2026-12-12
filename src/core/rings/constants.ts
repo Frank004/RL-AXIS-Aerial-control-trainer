@@ -64,8 +64,16 @@ export const RING_GEOM = {
   baseRadius: 740.3 * RL_SCALE,
   /** Ring tube thickness ratio relative to radius. */
   tubeRatio: 0.085,
+  /** Minimum visual & physical torus tube radius in AXIS units. */
+  minTubeRadius: 0.55,
   /** Effective car collision radius (half Octane width ≈ 1.53 u, slightly forgiving like RL). */
   carRadius: 1.35,
+  /** Restitution (bounce factor) when colliding with a solid ring frame. */
+  rimRestitution: 0.45,
+  /** Tangential velocity retention when glancing off a solid ring frame. */
+  rimTangentialKeep: 0.85,
+  /** Extra radial clearance outside the rim where glancing off does not trigger miss_wall. */
+  rimMissMargin: 3.5,
   /**
    * Hollow TriggerVolume outer wall multiplier around each ring:
    * crossing the ring's plane outside the opening (up to this radius) counts as a miss/reset.

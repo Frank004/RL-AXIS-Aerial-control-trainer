@@ -12,6 +12,7 @@ import {
   formatRingsTime,
   getRingsCourse,
   makeFlightState,
+  resolveRingImpacts,
   speedOf,
   type FlightInput,
   type FlightModel,
@@ -255,9 +256,30 @@ describe('Hollow-wall ring & hazard collision (LethIceRings TriggerVolume model)
     expect(res.kind).toBe('pass');
   });
 
-  it('triggers rim reset when clipping the ring frame', () => {
+  it('bounces physically off the ring rim instead of resetting the run', () => {
+    const pos: [number, number, number] = [14, 30, 48];
+    const vel: [number, number, number] = [0, 0, 40];
+    const impact = resolveRingImpacts(pos, vel, [ring]);
+    expect(impact).not.toBeNull();
+    expect(impact!.ringIndex).toBe(0);
+    expect(impact!.impactSpeed).toBeGreaterThan(30);
+    // Car pushed back outside the front tube surface and velocity bounced backward
+    expect(pos[2]).toBeLessThan(47.6);
+    expect(vel[2]).toBeLessThan(-10);
+
+    // Clipping the rim plane never triggers a reset
     const res = evaluateStep([14, 30, 48], [14, 30, 52], ring, [], [0, 30, 0]);
-    expect(res).toEqual({ kind: 'reset', reason: 'rim' });
+    expect(res.kind).toBe('none');
+  });
+
+  it('deflects inward when grazing the inner edge of a ring rim', () => {
+    const pos: [number, number, number] = [11.8, 30, 49.5];
+    const vel: [number, number, number] = [6, 0, 35];
+    const impact = resolveRingImpacts(pos, vel, [ring]);
+    expect(impact).not.toBeNull();
+    expect(pos[0]).toBeLessThan(11.8); // nudged inward toward the opening
+    expect(vel[0]).toBeLessThan(0); // bounced inward
+    expect(vel[2]).toBeGreaterThan(20); // forward momentum largely preserved
   });
 
   it('triggers miss_wall reset when flying outside the ring across its hollow TriggerVolume plane', () => {
@@ -337,6 +359,28 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(events.some((e) => e.type === 'finish' && e.ranked)).toBe(true);
   });
 
+  it('continues the run cleanly after colliding with a ring rim in RingsSim', () => {
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse() });
+    // Place car flying straight at the front rim of Ring 0 (center [0,30,20], radius 14)
+    sim.phase = 'flying';
+    sim.timing = true;
+    sim.state.grounded = false;
+    sim.state.pos = [14, 30, 17.5];
+    sim.state.vel = [0, 0, 36];
+    sim.prev = { ...sim.state, pos: [...sim.state.pos], vel: [...sim.state.vel] };
+
+    for (let i = 0; i < 6; i++) {
+      sim.stepTick(NEUTRAL);
+    }
+
+    expect(sim.phase).toBe('flying');
+    expect(sim.deaths).toBe(0);
+    expect(sim.state.vel[2]).toBeLessThan(0); // bounced back off the solid ring
+    const events = sim.drainEvents();
+    expect(events.some((e) => e.type === 'ring_hit')).toBe(true);
+    expect(events.some((e) => e.type === 'reset')).toBe(false);
+  });
+
   it('enforces Normal, Hard (-1 level), and Impossible (back to Level 1) reset rules', () => {
     const normal = new RingsSim({ mode: 'normal', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
     normal.triggerReset('water');
@@ -352,7 +396,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(hard.level).toBe(2);
 
     const impossible = new RingsSim({ mode: 'impossible', startLevel: 3, course: makeMiniCourse(), flightModel: straightFlight });
-    impossible.triggerReset('rim');
+    impossible.triggerReset('obstacle');
     expect(impossible.level).toBe(1);
     expect(impossible.deaths).toBe(1);
   });
