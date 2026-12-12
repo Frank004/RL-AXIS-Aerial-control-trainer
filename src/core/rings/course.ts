@@ -310,20 +310,20 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     });
   }
 
-  // Distribute instanced scenic landmarks evenly along the full span of the level
+  // Distribute instanced scenic landmarks evenly along the full span, well clear of camera follow radius
   const propTarget = mapId === 'forest' ? 64 : mapId === 'fire' ? 54 : mapId === 'ice' ? 44 : 38;
   const props: WorldProp[] = [];
   for (let k = 0; k < propTarget; k++) {
     const anchor = rings[Math.floor((k / propTarget) * rings.length)].center;
     const ang = rng.range(0, Math.PI * 2);
-    const dist = rng.range(78, 320);
+    const dist = rng.range(92, 320);
     const ix = anchor[0] + Math.cos(ang) * dist;
     const iz = anchor[2] + Math.sin(ang) * dist;
-    let clear = Math.hypot(ix - startPlatform.center[0], iz - startPlatform.center[2]) > 62
-      && Math.hypot(ix - endPlatform.center[0], iz - endPlatform.center[2]) > 62;
+    let clear = Math.hypot(ix - startPlatform.center[0], iz - startPlatform.center[2]) > 78
+      && Math.hypot(ix - endPlatform.center[0], iz - endPlatform.center[2]) > 78;
     if (clear) {
       for (const r of rings) {
-        if (Math.hypot(ix - r.center[0], iz - r.center[2]) < r.radius + 38) { clear = false; break; }
+        if (Math.hypot(ix - r.center[0], iz - r.center[2]) < r.radius + 56) { clear = false; break; }
       }
     }
     if (!clear) continue;

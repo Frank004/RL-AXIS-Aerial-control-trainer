@@ -338,19 +338,43 @@ export function buildWorldScenery(mapId: RingsMapId, props: readonly WorldProp[]
   target.add(inst);
 }
 
+export interface CameraOccluder {
+  obj: THREE.Object3D;
+  x: number;
+  z: number;
+  minY: number;
+  maxY: number;
+  radius: number;
+}
+
 /** Builds themed hazard pillars (sea rocks, ice spires, giant redwood trunks, or obsidian magma spikes). */
-export function buildWorldObstacles(mapId: RingsMapId, obstacles: readonly IceObstacle[], target: THREE.Group): void {
+export function buildWorldObstacles(
+  mapId: RingsMapId,
+  obstacles: readonly IceObstacle[],
+  target: THREE.Group,
+  occluders: CameraOccluder[],
+): void {
   if (!obstacles.length) return;
 
   if (mapId === 'forest') {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3b22, roughness: 0.88, flatShading: true });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x25693c, roughness: 0.72, flatShading: true });
     for (const ob of obstacles) {
+      const grp = new THREE.Group();
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(ob.baseRadius * 0.55, ob.baseRadius, ob.height, 7), trunkMat);
       trunk.position.set(ob.base[0], ob.base[1] + ob.height / 2, ob.base[2]);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(ob.baseRadius * 2.1, ob.baseRadius * 3.2, 6), leafMat);
-      cap.position.set(ob.base[0], ob.base[1] + ob.height + ob.baseRadius * 1.1, ob.base[2]);
-      target.add(trunk, cap);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(ob.baseRadius * 1.45, ob.baseRadius * 2.4, 6), leafMat);
+      cap.position.set(ob.base[0], ob.base[1] + ob.height + ob.baseRadius * 0.9, ob.base[2]);
+      grp.add(trunk, cap);
+      target.add(grp);
+      occluders.push({
+        obj: grp,
+        x: ob.base[0],
+        z: ob.base[2],
+        minY: ob.base[1],
+        maxY: ob.base[1] + ob.height + ob.baseRadius * 2.1,
+        radius: ob.baseRadius * 1.5,
+      });
     }
     return;
   }
@@ -374,5 +398,13 @@ export function buildWorldObstacles(mapId: RingsMapId, obstacles: readonly IceOb
     const cone = new THREE.Mesh(new THREE.ConeGeometry(ob.baseRadius, ob.height, 6), mat);
     cone.position.set(ob.base[0], ob.base[1] + ob.height / 2, ob.base[2]);
     target.add(cone);
+    occluders.push({
+      obj: cone,
+      x: ob.base[0],
+      z: ob.base[2],
+      minY: ob.base[1],
+      maxY: ob.base[1] + ob.height,
+      radius: ob.baseRadius,
+    });
   }
 }

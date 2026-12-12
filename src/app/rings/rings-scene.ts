@@ -14,6 +14,7 @@ import {
   RINGS_THEMES,
   buildWorldObstacles,
   buildWorldScenery,
+  type CameraOccluder,
   type RingsWorldTheme,
 } from './rings-themes.ts';
 
@@ -51,6 +52,7 @@ export class RingsWorld {
   private floorGrid: THREE.GridHelper | null = null;
 
   private ringBundles: RingMeshBundle[] = [];
+  private occluders: CameraOccluder[] = [];
   private beaconMesh: THREE.Mesh | null = null;
   private beaconHalo: THREE.Mesh | null = null;
   private guideLine: THREE.Line | null = null;
@@ -220,6 +222,7 @@ export class RingsWorld {
           const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, h, 8), pillarMat);
           p.position.set(r.center[0], RING_GEOM.waterY + h / 2, r.center[2]);
           this.levelGroup.add(p);
+          this.occluders.push({ obj: p, x: r.center[0], z: r.center[2], minY: RING_GEOM.waterY, maxY: bottomY, radius: 1.2 });
         }
       }
 
@@ -278,7 +281,7 @@ export class RingsWorld {
     this.levelGroup.add(this.beaconMesh, this.beaconHalo);
 
     // 5. Themed hazard pillars & instanced world landmarks
-    buildWorldObstacles(level.mapId, level.obstacles, this.levelGroup);
+    buildWorldObstacles(level.mapId, level.obstacles, this.levelGroup, this.occluders);
     buildWorldScenery(level.mapId, level.props, this.levelGroup);
   }
 
@@ -325,11 +328,13 @@ export class RingsWorld {
     }
 
     const colH = Math.max(2, plat.surfaceY - h - RING_GEOM.waterY);
+    const colR = Math.min(w, l) * 0.34;
     const col = new THREE.Mesh(
-      new THREE.CylinderGeometry(Math.min(w, l) * 0.22, Math.min(w, l) * 0.34, colH, 6),
+      new THREE.CylinderGeometry(Math.min(w, l) * 0.22, colR, colH, 6),
       new THREE.MeshStandardMaterial({ color: th.padCol, roughness: 0.7, metalness: 0.1 }),
     );
     col.position.y = -h - colH / 2;
+    this.occluders.push({ obj: col, x: plat.center[0], z: plat.center[2], minY: RING_GEOM.waterY, maxY: plat.surfaceY - h, radius: colR });
 
     g.add(deck, edges, grid, col);
     this.levelGroup.add(g);
@@ -349,6 +354,7 @@ export class RingsWorld {
       });
     }
     this.ringBundles = [];
+    this.occluders = [];
     this.beaconMesh = null;
     this.beaconHalo = null;
     this.guideLine = null;
@@ -486,6 +492,9 @@ export class RingsWorld {
       this.camLook.lerp(desiredLook, 1 - Math.exp(-16 * dt));
     }
 
+    // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
+    this.updateCameraSightline(this.camPos.x, this.camPos.y, this.camPos.z, px, py, pz);
+
     const fov = 56 + Math.min(12, spd * 0.12);
     return {
       playerPos,
@@ -494,5 +503,33 @@ export class RingsWorld {
       camLook: [this.camLook.x, this.camLook.y, this.camLook.z],
       fov,
     };
+  }
+
+  /**
+   * Ensures world objects (spires, trunks, ring pillars, platform columns) never obstruct
+   * or clip into the camera without ever altering or pushing the camera's smooth path.
+   */
+  private updateCameraSightline(cx: number, cy: number, cz: number, px: number, py: number, pz: number): void {
+    const abx = px - cx;
+    const abz = pz - cz;
+    const ab2 = abx * abx + abz * abz;
+    const invAb2 = ab2 > 1e-4 ? 1 / ab2 : 0;
+
+    for (let i = 0; i < this.occluders.length; i++) {
+      const o = this.occluders[i];
+      // Closest point along the horizontal camera -> car segment
+      const t = invAb2 > 0 ? Math.max(0, Math.min(1, ((o.x - cx) * abx + (o.z - cz) * abz) * invAb2)) : 0;
+      const sx = cx + abx * t;
+      const sz = cz + abz * t;
+      const sy = cy + (py - cy) * t;
+      const clearance = o.radius + 4.5;
+      const dx = o.x - sx;
+      const dz = o.z - sz;
+      const blocksView =
+        dx * dx + dz * dz < clearance * clearance &&
+        sy >= o.minY - 3 &&
+        sy <= o.maxY + 3;
+      o.obj.visible = !blocksView;
+    }
   }
 }
