@@ -121,6 +121,11 @@ Checks que conviene marcar como obligatorios (los nombres aparecen para elegir d
 - `End-to-end (Playwright)`
 - `CodeQL (javascript-typescript)`
 
+Pendientes conocidos antes de marcar checks como obligatorios:
+
+- `End-to-end (Playwright)` falla hasta que existan `playwright.config.ts` y `tests/e2e` (AXIS-05): sin configuración, Playwright intenta cargar las pruebas de Vitest y termina en `No tests found`. No marcarlo como obligatorio antes de eso. El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
+- `Secret scan (gitleaks)` no se pudo ejecutar en local al preparar este cambio. Su primera ejecución en GitHub dirá si el historial está limpio y si hay que ajustar algo.
+
 Notas:
 
 - Si el repositorio pasa a privado, code scanning requiere GitHub Code Security de pago y el job de CodeQL fallará al subir resultados.
