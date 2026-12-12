@@ -6,7 +6,7 @@ import { t, fmt, fmtPct, setLang, getLang, type Key } from './i18n.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { NEUTRAL_RAW, isNeutral, processInput, type Effective, type RawInput } from '../core/input.ts';
 import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, BOOST_ROTATION_GAIN, makeState, stepRotation, stateQuat, type RotState } from '../core/physics.ts';
-import { BOOST_MAX, makeBoost, stepBoost } from '../core/boost.ts';
+import { makeBoost, stepBoost } from '../core/boost.ts';
 import { angleBetweenDeg, qFromPYR, pyrFromQ, qRotate, qSlerp, DEG, type Quat, type Vec3 } from '../core/math.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
 import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition, REACTION_SEC, type SessionSpec } from '../core/rounds.ts';
@@ -232,7 +232,7 @@ function renderHud() {
     ${match?.endless?.touch ? `<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
     <div class="clock" id="h-clockbox"><div class="stat"><label>${t('hud.contact')}</label></div><b id="h-clock" class="num"></b><div class="bar"><i id="h-bar"></i></div></div>
     <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
-    ${store.prefs.boost ? `<div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost" class="num"></b><div class="bar"><i id="h-boostbar"></i></div></div>` : ''}
+    ${store.prefs.boost ? `<div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>` : ''}
     <button class="btn small" data-act="pause">${t('hud.pause')}</button>
   </div><div class="banner" id="h-banner"></div><div class="balltag" id="h-balltag" hidden></div>`;
 }
@@ -254,7 +254,7 @@ function updateHud() {
   $('h-bar').style.width = `${(100 * rem * TICK_RATE) / round.setup.durationTicks}%`;
   $('h-clockbox').classList.toggle('urgent', rem < 1 && round.phase === 'active');
   const bb = document.getElementById('h-boostbox');
-  if (bb) { set('h-boost', String(Math.round(round.sim.boost.amount))); $('h-boostbar').style.width = `${(100 * round.sim.boost.amount) / BOOST_MAX}%`; bb.classList.toggle('on', round.phase === 'active' && round.sim.boosting); }
+  if (bb) { const on = round.phase === 'active' && round.sim.boosting; set('h-boost', on ? '●' : '○'); bb.classList.toggle('on', on); }
   const mode = round.kind === 'arcade' ? match!.mode : 'learn';
   const live = mode !== 'eval' || round.phase === 'result';
   $('h-matchbox').style.visibility = live ? 'visible' : 'hidden';
@@ -514,7 +514,7 @@ function updatePractice(dt: number) {
   eff = processInput(raw, tuning);
   while (prac.acc >= DT) {
     prac.prev.set(prac.state);
-    prac.boosting = store.prefs.boost && stepBoost(prac.boost, raw.boost, DT, true); // practice recharges the meter, as the recharge mutator does
+    prac.boosting = store.prefs.boost && stepBoost(prac.boost, raw.boost, DT);
     stepRotation(prac.state, eff.pitch, eff.yaw, eff.roll, DT, prac.boosting ? 1 : 0);
     prac.tick++; prac.acc -= DT;
     if (prac.cal && prac.cal.samples.length < TICK_RATE * 120) {
@@ -530,7 +530,7 @@ function updatePractice(dt: number) {
   $('p-err').textContent = `${fmt(err, 1)}°`;
   $('p-pct').textContent = `${fmtPct(matchPercent(err), 2)}%`;
   const pb = document.getElementById('p-boost');
-  if (pb) { pb.textContent = `${t('hud.boost')} ${Math.round(prac.boost.amount)}`; pb.classList.toggle('on', prac.boosting); }
+  if (pb) { pb.textContent = `${t('hud.boost')} ${prac.boosting ? '●' : '○'}`; pb.classList.toggle('on', prac.boosting); }
   const d = prac.demo;
   $('p-demobox').hidden = !d;
   if (d) {

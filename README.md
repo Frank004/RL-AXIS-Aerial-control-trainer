@@ -87,9 +87,8 @@ forward push only: `Car::_UpdateBoost` applies a force along the nose and the ai
 torque never reads it, so boosting does not change how fast the car turns. This trainer
 never moves the car, so its boost is our own experiment: while the boost fires, the air
 torque and the 5.5 rad/s cap are both scaled by `BOOST_ROTATION_GAIN` (1.25) in
-`src/core/physics.ts`. The meter itself is the RocketSim one: 100 units, 100/3 per second,
-0.1 s minimum burn, full at the start of every pose; free practice recharges it
-(10 per second after 0.25 s). The guide plans with the boost the player is holding; the
+`src/core/physics.ts`. The boost is infinite: there is no meter, it fires for as long as the
+button is held, with RocketSim's 0.1 s minimum burn once started. The guide plans with the boost the player is holding; the
 review shows the boosted attempt as recorded, while its correction branch is planned without
 boost. A run played with boost on is logged but never sets a record or enters a top-score
 board. When the boost ends, the cap drops back to 5.5 rad/s on the next tick, so a spin

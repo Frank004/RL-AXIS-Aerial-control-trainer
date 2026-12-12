@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { makeState, stepRotation, DT, MAX_ANG_SPEED, BOOST_ROTATION_GAIN, angSpeed } from '../src/core/physics.ts';
-import { BOOST_MAX, BOOST_MIN_TIME, BOOST_USED_PER_SECOND, makeBoost, stepBoost } from '../src/core/boost.ts';
+import { BOOST_MIN_TIME, makeBoost, stepBoost } from '../src/core/boost.ts';
 import { RoundSim } from '../src/core/roundsim.ts';
 import { generateSession } from '../src/core/rounds.ts';
 import { DEFAULT_TUNING, NEUTRAL_RAW, isNeutral, type RawInput } from '../src/core/input.ts';
@@ -36,17 +36,11 @@ describe('boost: rotation gain (experiment, not RocketSim)', () => {
   });
 });
 
-describe('boost: meter (ported from RocketSim _UpdateBoost)', () => {
-  it('drains 100 in 3 s while held and stops when empty', () => {
+describe('boost: infinite, with the RocketSim minimum burn', () => {
+  it('fires for as long as the button is held and never runs out', () => {
     const b = makeBoost();
-    let fired = 0;
-    for (let i = 0; i < 3 * 120; i++) if (stepBoost(b, true, DT)) fired++;
-    expect(b.amount).toBeCloseTo(0, 6);
-    expect(fired).toBeGreaterThanOrEqual(360);
-    for (let i = 0; i < 3; i++) stepBoost(b, true, DT); // float dust in the meter may buy one more tick, as in RocketSim
-    expect(b.amount).toBe(0);
-    expect(stepBoost(b, true, DT)).toBe(false);
-    expect(BOOST_USED_PER_SECOND * 3).toBeCloseTo(BOOST_MAX);
+    for (let i = 0; i < 60 * 120; i++) expect(stepBoost(b, true, DT)).toBe(true); // a full minute
+    expect(b.boostingTime).toBeCloseTo(60, 3);
   });
   it('a tap burns for the minimum time, then stops', () => {
     const b = makeBoost();
@@ -55,15 +49,7 @@ describe('boost: meter (ported from RocketSim _UpdateBoost)', () => {
     while (stepBoost(b, false, DT)) ticks++;
     expect(ticks * DT).toBeGreaterThanOrEqual(BOOST_MIN_TIME - 1e-9);
     expect(ticks * DT).toBeLessThanOrEqual(BOOST_MIN_TIME + DT + 1e-9); // the tick that crosses the minimum still burns
-    expect(b.amount).toBeCloseTo(BOOST_MAX - BOOST_USED_PER_SECOND * ticks * DT, 6);
-  });
-  it('recharges only when asked, after the delay', () => {
-    const b = makeBoost(10);
-    for (let i = 0; i < 120; i++) stepBoost(b, false, DT);
-    expect(b.amount).toBe(10);
-    for (let i = 0; i < 120; i++) stepBoost(b, false, DT, true);
-    expect(b.amount).toBeGreaterThan(10);
-    expect(b.amount).toBeLessThanOrEqual(BOOST_MAX);
+    expect(stepBoost(b, false, DT)).toBe(false);
   });
 });
 
@@ -75,20 +61,22 @@ describe('boost: round and guide', () => {
     while (!off.done) { off.stepTick(held); plain.stepTick({ ...held, boost: false }); }
     expect(Array.from(off.state)).toEqual(Array.from(plain.state));
     expect(off.rec.boostAt(10)).toBe(false);
-    expect(off.boost.amount).toBe(BOOST_MAX);
+    expect(off.boosting).toBe(false);
   });
-  it('a round with the option on turns faster, drains the meter and replays the boost', () => {
+  it('a round with the option on turns faster for the whole round and replays the boost', () => {
     const spec = generateSession(7, 'hard').rounds[0];
     const on = new RoundSim(spec, DEFAULT_TUNING, true), plain = new RoundSim(spec, DEFAULT_TUNING);
     for (let i = 0; i < 60; i++) { on.stepTick(held); plain.stepTick(held); }
     expect(angSpeed(on.state)).toBeGreaterThan(angSpeed(plain.state) * 1.2);
-    expect(on.boost.amount).toBeCloseTo(BOOST_MAX - BOOST_USED_PER_SECOND * 0.5, 4);
     expect(on.rec.boostAt(0)).toBe(true);
     expect(on.rec.rawAt(30).boost).toBe(true);
     // let go: the burn ends after the minimum time
     for (let i = 0; i < 30; i++) on.stepTick({ ...held, boost: false });
     expect(on.rec.boostAt(89)).toBe(false);
     expect(on.boosting).toBe(false);
+    // hold it to the end: it still fires on the last tick
+    while (!on.done) on.stepTick(held);
+    expect(on.rec.boostAt(on.rec.length - 1)).toBe(true);
   });
   it('the guide reaches a pose sooner when it plans with boost', () => {
     const target = qFromPYR(0, 150, 0);

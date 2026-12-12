@@ -77,7 +77,7 @@ export class RoundSim {
   finalErrorDeg = NaN;
   readonly rec: Recording;
   lastEff: Effective = { pitch: 0, yaw: 0, roll: 0, ex: 0, ey: 0 };
-  /** Boost meter. Only consulted when `boostOn`; a round starts with a full meter. */
+  /** Boost timing (infinite boost, no meter). Only consulted when `boostOn`. */
   readonly boost: BoostState = makeBoost();
   /** Boost fired on the last tick. */
   boosting = false;

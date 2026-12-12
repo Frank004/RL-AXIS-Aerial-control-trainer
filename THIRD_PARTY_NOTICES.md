@@ -3,9 +3,8 @@
 ## RocketSim
 
 The air-rotation model in `src/core/physics.ts` is a TypeScript port of the air-control
-part of `Car::_UpdateAirTorque` and its constants from RocketSim. The boost meter in
-`src/core/boost.ts` (amount, drain, minimum burn, recharge) is a port of `Car::_UpdateBoost`
-and its constants. What the boost does to the car here (a rotation gain) is not from RocketSim,
+part of `Car::_UpdateAirTorque` and its constants from RocketSim. The boost timing in
+`src/core/boost.ts` (the 0.1 s minimum burn) follows `Car::_UpdateBoost` and `BOOST_MIN_TIME`. What the boost does to the car here (a rotation gain) is not from RocketSim,
 where boost is a forward force only.
 
 - Source: https://github.com/ZealanL/RocketSim

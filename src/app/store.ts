@@ -47,7 +47,7 @@ export interface Prefs {
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
   endlessLives: number;
-  /** Experimental boost: a held button turns the car faster while the meter lasts. Boosted runs stay off the records. */
+  /** Experimental boost: a held button turns the car faster, with no meter to run out. Boosted runs stay off the records. */
   boost: boolean;
 }
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
