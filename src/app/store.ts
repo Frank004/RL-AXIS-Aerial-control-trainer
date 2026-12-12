@@ -1,6 +1,6 @@
 import { DEFAULT_TUNING, type InputTuning } from '../core/input.ts';
 import type { GuideMode, Level, RoundResult } from '../core/scoring.ts';
-import { insertScore, type BoardEntry } from '../core/endless.ts';
+import { ENDLESS_LIVES, insertScore, type BoardEntry } from '../core/endless.ts';
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 import type { RollSet } from '../core/guide.ts';
@@ -45,6 +45,8 @@ export interface Prefs {
   guidePos: GuidePos;
   /** What is printed on the ball's hexagons. */
   ballSkin: BallSkin;
+  /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
+  endlessLives: number;
 }
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
 export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
@@ -57,7 +59,7 @@ const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic',
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
@@ -101,10 +103,10 @@ export const store = {
   /** Endless top scores for a guide mode, best first. Ball touches keep their own board. */
   endlessBoard(mode: GuideMode, run: RunKind = 'endless'): BoardEntry[] { return this.stats[run][mode] ?? []; },
   endlessBest(mode: GuideMode, run: RunKind = 'endless'): number { return this.endlessBoard(mode, run)[0]?.score ?? 0; },
-  /** Called once when an endless run ends. Returns its place on the board, or -1 if it missed the cut. */
-  finishEndless(log: SessionLog, waves: number): number {
+  /** Called once when an endless run ends. Returns its place on the board, or -1 if it missed the cut. An unranked run (infinite tries) is only logged. */
+  finishEndless(log: SessionLog, waves: number, ranked = true): number {
     this.stats.sessions = [log, ...this.stats.sessions].slice(0, 30);
-    if (log.score <= 0) { save(K.stats, this.stats); return -1; } // a run with no points never takes a place
+    if (log.score <= 0 || !ranked) { save(K.stats, this.stats); return -1; } // a run with no points, or an unranked one, never takes a place
     const { board, rank } = insertScore(this.endlessBoard(log.guideMode, log.run), { score: log.score, waves, level: log.level, bestStreak: log.bestStreak, date: log.date });
     this.stats[log.run ?? 'endless'][log.guideMode] = board;
     save(K.stats, this.stats);

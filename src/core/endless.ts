@@ -1,7 +1,11 @@
 import { LEVELS, type Level } from './scoring.ts';
 
-/** Misses that end an endless run. */
+/** Misses that end an endless run, by default. */
 export const ENDLESS_LIVES = 3;
+/** Tries the player can pick for a run: a few misses end it, or 0 for a run that only ends when the player stops. */
+export const ENDLESS_LIVES_OPTIONS = [ENDLESS_LIVES, 0] as const;
+/** True once the misses have used up the lives. A run with 0 lives never ends on a miss. */
+export function runOver(misses: number, lives: number): boolean { return lives > 0 && misses >= lives; }
 /** Waves played on easy, then on medium, before the run settles on hard. */
 export const ENDLESS_STAGE_WAVES = 12;
 export const ENDLESS_BOARD_SIZE = 10;

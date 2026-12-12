@@ -5,11 +5,18 @@ import { makeState, TICK_RATE } from '../src/core/physics.ts';
 import { simulateGuided } from '../src/core/guide.ts';
 import { DEFAULT_TUNING } from '../src/core/input.ts';
 import { Rng } from '../src/core/rng.ts';
-import { ENDLESS_STAGE_WAVES, endlessLevel, insertScore, type BoardEntry } from '../src/core/endless.ts';
+import { ENDLESS_LIVES, ENDLESS_STAGE_WAVES, endlessLevel, insertScore, runOver, type BoardEntry } from '../src/core/endless.ts';
 
 const run = (score: number): BoardEntry => ({ score, waves: 1, level: 'easy', bestStreak: 0, date: `d${score}` });
 
 describe('endless run', () => {
+  it('ends on the last life, and never on a miss with infinite tries', () => {
+    expect(runOver(ENDLESS_LIVES - 1, ENDLESS_LIVES)).toBe(false);
+    expect(runOver(ENDLESS_LIVES, ENDLESS_LIVES)).toBe(true);
+    expect(runOver(ENDLESS_LIVES + 5, ENDLESS_LIVES)).toBe(true);
+    for (const misses of [0, 1, 3, 1000]) expect(runOver(misses, 0)).toBe(false);
+  });
+
   it('steps from easy to medium to hard and stays there', () => {
     const n = ENDLESS_STAGE_WAVES;
     expect(endlessLevel(0)).toBe('easy');
