@@ -1103,6 +1103,66 @@ function activate(el: HTMLElement) {
   if (el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement) el.click();
   else if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) el.click();
 }
+
+/**
+ * One settings row is one choice. Up and down jump to the next row and land on
+ * the option already selected there. Left and right stay inside the row.
+ * A dropdown is its own row (left and right change it). A vertical stack is
+ * one button per press, because each option already sits on its own line.
+ */
+function groupKey(el: HTMLElement): HTMLElement {
+  const tabs = el.closest<HTMLElement>('.tabs');
+  if (tabs) return tabs;
+  const bind = el.closest<HTMLElement>('.bindrow');
+  if (bind) return bind;
+  const field = el.closest<HTMLElement>('.field');
+  if (field) return el instanceof HTMLSelectElement ? el : field;
+  const row = el.closest<HTMLElement>('.row');
+  if (row) return row;
+  return el;
+}
+function settingGroups(items: HTMLElement[]): HTMLElement[][] {
+  const groups: HTMLElement[][] = [];
+  let key: HTMLElement | null = null;
+  for (const el of items) {
+    const next = groupKey(el);
+    if (next !== key) { groups.push([]); key = next; }
+    groups[groups.length - 1].push(el);
+  }
+  return groups;
+}
+function groupFocus(group: HTMLElement[]): HTMLElement {
+  return group.find((e) => e.classList.contains('sel') || e.getAttribute('aria-pressed') === 'true') ?? group[0];
+}
+function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert: number, horiz: number): HTMLElement | null {
+  const groups = settingGroups(items);
+  if (!groups.length) return cur;
+  const here = cur;
+  let gi = here ? groups.findIndex((g) => g.includes(here)) : -1;
+  if (vert) {
+    if (gi < 0) gi = vert > 0 ? -1 : 0;
+    gi = (gi + vert + groups.length) % groups.length;
+    cur = groupFocus(groups[gi]);
+    markNav(cur);
+  } else if (!cur) {
+    gi = 0;
+    cur = groupFocus(groups[0]);
+    markNav(cur);
+  }
+  if (!cur || !horiz) return cur;
+  if (nudge(cur, horiz)) return cur;
+  const g = (gi >= 0 ? groups[gi] : null) ?? [cur];
+  if (g.length > 1) {
+    const i = Math.max(0, g.indexOf(cur));
+    cur = g[(i + horiz + g.length) % g.length];
+    markNav(cur);
+  } else {
+    const i = Math.max(0, items.indexOf(cur));
+    cur = items[(i + horiz + items.length) % items.length];
+    markNav(cur);
+  }
+  return cur;
+}
 function navigate() {
   const cycle = controller.took('cycle');
   const confirm = controller.took('confirm');
@@ -1124,9 +1184,12 @@ function navigate() {
   const vert = (dirs.down ? 1 : 0) - (dirs.up ? 1 : 0);
   const horiz = (dirs.right ? 1 : 0) - (dirs.left ? 1 : 0);
   if (vert || horiz || cycle || confirm) document.documentElement.classList.remove('touching'); // the pad or keyboard is in hand again: the ring comes back
-  if (vert) step(vert);
-  if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }
-  else if (horiz) step(horiz);
+  if (overlays[overlays.length - 1] === 'settings' && (vert || horiz)) cur = moveSettings(items, cur, vert, horiz);
+  else {
+    if (vert) step(vert);
+    if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }
+    else if (horiz) step(horiz);
+  }
   if (cycle) step(1);
   if (confirm) {
     if (cur) activate(cur);
