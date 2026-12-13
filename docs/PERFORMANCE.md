@@ -73,13 +73,14 @@ Un frame de la app dibuja varias vistas y three.js pone sus contadores a cero en
 ## Advertencias
 
 - **Los tiempos de frame solo son comparables dentro del mismo equipo y las mismas condiciones** (motor WebGL, viewport, DPR, carga de la máquina). No son los de un jugador real.
-- **Los frames de esta fase no son representativos.** Durante las mediciones la máquina estaba cargada por otros trabajos (media de carga entre 10 y 24 con 18 núcleos). Los escenarios de frames se corrieron una sola vez para validar el arnés. Las corridas representativas de antes y después se hacen en la fase B.
+- **Los frames de esta fase no son representativos.** Durante las mediciones la máquina estaba cargada por otros trabajos (media de carga entre 10 y 28 con 18 núcleos). Los escenarios de frames se corrieron solo para validar el arnés (tres veces, por cambios en el propio arnés); la tabla de abajo es la última corrida. Las corridas representativas de antes y después se hacen en la fase B.
 - **Con vsync activado, un equipo que va sobrado da 16,7 ms en todo.** Es lo que pasa aquí: el intervalo entre frames no distingue un escenario barato de uno caro. Para comparar hay que mirar el hilo principal por frame o correr con `AXIS_PERF_VSYNC=off`.
 - **La resolución dinámica esconde parte de una ralentización.** La app baja la resolución cuando los frames se alargan. La escala final se guarda con cada escenario; dos corridas con escalas distintas no se comparan.
 - **Sin opciones, Chromium sin cabeza dibuja por software** (SwiftShader). Ahí la escala de resolución cae a 0,5 y la revisión baja a unos 11 fps. Sirve como peor caso, no como referencia.
 - **Los bytes, las peticiones y los contadores del renderizador no dependen de la carga** de la máquina y son definitivos.
 - **«En el cable» es lo que envía `vite preview`**, que comprime con gzip el HTML, el JS y el CSS, pero no los modelos ni las fuentes. No se ha comprobado qué comprime el alojamiento de producción.
-- **El gzip de este documento no coincide exactamente con el que imprime Vite** (235,87 kB frente a 237,5 kB para el mismo archivo). Las comparaciones usan siempre la cifra del arnés.
+- **El gzip de este documento no coincide exactamente con el que imprime Vite.** Para los mismos archivos Vite da 233,14 kB (v0.3.0), 237,43 kB (antes) y 237,53 kB (después); el arnés, 231,49, 235,76 y 235,87 kB. Las comparaciones usan siempre la cifra del arnés. La build de v0.3.0 rehecha para medir reproduce exactamente los 850,99 kB y 233,14 kB de la versión publicada.
+- **«JS hasta el menú» cuenta solo los scripts pedidos antes de que el menú sea visible.** Un chunk que se precargue después, en un momento ocioso, se guarda aparte (`jsAfterMenu`) y no cuenta.
 
 ## Resultados de carga
 
@@ -105,17 +106,17 @@ Mediana de 10 cargas en frío, alternando antes y después tres veces seguidas c
 
 | Primera petición de modelo → menú visible | Antes (secuencial) | Después (dos a la vez) | Diferencia |
 | --- | --- | --- | --- |
-| `localhost` | 63,2 / 63,7 / 62,9 ms | 49,3 / 45,3 / 47,7 ms | unos −15 ms (−25 %) |
-| Red sintética (100 ms, 10 Mbit/s) | 918,4 / 910,6 / 915,7 ms | 767,8 / 789,2 / 770,9 ms | unos −145 ms (−16 %) |
+| `localhost` | 63,2 / 63,7 / 62,9 ms | 49,3 / 45,3 / 47,7 ms | unos −16 ms (−25 %) |
+| Red sintética (100 ms, 10 Mbit/s) | 918,4 / 910,6 / 915,7 ms | 767,8 / 789,2 / 770,9 ms | unos −139 ms (−15 %) |
 
-Desde la navegación hasta el menú, en las mismas corridas: de 125 ms a 111 ms en `localhost` y de 1416 ms a 1256 ms en la red sintética. Con solo dos modelos la ganancia es pequeña, como se esperaba. v0.3.0 dio 63,1 ms y 913 ms en una corrida suelta, igual que «antes».
+Desde la navegación hasta el menú, en las mismas corridas (media de las tres medianas): de 125 ms a 112 ms en `localhost` y de 1416 ms a 1263 ms en la red sintética. Con solo dos modelos la ganancia es pequeña, como se esperaba. v0.3.0 dio 63,1 ms y 913 ms en una corrida suelta, igual que «antes». La build «después» incluye también el cambio de fuentes, que no toca los modelos.
 
 ## Efecto de cada cambio
 
 | Cambio | Efecto medido |
 | --- | --- |
 | **Fuentes: solo subconjunto latino, solo woff2** (`src/fonts.css`) | La build publica 5 fuentes en vez de 48 (−478,65 kB). El CSS baja 7,28 kB minificado (0,95 kB gzip). **Los bytes que descarga el navegador casi no cambian** (solo el CSS): gracias a `unicode-range` ya pedía únicamente los cinco woff2 latinos. |
-| **Modelos: dos peticiones a la vez** (`Scene3D.load` en `scene.ts`) | Unos −15 ms en `localhost` y −145 ms con 100 ms de latencia. Cuesta 0,25 kB de JS minificado (0,11 kB gzip). |
+| **Modelos: dos peticiones a la vez** (`Scene3D.load` en `scene.ts`) | Unos −16 ms en `localhost` y −139 ms con 100 ms de latencia. Cuesta 0,25 kB de JS minificado (0,11 kB gzip). |
 | Sonda de medición | 0 bytes en la build normal (comprobado en cada ejecución del arnés). |
 | Importaciones con nombre de `three` en vez de `import * as THREE` | **Descartado: 0 bytes de diferencia** (860,33 kB en ambos casos). Rolldown ya elimina lo que no se usa con la importación de espacio de nombres. |
 | `build.target` (`esnext`, `es2022`) | **Descartado: 0 bytes de diferencia.** No se ha creado `vite.config.ts`. |
@@ -125,7 +126,7 @@ Desde la navegación hasta el menú, en las mismas corridas: de 125 ms a 111 ms 
 
 - **Rangos.** Todos los caracteres de los textos en inglés y español que estas familias pueden dibujar están en el subconjunto `latin` (incluidos á é í ó ú ñ ¡ ¿ º ° · × ½ – — ’ … › ↑ ↓ −). `src/fonts.css` declara las cinco caras con el mismo `unicode-range` que publica @fontsource para `latin`, para que nada cambie de fuente.
 - **Símbolos fuera del rango.** ← → ↖ ↗ ↘ ↙ ∞ □ △ ○ ● ▴ ▾ ★ ☆ ✓ ✕ no estaban en ningún subconjunto de los que se cargaban: ya salían de fuentes del sistema (en macOS, Zapf Dingbats, Menlo y la fuente del sistema) y siguen saliendo de ahí.
-- **Pesos.** Se mantienen los cinco que ya se cargaban: Saira Condensed 500 y 700, IBM Plex Sans 400 y 600, IBM Plex Mono 500. Ninguno sobra. La hoja de estilos pide además Saira 600 y Plex Sans 500 y 700, que el navegador resuelve con el peso cargado más cercano, igual que antes. Añadirlos cambiaría el aspecto y sumaría bytes.
+- **Pesos.** Se mantienen los cinco que ya se cargaban: Saira Condensed 500 y 700, IBM Plex Sans 400 y 600, IBM Plex Mono 500. Ninguno sobra. La hoja de estilos pide además Saira 600, Plex Sans 500 y 700 y Plex Mono 600, que el navegador resuelve con el peso cargado más cercano, igual que antes. Añadirlos cambiaría el aspecto y sumaría bytes.
 - **woff2.** Los tres motores de la suite (Chromium, Firefox, WebKit) cargan las cinco caras woff2. No hace falta woff.
 - **Comparación visual.** Once pantallas (menú, los tres paneles de ajustes, coches, créditos, práctica, pausa de partida, menú de Rings, selector de nivel de Rings y HUD de Rings) en inglés y español, antes y después, en los tres motores, con los lienzos 3D ocultos y las animaciones paradas. En Chromium la lista de fuentes realmente usadas por pantalla (`CSS.getPlatformFontsForNode`) es idéntica en las 22. Los píxeles son idénticos en 20 de 22 en Firefox y WebKit. Las diferencias no son de fuentes: la pausa de partida muestra el reloj de la ronda, que también cambia entre dos capturas de la misma build, y el menú de Rings difirió en Chromium en 13 píxeles del borde de una miniatura, de forma intermitente.
 - **Límite conocido.** Un texto que venga de fuera con caracteres no latinos (por ejemplo, el nombre de un mando en cirílico) se dibuja ahora con una fuente del sistema.
@@ -140,22 +141,23 @@ Desde la navegación hasta el menú, en las mismas corridas: de 125 ms a 111 ms 
 
 ## Frames y recursos GPU (validación del arnés)
 
-**No representativo: máquina cargada, una sola corrida.** Vsync activado, GPU real.
+**No representativo: máquina cargada (media de carga 28 con 18 núcleos), una sola corrida.** Vsync activado, GPU real.
 
 | Escenario | p50 ms | p95 ms | Máx. ms | Tareas largas | Hilo principal ms/frame (script) | Llamadas de dibujo | Triángulos | Geometrías | Texturas | Programas | Escala |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| menu | 16,7 | 16,7 | 16,8 | 0 | 0,81 (0,56) | 200 | 40 406 | 132 | 2 | 7 | 1 |
-| practice | 16,7 | 16,7 | 16,8 | 0 | 1,17 (0,79) | 198 | 40 214 | 132 | 2 | 7 | 1 |
-| review | 16,7 | 16,7 | 16,8 | 0 | 2,02 (1,37) | 584 | 122 378 | 133 | 2 | 10 | 1 |
-| rings-beach | 16,7 | 16,8 | 16,8 | 0 | 0,71 (0,55) | 141 | 44 514 | 169 | 2 | 11 | 1 |
-| rings-ice | 16,7 | 16,8 | 16,8 | 0 | 1,44 (1,18) | 168 | 43 946 | 196 | 2 | 11 | 1 |
-| rings-forest | 16,7 | 16,8 | 16,8 | 0 | 1,92 (1,62) | 182 | 67 282 | 207 | 2 | 12 | 1 |
-| rings-fire | 16,7 | 16,7 | 16,8 | 0 | 2,07 (1,78) | 187 | 66 454 | 209 | 2 | 12 | 1 |
+| menu | 16,7 | 16,8 | 16,8 | 0 | 0,92 (0,64) | 200 | 40 406 | 132 | 2 | 7 | 1 |
+| practice | 16,7 | 16,7 | 16,8 | 0 | 1,17 (0,77) | 198 | 40 214 | 132 | 2 | 7 | 1 |
+| review | 16,7 | 16,7 | 16,8 | 0 | 1,94 (1,30) | 584 | 122 378 | 133 | 2 | 10 | 1 |
+| rings-beach | 16,7 | 16,7 | 16,8 | 0 | 0,80 (0,64) | 141 | 44 514 | 169 | 2 | 11 | 1 |
+| rings-ice | 16,7 | 16,8 | 16,8 | 0 | 0,78 (0,62) | 168 | 43 946 | 196 | 2 | 11 | 1 |
+| rings-forest | 16,7 | 16,7 | 16,8 | 0 | 0,80 (0,65) | 182 | 67 282 | 207 | 2 | 12 | 1 |
+| rings-fire | 16,7 | 16,7 | 16,8 | 0 | 0,84 (0,68) | 187 | 66 454 | 209 | 2 | 12 | 1 |
 
-Los contadores (llamadas de dibujo, triángulos, geometrías, texturas, programas) sí son definitivos. Lo que dejan ver:
+Los contadores (llamadas de dibujo, triángulos, geometrías, texturas, programas) sí son definitivos y salieron idénticos en las tres corridas hechas. Los tiempos no: en una corrida anterior el hilo principal de `rings-fire` dio 2,07 ms por frame y en esta 0,84, sin cambio de código. Lo que se puede decir:
 
-- La **revisión** es el escenario más caro en dibujo: 584 llamadas y 122 000 triángulos por frame, casi el triple que el menú, porque dibuja el coche dos veces en dos vistas. En software es el único que baja de 15 fps. Es el primer candidato a perfilar en la fase B.
-- El coste de las recomendaciones de la guía no se ha medido por separado: haría falta instrumentar `game.ts`, que en esta fase no se toca.
+- La **revisión** es el escenario más caro en dibujo: 584 llamadas y 122 000 triángulos por frame, casi el triple que el menú, porque dibuja el coche dos veces en dos vistas. En una prueba corta por software fue el único que bajó de 15 fps. Es el primer candidato a perfilar en la fase B.
+- **Coste de las recomendaciones de la guía.** La app ya lo mide (media móvil, visible en Ajustes › Controles) y el arnés lo lee al terminar el escenario de práctica: 0,65 ms y 0,84 ms por recomendación en dos corridas, unas diez veces por segundo.
+- En los escenarios de Rings el coche cayó y reapareció entre 8 y 15 veces durante los 40 s, así que la simulación, la cámara y los avisos trabajan todo el rato.
 
 ### Ciclos de mapa
 
@@ -166,9 +168,9 @@ Veinte ciclos por los cuatro mapas (80 cambios) tras el calentamiento:
 | Geometrías | 226 | 226 | 226 | 226 | no |
 | Texturas | 2 | 2 | 2 | 2 | no |
 | Programas | 15 | 15 | 15 | 15 | no |
-| Montón de JS | 9,38 MB | 10,07 MB | 9,38 MB | 10,12 MB | no |
+| Montón de JS | 9,29 MB | 10,08 MB | 9,29 MB | 10,09 MB | no |
 
-Los recursos GPU no crecen: el criterio de aceptación de los veinte ciclos se cumple en la rama actual. El montón de JS sube unos 0,6 MB en los primeros ocho ciclos y se estabiliza alrededor de 10,0–10,1 MB. Dos corridas dieron el mismo perfil. No hay fuga de GPU que corregir (coincide con H-07: «no se confirmó una fuga GPU»).
+Los recursos GPU no crecen: el criterio de aceptación de los veinte ciclos se cumple en la rama actual. El montón de JS sube unos 0,7 MB en los primeros ocho ciclos y después casi se detiene (de 9,97 a 10,08 MB en los doce siguientes). Tres corridas dieron el mismo perfil. Con el criterio del arnés no cuenta como crecimiento sostenido, pero conviene repetirlo con más ciclos en la fase B. No hay fuga de GPU que corregir (coincide con H-07: «no se confirmó una fuga GPU»).
 
 ## De qué está hecho el bundle
 
@@ -215,7 +217,7 @@ Lo que hay que resolver antes, porque hoy ata Rings al arranque:
 | `import()` de Rings sin mover `formatRingsTime` | 224,19 kB | 4 | −5,0 % | −3,2 % |
 | `import()` de Rings moviendo `formatRingsTime` | **214,56 kB** | 4 | **−9,0 %** | **−7,3 %** |
 
-En la segunda variante salen del arranque 74,5 kB minificados (26,3 kB gzip) en tres chunks: vista 34,4 kB, núcleo 30,0 kB e interfaz 10,1 kB. Rolldown parte además lo compartido en chunks propios (`three.core` 62,6 kB gzip, `i18n` 21,9 kB, `boost` 2,4 kB), de ahí los cuatro archivos. Unirlos en uno daría 213,9 kB: 0,3 % más, que no justifica configurar el troceado.
+En la segunda variante salen del arranque 74,5 kB minificados (26,3 kB gzip) en tres chunks: vista 34,4 kB, núcleo 30,0 kB e interfaz 10,1 kB. Rolldown parte además lo compartido en chunks propios (`three.core` 62,6 kB gzip, `i18n` 21,9 kB, `boost` 2,4 kB), de ahí los cuatro archivos. Unirlos en uno daría 213,9 kB, un 0,3 % menos: no justifica configurar el troceado.
 
 ### 2. ¿Se alcanza el 20 %?
 
@@ -227,9 +229,10 @@ Qué más se ha medido o estimado:
 | --- | --- | --- | --- |
 | Sustituir `GLTFLoader` por un lector mínimo de los `.glb` propios | hasta 19,1 kB (−8,1 %) | Medido con un sustituto vacío: es una cota superior. Un lector real costaría 1–2 kB. | Medio: los `.glb` los genera `npm run cars`, pero hay que cubrir materiales y nombres de malla. Cambia `scene.ts`. |
 | Cargar bajo demanda el idioma que no se usa | unos 4,5 kB (−1,9 %) | Estimado: la mitad del gzip aislado de `i18n.ts`. Sin experimento. | Bajo-medio: el cambio de idioma pasa a ser asíncrono. |
-| Rings + `GLTFLoader` + idioma | unos 191 kB, **−17,5 % frente a v0.3.0** | Suma de lo anterior, sin build conjunta. | — |
+| Rings + `GLTFLoader` | **195,10 kB: −15,7 % frente a v0.3.0** (−17,3 % frente a la rama) | Medido en una build conjunta (Rings con `import()` y el sustituto vacío del cargador). Sigue siendo cota superior. | — |
+| Rings + `GLTFLoader` + idioma | unos 190,6 kB, −17,7 % frente a v0.3.0 | La build anterior menos la estimación del idioma. | — |
 
-Ni sumando las tres palancas se llega al 20 %. Haría falta además sacar del arranque otros 6 kB gzip de interfaz que no se ve en el menú (revisión, guía, ajustes), cosa que no se ha medido. La recomendación es hacer la separación de Rings, medirla, y decidir con ese dato si merece la pena el lector de `.glb`. Si la meta no se alcanza, se entregan las mediciones y la explicación, como pide la tarea.
+Ni sumando las tres palancas se llega al 20 %. Haría falta además sacar del arranque otros 5–6 kB gzip de interfaz que no se ve en el menú (revisión, guía, ajustes), cosa que no se ha medido. La recomendación es hacer la separación de Rings, medirla, y decidir con ese dato si merece la pena el lector de `.glb`. Si la meta no se alcanza, se entregan las mediciones y la explicación, como pide la tarea.
 
 ### 3. Frames antes y después
 
