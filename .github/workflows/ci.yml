@@ -75,9 +75,15 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose --exit-code 1 .'
 
   e2e:
-    name: End-to-end (Playwright)
+    # One job per browser: a hosted runner has no GPU, so WebGL is software-rendered and one browser
+    # alone takes most of twenty minutes. The first run with all three in one job timed out.
+    name: End-to-end (Playwright, ${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,16 +93,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps
-      - run: npm run test:e2e
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:e2e -- --project=${{ matrix.browser }}
       # The same build served with the headers of vercel.json (docs/SECURITY_HEADERS.md). After the
       # suite above, never beside it: both rebuild dist/.
-      - run: npm run test:e2e:headers
+      - run: npm run test:e2e:headers -- --project=${{ matrix.browser }}
       - name: Upload Playwright report
-        if: failure()
+        # Also after a timeout (a cancelled step), which is when the report is most needed.
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}
           path: |
             tests/.artifacts/
           if-no-files-found: ignore
