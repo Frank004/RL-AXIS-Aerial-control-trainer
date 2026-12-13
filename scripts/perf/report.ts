@@ -33,7 +33,7 @@ function summary(dir: string): string {
   if (load) {
     const kinds = Object.entries(load.toMenu.byKind as Record<string, Json>);
     out.push('## Load: what the menu needs', '',
-      `JavaScript to reach the menu: **${kB(load.jsToMenu.gzipBytes)} kB gzip** (${kB(load.jsToMenu.rawBytes)} kB minified, ${kB(load.jsToMenu.brotliBytes)} kB brotli) in ${load.jsToMenu.requests} file(s).`, '',
+      `JavaScript to reach the menu: **${kB(load.jsToMenu.gzipBytes)} kB gzip** (${kB(load.jsToMenu.rawBytes)} kB minified, ${kB(load.jsToMenu.brotliBytes)} kB brotli) in ${load.jsToMenu.requests} file(s).${load.jsAfterMenu?.requests ? ` Fetched after the menu was up, not counted: ${load.jsAfterMenu.requests} script(s), ${kB(load.jsAfterMenu.gzipBytes)} kB gzip.` : ''}`, '',
       table(['Type', 'Requests', 'On the wire kB', 'Raw kB', 'gzip kB', 'brotli kB'], [
         ...kinds.map(([k, t]) => [k, t.requests, kB(t.wireBytes), kB(t.rawBytes), kB(t.gzipBytes), kB(t.brotliBytes)]),
         ['**total**', load.toMenu.total.requests, kB(load.toMenu.total.wireBytes), kB(load.toMenu.total.rawBytes), kB(load.toMenu.total.gzipBytes), kB(load.toMenu.total.brotliBytes)],
@@ -56,6 +56,8 @@ function summary(dir: string): string {
       `Renderer: ${frames.scenarios[0]?.env.glRenderer}. Viewport ${frames.scenarios[0]?.page.viewport.join('×')}, DPR ${frames.scenarios[0]?.page.devicePixelRatio}, settings: ${frames.scenarios[0]?.page.prefs}.`, '',
       table(['Scenario', 'Frames', 'p50 ms', 'p95 ms', 'max ms', 'fps', 'Frames > 50 ms', 'Long tasks (n / total ms)', 'Main thread ms/frame (of which script)', 'Draw calls p50 / max', 'Triangles p50', 'Geometries', 'Textures', 'Programs', 'Resolution scale'],
         frames.scenarios.map((s: Json) => [s.name, s.frameMs.n, s.frameMs.p50, s.frameMs.p95, s.frameMs.max, s.fps, s.framesOver50ms, `${s.longTasks.count} / ${s.longTasks.totalMs}`, s.mainThread ? `${s.mainThread.taskMsPerFrame} (${s.mainThread.scriptMsPerFrame})` : '–', `${s.drawCallsPerFrame.p50} / ${s.drawCallsPerFrame.max}`, s.trianglesPerFrame.p50, s.memory.geometries, s.memory.textures, s.memory.programs, s.env.dynamicResolutionScale])), '',
+      'What each scenario was seen doing when it ended:', '',
+      ...frames.scenarios.filter((s: Json) => Object.keys(s.observed ?? {}).length).map((s: Json) => `- ${s.name}: ${Object.entries(s.observed).map(([k, v]) => `${k} ${v}`).join(', ')}`), '',
       'Frame times are comparable only between runs on the same machine under the same conditions. With vsync on, a machine that keeps up reports the refresh interval (16.7 ms at 60 Hz) whatever the frame costs: read the main-thread column, or run with AXIS_PERF_VSYNC=off. The app lowers its render resolution when frames run long (last column), which hides part of any slowdown.', '');
   }
   if (cycles) {

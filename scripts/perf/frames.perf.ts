@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import { act, openApp, setShortTimer, startMatch, startPractice, startRings, waitForResult } from '../../tests/helpers/app.ts';
+import { act, openApp, openSettings, setShortTimer, startMatch, startPractice, startRings, waitForResult } from '../../tests/helpers/app.ts';
 import { GAMEPAD_INIT_SCRIPT, frames } from '../../tests/helpers/gamepad.ts';
 import type { PerfEnv, PerfMemory, PerfProbe } from '../../src/app/perf-probe.ts';
 import { CYCLES, DIST, MEASURE_S, PROBE_DIST, WARMUP_S, hostInfo, stats, writeResult, type Stats } from './lib.ts';
@@ -34,6 +34,7 @@ interface Scenario {
   memory: PerfMemory;
   env: PerfEnv;
   page: PageInfo;
+  observed: Record<string, string>;
 }
 interface PageInfo { userAgent: string; viewport: [number, number]; devicePixelRatio: number; hardwareConcurrency: number; language: string; prefs: string; reducedMotion: boolean }
 
@@ -89,7 +90,9 @@ async function pageInfo(page: Page): Promise<PageInfo> {
   }));
 }
 
-async function measure(page: Page, name: string, description: string, loopReplay = false): Promise<void> {
+/** `observed` reads, after the measurement, what the scenario really did (deaths, guide cost...), so its description can be checked. */
+async function measure(page: Page, name: string, description: string, o: { loopReplay?: boolean; observed?: () => Promise<Record<string, string>> } = {}): Promise<void> {
+  const loopReplay = o.loopReplay ?? false;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const counters = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value])) as Record<string, number>;
@@ -113,6 +116,7 @@ async function measure(page: Page, name: string, description: string, loopReplay
     trianglesPerFrame: stats(s.triangles),
     ...probe,
     page: await pageInfo(page),
+    observed: (await o.observed?.()) ?? {},
   });
 }
 
@@ -125,7 +129,17 @@ test.describe('frame scenarios', () => {
   test('practice with guide', async ({ page }) => {
     await openApp(page);
     await startPractice(page);
-    await measure(page, 'practice', 'Free practice with the stick guide on (default guide mode), no input.');
+    // The guide recomputes its recommendation about ten times a second whether or not anything is pressed.
+    await measure(page, 'practice', 'Free practice with the stick guide on (default guide mode), no input.', {
+      observed: async () => {
+        // The app times its own recommendation (a running average) and shows it in Settings › Controls.
+        await act(page, 'practice', 'pause').click();
+        await expect(act(page, 'overlay', 'settings')).toBeVisible(); // openSettings looks for this button without waiting
+        await openSettings(page, 'controls');
+        await expect(page.locator('#d-ms')).toHaveText(/ms$/); // filled on the next frame
+        return { guideRecommendationCost: await page.locator('#d-ms').innerText(), error: await page.locator('#p-err').innerText() };
+      },
+    });
   });
 
   test('review', async ({ page }) => {
@@ -136,7 +150,7 @@ test.describe('frame scenarios', () => {
     await act(page, 'result', 'review').click();
     await expect(page.locator('#review h2')).toBeVisible();
     await act(page, 'review', 'rev-play').click();
-    await measure(page, 'review', 'Review of a missed 2 s round: attempt and correction side by side, replay looping at 0.5×.', true);
+    await measure(page, 'review', 'Review of a missed 2 s round: attempt and correction side by side, replay looping at 0.5×.', { loopReplay: true });
   });
 
   for (const map of MAPS) {
@@ -144,7 +158,9 @@ test.describe('frame scenarios', () => {
       await openApp(page);
       await startRings(page, map);
       await page.keyboard.down('KeyW'); // drives off the platform, falls, respawns and goes again: sim, camera and banners all run
-      await measure(page, `rings-${map}`, `Rings on ${map}, level 1, throttle held: the car leaves the platform, falls, respawns, repeatedly.`);
+      await measure(page, `rings-${map}`, `Rings on ${map}, level 1, throttle held: the car leaves the platform, falls, respawns, repeatedly.`, {
+        observed: async () => ({ deaths: await page.locator('#r-deaths').innerText(), level: await page.locator('#r-level').innerText(), clock: await page.locator('#r-time').innerText() }),
+      });
       await page.keyboard.up('KeyW');
     });
   }

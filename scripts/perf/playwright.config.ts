@@ -29,6 +29,7 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     viewport: VIEWPORT,
     deviceScaleFactor: 1,
+    actionTimeout: 30_000, // a click that cannot land fails here, not at the 15 minute test timeout
     launchOptions: { args: BROWSER_ARGS },
   },
   projects: [

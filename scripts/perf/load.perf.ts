@@ -12,14 +12,29 @@ type Kind = 'document' | 'script' | 'stylesheet' | 'font' | 'model' | 'image' | 
 const KIND_BY_EXT: Record<string, Kind> = { '.html': 'document', '.js': 'script', '.css': 'stylesheet', '.woff2': 'font', '.woff': 'font', '.glb': 'model', '.svg': 'image', '.jpg': 'image', '.png': 'image' };
 const kindOf = (pathname: string): Kind => (pathname.endsWith('/') ? 'document' : KIND_BY_EXT[path.extname(pathname)] ?? 'other');
 
-interface Resource { path: string; kind: Kind; wireBytes: number; contentEncoding: string; rawBytes: number; gzipBytes: number; brotliBytes: number }
+interface Resource {
+  path: string; kind: Kind; wireBytes: number; contentEncoding: string; rawBytes: number; gzipBytes: number; brotliBytes: number;
+  /** The request left before the menu was visible. False for what the page fetches afterwards (late fonts, anything preloaded at idle). */
+  beforeMenu: boolean;
+}
 interface Totals { requests: number; wireBytes: number; rawBytes: number; gzipBytes: number; brotliBytes: number }
+type MenuWindow = Window & { __menuAt?: number };
+
+/** Stamps the moment the menu becomes visible, on the page's own clock. */
+function MENU_CLOCK_INIT_SCRIPT() {
+  const w = window as unknown as MenuWindow;
+  new MutationObserver(() => {
+    const menu = document.getElementById('menu');
+    if (menu && !menu.hidden && w.__menuAt === undefined) w.__menuAt = performance.now();
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+}
 
 /** Everything the page requests until the menu is up and the network has gone quiet. */
 async function resourcesToMenu(browser: Browser, lang: 'en' | 'es'): Promise<Resource[]> {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.addInitScript(GAMEPAD_INIT_SCRIPT); // a real controller on this machine must not press anything
+  await page.addInitScript(MENU_CLOCK_INIT_SCRIPT);
   await page.addInitScript((l) => { if (l !== 'en') localStorage.setItem('axis.prefs.v1', JSON.stringify({ lang: l })); }, lang);
   const cdp = await context.newCDPSession(page);
   await cdp.send('Network.enable');
@@ -37,6 +52,11 @@ async function resourcesToMenu(browser: Browser, lang: 'en' | 'es'): Promise<Res
   await page.waitForTimeout(1000); // fonts requested by late text
   await page.evaluate(() => document.fonts.ready);
   await page.waitForLoadState('networkidle');
+  // When each request started, against the moment the menu showed. The document itself is the navigation, at 0.
+  const clock = await page.evaluate(() => ({
+    menuAt: (window as unknown as MenuWindow).__menuAt ?? Infinity,
+    started: Object.fromEntries(performance.getEntriesByType('resource').map((e) => [e.name, e.startTime])),
+  }));
 
   const out: Resource[] = [];
   for (const r of seen.values()) {
@@ -44,7 +64,7 @@ async function resourcesToMenu(browser: Browser, lang: 'en' | 'es'): Promise<Res
     // Compressed sizes are computed here from the body, so they do not depend on what the preview server chooses to send.
     const body = Buffer.from(await (await fetch(r.url)).arrayBuffer());
     const pathname = new URL(r.url).pathname;
-    out.push({ path: pathname, kind: kindOf(pathname), wireBytes: r.wire, contentEncoding: r.encoding, rawBytes: body.length, gzipBytes: gzipSync(body).length, brotliBytes: brotliCompressSync(body).length });
+    out.push({ path: pathname, kind: kindOf(pathname), wireBytes: r.wire, contentEncoding: r.encoding, rawBytes: body.length, gzipBytes: gzipSync(body).length, brotliBytes: brotliCompressSync(body).length, beforeMenu: (clock.started[r.url] ?? 0) <= clock.menuAt });
   }
   await context.close();
   return out.sort((a, b) => a.kind.localeCompare(b.kind) || a.path.localeCompare(b.path));
@@ -78,13 +98,18 @@ function distInventory(dir: string): Record<string, { files: number; bytes: numb
 test('bytes and requests to reach the menu', async ({ browser }) => {
   const en = await resourcesToMenu(browser, 'en');
   const es = await resourcesToMenu(browser, 'es');
-  const scripts = en.filter((r) => r.kind === 'script');
+  // A script fetched after the menu is up (a chunk preloaded at idle, say) is not needed to reach the menu.
+  // Fonts are: the menu's own text asks for them, a moment after it shows.
+  const late = (r: Resource) => r.kind === 'script' && !r.beforeMenu;
+  const scripts = en.filter((r) => r.kind === 'script' && r.beforeMenu);
+  const needed = en.filter((r) => !late(r)), neededEs = es.filter((r) => !late(r));
   writeResult('load', {
     host: { ...hostInfo(), browser: `${browser.browserType().name()} ${browser.version()}` },
     /** The acceptance metric of AXIS-07: gzip size of every script requested before the menu shows. */
     jsToMenu: { ...totals(scripts), files: scripts.map((r) => r.path) },
-    toMenu: { total: totals(en), byKind: byKind(en), resources: en },
-    toMenuSpanish: { total: totals(es), byKind: byKind(es), fonts: es.filter((r) => r.kind === 'font').map((r) => r.path) },
+    jsAfterMenu: { ...totals(en.filter(late)), files: en.filter(late).map((r) => r.path) },
+    toMenu: { total: totals(needed), byKind: byKind(needed), resources: en },
+    toMenuSpanish: { total: totals(neededEs), byKind: byKind(neededEs), fonts: es.filter((r) => r.kind === 'font').map((r) => r.path) },
     dist: distInventory(DIST),
   });
 });
@@ -94,13 +119,7 @@ interface LoadTiming { navToMenuMs: number; modelsStartMs: number; modelsFetched
 /** One cold load. Times are `performance.now()` of the page, so they start at navigation. */
 async function timeLoad(page: Page): Promise<LoadTiming> {
   await page.addInitScript(GAMEPAD_INIT_SCRIPT);
-  await page.addInitScript(() => {
-    const w = window as unknown as { __menuAt?: number };
-    new MutationObserver(() => {
-      const menu = document.getElementById('menu');
-      if (menu && !menu.hidden && w.__menuAt === undefined) w.__menuAt = performance.now();
-    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-  });
+  await page.addInitScript(MENU_CLOCK_INIT_SCRIPT);
   await page.goto('/');
   await expect(page.locator('#menu')).toBeVisible();
   return page.evaluate(() => {
