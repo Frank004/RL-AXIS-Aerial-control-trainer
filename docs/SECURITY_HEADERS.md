@@ -36,7 +36,7 @@ Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GL
 
 | Recurso | Cómo se carga | Evidencia | Directiva |
 |---|---|---|---|
-| 1 script (`/assets/index-*.js`) | `<script type="module" src>` | `dist/index.html`. Sin scripts inline, sin `import()` dinámico, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
+| 2 scripts (`/assets/index-*.js` y, desde AXIS-07, `/assets/rings-*.js`) | `<script type="module" src>` el primero; el segundo con un único `import()` dinámico del mismo origen (`src/app/rings/lazy.ts`), que Vite envuelve con su ayudante de precarga; la lista de dependencias del chunk está vacía, así que el ayudante no crea ningún `<link rel="modulepreload">` y solo llama a `import()` | `dist/index.html`. Sin scripts inline, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
 | 1 hoja de estilos (`/assets/index-*.css`) | `<link rel="stylesheet">` | `dist/index.html`. No hay elementos `<style>` en el HTML ni creados por código | `style-src 'self'` |
 | 5 atributos `style="…"` escritos en plantillas | el texto fijo de la plantilla `html` se analiza con `innerHTML` de un `<template>` (`src/app/dom.ts`) | `src/app/ui-views.ts:113`, `:136`, `:166`; `src/app/game.ts:535`, `:780` | `style-src-attr 'unsafe-inline'` |
 | Estilos puestos desde código (`el.style.width`, `style.setProperty('--map-accent', …)`, etc.) | CSSOM | `game.ts`, `rings-ui.ts` | Ninguna: CSP no restringe el CSSOM |
