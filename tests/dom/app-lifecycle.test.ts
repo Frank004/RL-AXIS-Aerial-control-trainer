@@ -1,0 +1,455 @@
+import indexHtml from '../../index.html?raw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { manualFrames, trackListeners, type Frames } from './lifecycle-helpers.ts';
+import { createApp, type App } from '../../src/app/game.ts';
+import { controller } from '../../src/app/controller.ts';
+import { createRingsRuntime, type RingsFrame, type RingsWorldLike } from '../../src/app/rings/index.ts';
+import { S, type SceneApi } from '../../src/app/state.ts';
+import { store } from '../../src/app/store.ts';
+import { startMatch } from '../../src/app/modes/arcade.ts';
+import { getLang, t } from '../../src/app/i18n.ts';
+import { RingsSim, formatRingsTime, type RingsConfig, type RingsEvent } from '../../src/core/rings/index.ts';
+
+/**
+ * AXIS-06: the whole app, started and stopped in a DOM without WebGL. The 3D scene and the Rings
+ * world are stand-ins (the two replaceable parts `createApp` and `createRingsRuntime` accept);
+ * everything else is the real thing: state, screens, overlays, modes, actions, the frame loop.
+ *
+ * Animation frames are driven by hand, so "one frame loop" is a count. The same start/stop cycle
+ * runs against the real renderer in tests/e2e/lifecycle.spec.ts.
+ */
+const PAGE = /<body>([\s\S]*)<\/body>/.exec(indexHtml)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+/** A scene that draws nothing. `load` resolves when the test says so. */
+function fakeScene() {
+  const loads: { finish(): void; fail(): void }[] = [];
+  const calls = { dispose: 0, made: 0 };
+  const make = (): SceneApi => {
+    calls.made++;
+    const base: Record<string, unknown> = {
+      scene: new THREE.Scene(),
+      motion: true,
+      resolutionScale: 1,
+      load: (onProgress: (done: number, total: number, label: 'cars' | 'arena') => void) => new Promise<void>((resolve, reject) => {
+        loads.push({ finish: () => { onProgress(3, 3, 'arena'); resolve(); }, fail: () => reject(new Error('models unavailable')) });
+      }),
+      ballAnchor: () => null,
+      dispose: () => { calls.dispose++; },
+    };
+    // Every other member of the scene is a setter the app calls and forgets: accept it and do nothing.
+    return new Proxy(base, { get: (o, k: string) => (k in o ? o[k] : () => undefined) }) as unknown as SceneApi;
+  };
+  return { make, loads, calls };
+}
+
+const FRAME: RingsFrame = { playerPos: [0, 0, 0], playerQuat: [0, 0, 0, 1], camPos: [0, 5, -10], camLook: [0, 0, 0], fov: 58 };
+function fakeWorld() {
+  const calls = { dispose: 0, active: [] as boolean[] };
+  const world: RingsWorldLike = {
+    setActive: (on) => { calls.active.push(on); },
+    setLowDetail: () => {},
+    sync: () => FRAME,
+    dispose: () => { calls.dispose++; },
+  };
+  return { world, calls };
+}
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const act = (section: string, name: string, v?: string) => $(section).querySelector<HTMLElement>(`[data-act="${name}"]${v === undefined ? '' : `[data-v="${v}"]`}`)!;
+const key = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+let frames: Frames;
+let scene: ReturnType<typeof fakeScene>;
+let world: ReturnType<typeof fakeWorld>;
+/** Events the next Rings frame hands to the app, in place of the simulation's own. */
+let ringsEvents: RingsEvent[] = [];
+let app: App;
+
+function makeApp(): App {
+  return createApp({
+    makeScene: scene.make,
+    makeRings: (s) => createRingsRuntime(s.scene, {
+      makeWorld: () => world.world,
+      makeSim: (cfg: RingsConfig) => {
+        const sim = new RingsSim(cfg);
+        const drain = sim.drainEvents.bind(sim);
+        sim.drainEvents = () => (ringsEvents.length ? ringsEvents.splice(0) : drain());
+        return sim;
+      },
+    }),
+  });
+}
+/** Start the app and let its models "load": it lands on the main menu. */
+async function start() {
+  app.init();
+  scene.loads[scene.loads.length - 1].finish();
+  await settle();
+  frames.step(2);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  store.resetProfile(); store.resetStats();
+  Object.assign(store.prefs, { lang: 'en', reducedMotion: true, ringsMap: 'beach', ringsMode: 'normal', ringsStartLevel: 1, level: 'easy', guideMode: 'learn', timerSec: 0 });
+  document.body.innerHTML = PAGE;
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [null, null, null, null] });
+  // happy-dom has no canvas drawing and no layout: the stick instruments get a context that accepts
+  // anything, and focusing an element does not need to scroll to it.
+  const ctx = new Proxy({}, { get: () => () => undefined });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+  if (!('scrollIntoView' in Element.prototype)) Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => {} });
+  frames = manualFrames();
+  scene = fakeScene();
+  world = fakeWorld();
+  ringsEvents = [];
+  app = makeApp();
+});
+afterEach(() => {
+  app.dispose();
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+describe('app init and dispose', () => {
+  it('starts on the loading screen and lands on the menu when the models are in', async () => {
+    app.init();
+    expect(app.running).toBe(true);
+    expect($('ui').dataset.screen).toBe('loading');
+    expect($('loading').hidden).toBe(false);
+    expect($('menu').hidden).toBe(true);
+    scene.loads[0].finish();
+    await settle();
+    expect($('ui').dataset.screen).toBe('menu');
+    expect($('loading').hidden).toBe(true);
+    expect(act('menu', 'start')).not.toBeNull();
+    expect(document.title).toBe(`AXIS — ${t('app.subtitle')}`);
+  });
+
+  it('init twice is one app: one scene, one frame loop, one set of listeners', async () => {
+    const win = trackListeners(window), doc = trackListeners(document), ui = trackListeners($('ui'));
+    app.init();
+    const once = [win.live, doc.live, ui.live];
+    app.init();
+    app.init();
+    expect([win.live, doc.live, ui.live]).toEqual(once);
+    expect(scene.calls.made).toBe(1);
+    expect(frames.queue.size).toBe(1);
+    frames.step(5);
+    expect(frames.queue.size).toBe(1);
+  });
+
+  it('start and stop, five times over: listeners and the frame loop never pile up, and nothing is left after a stop', async () => {
+    const targets = [trackListeners(window), trackListeners(document), trackListeners($('ui')), trackListeners($('load-retry'))];
+    const live = () => targets.map((x) => x.live);
+    let once: number[] | null = null;
+    for (let i = 0; i < 5; i++) {
+      await start();
+      once ??= live();
+      expect(live(), `listeners after start ${i + 1}`).toEqual(once);
+      expect(once.every((n) => n > 0)).toBe(true);
+      expect(frames.queue.size, `frame loops after start ${i + 1}`).toBe(1);
+      frames.step(10);
+      expect(frames.queue.size).toBe(1);
+      expect($('ui').dataset.screen).toBe('menu');
+
+      app.dispose();
+      expect(app.running).toBe(false);
+      expect(live(), `listeners after stop ${i + 1}`).toEqual([0, 0, 0, 0]);
+      expect(frames.queue.size, `frames after stop ${i + 1}`).toBe(0);
+      app.dispose(); // twice: nothing more
+      expect(scene.calls.dispose).toBe(i + 1);
+      expect(world.calls.dispose).toBe(i + 1);
+      frames.step(3);
+      expect(frames.queue.size).toBe(0);
+    }
+    expect(scene.calls.made).toBe(5);
+  });
+
+  it('a stop puts the page back in its loading state and drops what the app had hooked', async () => {
+    await start();
+    act('menu', 'settings').click();
+    expect($('overlay').hidden).toBe(false);
+    const onSaveError = store.onSaveError;
+    expect(onSaveError).not.toBeNull();
+
+    app.dispose();
+    expect($('loading').hidden).toBe(false);
+    for (const id of ['menu', 'hud', 'practice', 'padpanel', 'result', 'summary', 'review', 'overlay']) {
+      expect($(id).hidden, id).toBe(true);
+      expect($(id).childNodes.length, id).toBe(0);
+    }
+    expect($('ui').dataset.screen).toBeUndefined();
+    expect(store.onSaveError).toBeNull();
+    expect(controller.onChange).toBeNull();
+    expect(controller.onDisconnect).toBeNull();
+  });
+
+  it('after a stop nothing reacts; after the next start one click is one action', async () => {
+    await start();
+    app.dispose();
+    key('keydown', 'KeyX');
+    window.dispatchEvent(new Event('blur'));
+    $('ui').dispatchEvent(new Event('click', { bubbles: true }));
+    frames.step(3);
+    expect($('menu').childNodes.length).toBe(0);
+    key('keyup', 'KeyX');
+
+    for (let i = 0; i < 3; i++) { await start(); app.dispose(); }
+    await start();
+    act('menu', 'settings').click();
+    act('overlay', 'set-tab', 'interface').click();
+    act('overlay', 'lang').click(); // with a listener registered twice this would toggle back
+    expect(getLang()).toBe('es');
+    expect(document.documentElement.lang).toBe('es');
+    expect(document.title).toBe(`AXIS — ${t('app.subtitle')}`);
+    act('overlay', 'lang').click();
+    expect(getLang()).toBe('en');
+  });
+
+  it('a stop while the models are loading: the load that finishes later shows nothing', async () => {
+    app.init();
+    app.dispose();
+    scene.loads[0].finish();
+    await settle();
+    expect($('menu').hidden).toBe(true);
+    expect($('menu').childNodes.length).toBe(0);
+    expect($('loading').hidden).toBe(false);
+    expect(frames.queue.size).toBe(0);
+
+    // ...and neither does one that fails later: no error card from a run that is gone.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    app.init();
+    app.dispose();
+    scene.loads[1].fail();
+    await settle();
+    expect($('load-error').hidden).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+
+    await start();
+    expect($('ui').dataset.screen).toBe('menu');
+  });
+
+  it('a failed load offers a retry, and the retry works', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    app.init();
+    scene.loads[0].fail();
+    await settle();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect($('load-error').hidden).toBe(false);
+    expect($('load-retry').hidden).toBe(false);
+    $('load-retry').click();
+    expect($('load-error').hidden).toBe(true);
+    scene.loads[1].finish();
+    await settle();
+    expect($('ui').dataset.screen).toBe('menu');
+  });
+});
+
+describe('binding captures and the app', () => {
+  const openControls = () => { act('menu', 'settings').click(); act('overlay', 'set-tab', 'controls').click(); };
+
+  it('Escape cancels a capture: its listener and loop are gone and the settings work again', async () => {
+    await start();
+    openControls();
+    const win = trackListeners(window);
+    const loop = frames.queue.size;
+    act('overlay', 'bind-pad', 'boost').click();
+    expect(controller.capturing).toBe(true);
+    expect($('cap-status').textContent).toBe(`${t('dev.none')} (Esc)`);
+    expect(win.live).toBe(1);
+    expect(frames.queue.size).toBe(loop + 1);
+    act('overlay', 'set-tab', 'interface').click(); // ignored while capturing
+    expect(act('overlay', 'set-tab', 'controls').getAttribute('aria-selected')).toBe('true');
+
+    key('keydown', 'Escape');
+    await settle();
+    expect(controller.capturing).toBe(false);
+    expect(win.live).toBe(0);
+    expect(frames.queue.size).toBe(loop);
+    expect($('cap-status').textContent).toBe(t('set.keys'));
+    act('overlay', 'set-tab', 'interface').click();
+    expect(act('overlay', 'set-tab', 'interface').getAttribute('aria-selected')).toBe('true');
+    frames.step(3);
+    expect(frames.queue.size).toBe(loop);
+  });
+
+  it('a key capture cancelled with Escape leaves the binding and the screen as they were', async () => {
+    await start();
+    openControls();
+    const before = store.profile.keys.boost;
+    const win = trackListeners(window);
+    act('overlay', 'bind-key', 'boost').click();
+    expect($('cap-status').textContent).toBe(t('set.capture.key'));
+    expect(win.live).toBe(1);
+    key('keydown', 'Escape');
+    await settle();
+    expect(win.live).toBe(0);
+    expect(store.profile.keys.boost).toBe(before);
+    expect($('overlay').hidden).toBe(false);
+    expect($('cap-status').textContent).toBe(t('set.keys'));
+
+    act('overlay', 'bind-key', 'boost').click();
+    key('keydown', 'KeyG');
+    await settle();
+    expect(store.profile.keys.boost).toBe('KeyG');
+    expect(controller.capturing).toBe(false);
+  });
+
+  it('stopping the app during a capture ends it: no listener, no loop, and the next start is usable', async () => {
+    await start();
+    openControls();
+    const win = trackListeners(window);
+    const saved = JSON.stringify(store.profile.pad);
+    act('overlay', 'bind-pad', 'boost').click();
+    expect(controller.capturing).toBe(true);
+
+    app.dispose();
+    await settle();
+    expect(controller.capturing).toBe(false);
+    expect(win.live).toBe(0);
+    expect(frames.queue.size).toBe(0);
+    expect(JSON.stringify(store.profile.pad)).toBe(saved);
+    expect($('overlay').childNodes.length).toBe(0); // the cancelled capture did not redraw a screen that is gone
+
+    await start();
+    openControls();
+    act('overlay', 'set-tab', 'gameplay').click();
+    expect(act('overlay', 'set-tab', 'gameplay').getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+describe('switching modes', () => {
+  const visible = () => ['loading', 'menu', 'hud', 'practice', 'padpanel', 'result', 'summary', 'review', 'overlay'].filter((id) => !$(id).hidden);
+  const toMenu = () => { key('keydown', 'Escape'); key('keyup', 'Escape'); frames.step(); act('overlay', 'menu').click(); frames.step(); };
+
+  it('each mode shows its own sections and leaves nothing of the previous one behind', async () => {
+    await start();
+    expect(visible()).toEqual(['menu']);
+
+    act('menu', 'practice').click();
+    frames.step(2);
+    expect($('ui').dataset.screen).toBe('practice');
+    expect(visible()).toEqual(['practice', 'padpanel']);
+    expect(S.round).toBeNull();
+    expect(S.match).toBeNull();
+
+    toMenu();
+    expect(visible()).toEqual(['menu']);
+    act('menu', 'start').click();
+    frames.step(2);
+    expect($('ui').dataset.screen).toBe('arcade');
+    expect(visible()).toEqual(['hud', 'padpanel']);
+    expect($('h-round').textContent).toBe('1/10');
+    expect(S.match).not.toBeNull();
+
+    toMenu();
+    expect(S.match).toBeNull();
+    expect(S.round).toBeNull();
+    act('menu', 'rings').click();
+    expect(visible()).toEqual(['menu', 'overlay']);
+    act('overlay', 'rings-go').click();
+    frames.step(2);
+    expect($('ui').dataset.screen).toBe('rings');
+    expect(visible()).toEqual(['hud']);
+    expect($('r-level').textContent).toBe('1/20');
+    expect(S.rings.running).toBe(true);
+    expect(world.calls.active[world.calls.active.length - 1]).toBe(true);
+
+    toMenu();
+    expect(S.rings.running).toBe(false);
+    expect(world.calls.active[world.calls.active.length - 1]).toBe(false);
+    expect(visible()).toEqual(['menu']);
+    act('menu', 'endless').click();
+    frames.step(2);
+    expect(visible()).toEqual(['hud', 'padpanel']);
+    expect($('h-lives')).not.toBeNull();
+    expect(S.match?.endless).toBeDefined();
+  });
+
+  it('the same seed gives the same match before and after visiting the other modes', async () => {
+    await start();
+    startMatch(20261213);
+    const first = JSON.stringify(S.match!.spec);
+    frames.step(3);
+
+    toMenu();
+    act('menu', 'practice').click();
+    frames.step(30);
+    toMenu();
+    act('menu', 'rings').click();
+    act('overlay', 'rings-go').click();
+    frames.step(30);
+    toMenu();
+    act('menu', 'endless').click();
+    frames.step(30);
+    toMenu();
+
+    startMatch(20261213);
+    expect(JSON.stringify(S.match!.spec)).toBe(first);
+    startMatch(20261214);
+    expect(JSON.stringify(S.match!.spec)).not.toBe(first);
+  });
+
+  it('a round played with the same inputs ends on the same error whatever was played before it', async () => {
+    await start();
+    const play = () => {
+      startMatch(77);
+      const sim = S.round!.sim;
+      // Fixed steps and a fixed input, straight into the round's simulator: no frame timing involved.
+      while (!sim.done) sim.advance(1 / 120, () => ({ sx: 0.4, sy: -0.3, rollLeft: 0, rollRight: 0.5, airRoll: false, boost: false }));
+      return sim.finalErrorDeg;
+    };
+    const before = play();
+    toMenu();
+    act('menu', 'rings').click();
+    act('overlay', 'rings-go').click();
+    frames.step(20);
+    toMenu();
+    act('menu', 'practice').click();
+    frames.step(20);
+    toMenu();
+    expect(play()).toBe(before);
+  });
+});
+
+describe('Rings from start to summary', () => {
+  it('finishing the course saves the time and shows the summary; Play again starts a new run', async () => {
+    await start();
+    act('menu', 'rings').click();
+    act('overlay', 'rings-go').click();
+    frames.step(3);
+    expect(store.ringsBest('normal', 'beach')).toBeUndefined();
+
+    ringsEvents = [{ type: 'finish', elapsedSec: 83.4, deaths: 2, mapId: 'beach', mode: 'normal', ranked: true }];
+    frames.step();
+    expect($('ui').dataset.screen).toBe('summary');
+    const card = $('summary').querySelector('.rings-summary')!;
+    expect(card.querySelector('h2')!.textContent).toBe(`${t('rings.sum.title')} · ${t('rings.map.beach')}`);
+    const tiles = [...card.querySelectorAll('.tile')].map((x) => [x.querySelector('label')!.textContent, x.querySelector('b')!.textContent]);
+    expect(tiles).toEqual([
+      [t('rings.hud.time'), formatRingsTime(83.4)],
+      [t('rings.hud.deaths'), '2'],
+      [t('sum.newRecord'), formatRingsTime(83.4)],
+    ]);
+    expect(store.ringsBest('normal', 'beach')).toMatchObject({ timeSec: 83.4, deaths: 2 });
+    expect($('hud').hidden).toBe(true);
+    expect(world.calls.active[world.calls.active.length - 1]).toBe(false);
+    expect(document.activeElement).toBe(act('summary', 'rings-again'));
+
+    act('summary', 'rings-again').click();
+    frames.step(2);
+    expect($('ui').dataset.screen).toBe('rings');
+    expect($('r-deaths').textContent).toBe('0');
+    expect(S.rings.lastRun).toBeNull();
+
+    // A slower finish is not a record: the best time stays.
+    ringsEvents = [{ type: 'finish', elapsedSec: 99, deaths: 0, mapId: 'beach', mode: 'normal', ranked: true }];
+    frames.step();
+    const second = [...$('summary').querySelectorAll('.tile')].map((x) => x.querySelector('b')!.textContent);
+    expect(second).toEqual([formatRingsTime(99), '0', formatRingsTime(83.4)]);
+    act('summary', 'menu').click();
+    expect($('ui').dataset.screen).toBe('menu');
+    expect(S.rings.running).toBe(false);
+  });
+});

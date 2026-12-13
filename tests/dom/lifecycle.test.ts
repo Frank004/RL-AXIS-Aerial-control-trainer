@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Scope } from '../../src/app/lifecycle.ts';
+import { manualFrames, trackListeners } from './lifecycle-helpers.ts';
 import { controller } from '../../src/app/controller.ts';
 
 /**
@@ -9,40 +10,6 @@ import { controller } from '../../src/app/controller.ts';
  *
  * Animation frames are driven by hand here, so "one loop" is a count and not a timing guess.
  */
-interface Frames { queue: Map<number, FrameRequestCallback>; step(): number }
-function manualFrames(): Frames {
-  const queue = new Map<number, FrameRequestCallback>();
-  let next = 1;
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { queue.set(next, fn); return next++; });
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => { queue.delete(id); });
-  return {
-    queue,
-    /** Run every callback that was waiting; returns how many ran. */
-    step() {
-      const due = [...queue.values()];
-      queue.clear();
-      for (const fn of due) fn(performance.now());
-      return due.length;
-    },
-  };
-}
-/** Counts listeners that are still attached: added minus removed, with `signal` aborts counted as removals. */
-function trackListeners(target: EventTarget) {
-  let live = 0, added = 0;
-  const add = target.addEventListener.bind(target);
-  vi.spyOn(target, 'addEventListener').mockImplementation((type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) => {
-    added++; live++;
-    const signal = typeof options === 'object' ? options.signal : undefined;
-    if (signal) signal.addEventListener('abort', () => { live--; }, { once: true });
-    add(type, fn, options);
-  });
-  const remove = target.removeEventListener.bind(target);
-  vi.spyOn(target, 'removeEventListener').mockImplementation((type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => {
-    live--;
-    remove(type, fn, options);
-  });
-  return { get live() { return live; }, get added() { return added; } };
-}
 const key = (type: 'keydown' | 'keyup', code: string, init: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...init }));
 
