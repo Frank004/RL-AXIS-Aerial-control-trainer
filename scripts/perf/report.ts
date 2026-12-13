@@ -19,7 +19,7 @@ function hostLines(h: Json): string[] {
   return [
     `- Build: \`${h.measuredBuild}\` (label \`${h.label}\`), measured ${h.date}`,
     `- Machine: ${h.cpu}, ${h.memoryGB} GB, ${h.os}; load average at the end ${h.loadAverage.join(' / ')}`,
-    `- Browser: ${h.browser} (Playwright, headless), WebGL mode \`${h.gl}\`; Node ${h.node}`,
+    `- Browser: ${h.browser} (Playwright, headless), WebGL mode \`${h.gl}\`, vsync ${h.vsync === false ? 'off' : 'on'}; Node ${h.node}`,
     ...(h.note ? [`- Note: ${h.note}`] : []),
   ];
 }
@@ -54,9 +54,9 @@ function summary(dir: string): string {
   if (frames) {
     out.push(`## Frames (${frames.warmupSeconds} s warm-up, ${frames.measureSeconds} s measured)`, '',
       `Renderer: ${frames.scenarios[0]?.env.glRenderer}. Viewport ${frames.scenarios[0]?.page.viewport.join('×')}, DPR ${frames.scenarios[0]?.page.devicePixelRatio}, settings: ${frames.scenarios[0]?.page.prefs}.`, '',
-      table(['Scenario', 'Frames', 'p50 ms', 'p95 ms', 'max ms', 'fps', 'Frames > 50 ms', 'Long tasks (n / total ms)', 'Draw calls p50 / max', 'Triangles p50', 'Geometries', 'Textures', 'Programs', 'Resolution scale'],
-        frames.scenarios.map((s: Json) => [s.name, s.frameMs.n, s.frameMs.p50, s.frameMs.p95, s.frameMs.max, s.fps, s.framesOver50ms, `${s.longTasks.count} / ${s.longTasks.totalMs}`, `${s.drawCallsPerFrame.p50} / ${s.drawCallsPerFrame.max}`, s.trianglesPerFrame.p50, s.memory.geometries, s.memory.textures, s.memory.programs, s.env.dynamicResolutionScale])), '',
-      'Frame times are comparable only between runs on the same machine under the same conditions. The app lowers its render resolution when frames run long (last column), which hides part of any slowdown.', '');
+      table(['Scenario', 'Frames', 'p50 ms', 'p95 ms', 'max ms', 'fps', 'Frames > 50 ms', 'Long tasks (n / total ms)', 'Main thread ms/frame (of which script)', 'Draw calls p50 / max', 'Triangles p50', 'Geometries', 'Textures', 'Programs', 'Resolution scale'],
+        frames.scenarios.map((s: Json) => [s.name, s.frameMs.n, s.frameMs.p50, s.frameMs.p95, s.frameMs.max, s.fps, s.framesOver50ms, `${s.longTasks.count} / ${s.longTasks.totalMs}`, s.mainThread ? `${s.mainThread.taskMsPerFrame} (${s.mainThread.scriptMsPerFrame})` : '–', `${s.drawCallsPerFrame.p50} / ${s.drawCallsPerFrame.max}`, s.trianglesPerFrame.p50, s.memory.geometries, s.memory.textures, s.memory.programs, s.env.dynamicResolutionScale])), '',
+      'Frame times are comparable only between runs on the same machine under the same conditions. With vsync on, a machine that keeps up reports the refresh interval (16.7 ms at 60 Hz) whatever the frame costs: read the main-thread column, or run with AXIS_PERF_VSYNC=off. The app lowers its render resolution when frames run long (last column), which hides part of any slowdown.', '');
   }
   if (cycles) {
     const g = cycles.growth;

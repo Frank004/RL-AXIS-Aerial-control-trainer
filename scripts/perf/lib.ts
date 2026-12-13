@@ -37,6 +37,12 @@ export const GL_ARGS: Record<GlMode, string[]> = {
   swiftshader: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   auto: [],
 };
+/**
+ * `AXIS_PERF_VSYNC=off` lets Chromium draw as fast as it can instead of at the display's refresh
+ * rate. With vsync on, a machine that keeps up reports 16.7 ms whatever the frame costs.
+ */
+export const VSYNC = process.env.AXIS_PERF_VSYNC !== 'off';
+export const BROWSER_ARGS = [...GL_ARGS[GL], ...(VSYNC ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])];
 /** Free text stored with the results, e.g. "machine loaded by other jobs". */
 export const NOTE = process.env.AXIS_PERF_NOTE ?? '';
 export const VIEWPORT = { width: 1280, height: 800 };
@@ -75,5 +81,6 @@ export function hostInfo() {
     loadAverage: os.loadavg().map((v) => Math.round(v * 100) / 100),
     node: process.version,
     gl: GL,
+    vsync: VSYNC,
   };
 }

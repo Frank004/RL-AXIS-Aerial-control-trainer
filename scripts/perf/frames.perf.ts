@@ -24,6 +24,11 @@ interface Scenario {
   /** Frames longer than 50 ms, counted from the rAF intervals (a long task blocks at least one). */
   framesOver50ms: number;
   longTasks: { count: number; totalMs: number; maxMs: number };
+  /**
+   * Main-thread time per frame from Chromium's own counters. Unlike the rAF interval it is not
+   * pinned to the display's refresh rate, so it shows a cost change even while every frame still fits in 16.7 ms.
+   */
+  mainThread: { taskMsPerFrame: number; scriptMsPerFrame: number; layoutAndStyleMsPerFrame: number; busyPercent: number };
   drawCallsPerFrame: Stats;
   trianglesPerFrame: Stats;
   memory: PerfMemory;
@@ -85,15 +90,25 @@ async function pageInfo(page: Page): Promise<PageInfo> {
 }
 
 async function measure(page: Page, name: string, description: string, loopReplay = false): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const counters = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value])) as Record<string, number>;
   await page.waitForTimeout(WARMUP_S * 1000);
+  const before = await counters();
   const s = await sample(page, MEASURE_S, loopReplay);
+  const after = await counters();
   const frameMs = stats(s.frameMs);
+  const perFrame = (...names: string[]) => Math.round((names.reduce((a, n) => a + (after[n] - before[n]), 0) * 1000 / Math.max(1, s.frameMs.length)) * 1000) / 1000;
   const probe = await page.evaluate(() => { const p = (window as unknown as PerfWindow).__axisPerf; return { memory: p.memory(), env: p.env() }; });
   scenarios.push({
     name, description, frameMs,
     fps: frameMs.mean ? Math.round(10_000 / frameMs.mean) / 10 : 0,
     framesOver50ms: s.frameMs.filter((v) => v > 50).length,
     longTasks: { count: s.longTasks.length, totalMs: Math.round(s.longTasks.reduce((a, b) => a + b, 0)), maxMs: Math.round(Math.max(0, ...s.longTasks)) },
+    mainThread: {
+      taskMsPerFrame: perFrame('TaskDuration'), scriptMsPerFrame: perFrame('ScriptDuration'), layoutAndStyleMsPerFrame: perFrame('LayoutDuration', 'RecalcStyleDuration'),
+      busyPercent: Math.round(((after.TaskDuration - before.TaskDuration) / Math.max(0.001, after.Timestamp - before.Timestamp)) * 1000) / 10,
+    },
     drawCallsPerFrame: stats(s.calls),
     trianglesPerFrame: stats(s.triangles),
     ...probe,

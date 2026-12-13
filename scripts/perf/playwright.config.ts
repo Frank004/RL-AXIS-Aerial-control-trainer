@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { EXTERNAL_DIST, GL, GL_ARGS, LOAD_URL, PORT, PROBE_DIST, PROBE_PORT, PROBE_URL, ROOT, VIEWPORT } from './lib.ts';
+import { BROWSER_ARGS, EXTERNAL_DIST, LOAD_URL, PORT, PROBE_DIST, PROBE_PORT, PROBE_URL, ROOT, VIEWPORT } from './lib.ts';
 
 /**
  * Performance harness, run with `npm run perf` (see docs/PERFORMANCE.md). Separate from the e2e
@@ -29,7 +29,7 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     viewport: VIEWPORT,
     deviceScaleFactor: 1,
-    launchOptions: { args: GL_ARGS[GL] },
+    launchOptions: { args: BROWSER_ARGS },
   },
   projects: [
     { name: 'load', testMatch: 'load.perf.ts', use: { baseURL: LOAD_URL } },
