@@ -94,10 +94,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run test:e2e -- --project=${{ matrix.browser }}
+      # Under a virtual display: headless Firefox finds no GL driver on a hosted runner without one.
+      - run: xvfb-run -a npm run test:e2e -- --project=${{ matrix.browser }}
       # The same build served with the headers of vercel.json (docs/SECURITY_HEADERS.md). After the
       # suite above, never beside it: both rebuild dist/.
-      - run: npm run test:e2e:headers -- --project=${{ matrix.browser }}
+      - run: xvfb-run -a npm run test:e2e:headers -- --project=${{ matrix.browser }}
       - name: Upload Playwright report
         # Also after a timeout (a cancelled step), which is when the report is most needed.
         if: ${{ always() }}

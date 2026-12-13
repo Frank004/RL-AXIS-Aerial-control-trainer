@@ -22,7 +22,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
 Referrer-Policy: no-referrer
-Permissions-Policy: gamepad=(self), accelerometer=(), bluetooth=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()
+Permissions-Policy: gamepad=(self), accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()
 Cross-Origin-Opener-Policy: same-origin
 ```
 
@@ -113,7 +113,7 @@ Si hace falta un ajuste nuevo: una clase en `style.css` si el valor es fijo, o u
 
 Sobre `Permissions-Policy`:
 
-- En Chromium se comprobó con `document.featurePolicy` que los quince nombres del encabezado son características que el navegador conoce (`features()`), que de ellos solo `gamepad` queda permitido y, como control, que con `gamepad=()` la API lanza `SecurityError`.
+- En Chromium se comprobó con `document.featurePolicy` que los catorce nombres del encabezado son características que el navegador conoce (`features()`; `bluetooth` se retiró porque Chromium en Linux no lo reconoce y avisa en consola, visto en la primera ejecución de CI), que de ellos solo `gamepad` queda permitido y, como control, que con `gamepad=()` la API lanza `SecurityError`.
 - En Firefox y WebKit se comprobó que `navigator.getGamepads()` funciona con el encabezado. No se comprobó que apliquen las denegaciones: su soporte de este encabezado es parcial o inexistente. El encabezado es una reducción adicional, no la defensa principal.
 
 ### Lo que no se añadió, y por qué
@@ -215,7 +215,7 @@ Sustituir `PREVIEW` por la URL del preview. Si el proyecto tiene activa la prote
    x-content-type-options: nosniff
    x-frame-options: DENY
    referrer-policy: no-referrer
-   permissions-policy: gamepad=(self), accelerometer=(), bluetooth=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()
+   permissions-policy: gamepad=(self), accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()
    cross-origin-opener-policy: same-origin
    strict-transport-security: max-age=…        (lo añade Vercel; confirmar que está)
    ```

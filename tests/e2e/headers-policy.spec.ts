@@ -139,7 +139,7 @@ plain.describe('Permissions-Policy leaves the Gamepad API usable', () => {
         const known = fp.features();
         return { unknown: names.filter((n) => !known.includes(n)), allowed: [...names, 'fullscreen'].filter((n) => fp.allowsFeature(n)) };
       }, tokens);
-      plainExpect(tokens.length).toBe(15);
+      plainExpect(tokens.length).toBe(14);
       plainExpect(policy.unknown, 'tokens Chromium does not know').toEqual([]);
       // Then the values: of everything listed only gamepad is on; fullscreen, not listed, keeps its default.
       plainExpect(policy.allowed).toEqual(['gamepad', 'fullscreen']);
