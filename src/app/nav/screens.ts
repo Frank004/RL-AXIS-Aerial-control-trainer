@@ -15,6 +15,7 @@ import { estimate, renderPractice } from '../ui/practice-panel.ts';
 export function setScreen(s: Screen) {
   const prev = S.screen;
   S.screen = s;
+  $('ui').dataset.screen = s; // for styling hooks and tests: which screen is up
   controller.holdNav();
   show('loading', s === 'loading'); show('menu', s === 'menu'); show('summary', s === 'summary');
   show('hud', s === 'arcade' || s === 'rings' || (s === 'practice' && !!S.round));

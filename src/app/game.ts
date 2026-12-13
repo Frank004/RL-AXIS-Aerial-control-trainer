@@ -87,6 +87,7 @@ function resetPage() {
   $('load-error').hidden = true; $('load-retry').hidden = true;
   $('load-bar').style.width = '0%';
   $('loading').hidden = false;
+  delete $('ui').dataset.screen;
 }
 
 export function createApp(parts: AppParts = {}): App {
@@ -109,6 +110,7 @@ export function createApp(parts: AppParts = {}): App {
       run.listen($('load-retry'), 'click', loadAll);
 
       const ui = $('ui');
+      ui.dataset.screen = S.screen;
       bindUi(ui, run);
       // Losing focus, hiding the tab or unplugging the controller pauses and drops held inputs.
       run.listen(window, 'blur', () => { controller.clear(); pause('pause.lost'); });

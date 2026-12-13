@@ -297,12 +297,15 @@ const listeners = new Set<() => void>();
 export const getLang = () => lang;
 export function setLang(l: Lang) { lang = l; document.documentElement.lang = l; listeners.forEach((f) => f()); }
 export function onLang(f: () => void) { listeners.add(f); }
-export function t(key: Key, ...args: (string | number)[]): string {
-  let s: string = DICT[lang][key] ?? en[key] ?? key;
+/** The text for `key` in a given language. Pure: it reads no state and touches no page, so tests can call it anywhere. */
+export function translate(l: Lang, key: Key, ...args: (string | number)[]): string {
+  let s: string = DICT[l][key] ?? en[key] ?? key;
   // A function, so an argument is put in as it is: with a plain string, `$&` or `$'` in it would be expanded by `replace`.
   args.forEach((a, i) => (s = s.replace(`{${i}}`, () => String(a))));
   return s;
 }
+/** The text for `key` in the current language. */
+export function t(key: Key, ...args: (string | number)[]): string { return translate(lang, key, ...args); }
 /** A match percentage, rounded down so a miss never reads as the pass mark. */
 export const fmtPct = (n: number, d: number) => fmt(Math.floor(n * 10 ** d + 1e-9) / 10 ** d, d);
 export const fmt = (n: number, d = 2) => n.toLocaleString(lang === 'es' ? 'es' : 'en', { minimumFractionDigits: d, maximumFractionDigits: d });

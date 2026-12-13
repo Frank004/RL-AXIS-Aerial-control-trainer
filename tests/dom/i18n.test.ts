@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fmt, fmtPct, getLang, onLang, setLang, t } from '../../src/app/i18n.ts';
+import { fmt, fmtPct, getLang, onLang, setLang, t, translate } from '../../src/app/i18n.ts';
 
 afterEach(() => setLang('en'));
 
@@ -21,6 +21,14 @@ describe('language switch', () => {
     expect(t('menu.settings')).not.toBe(en);
     expect(t('lives.n', 3)).toContain('3');
     expect(t('lives.n', 3)).not.toContain('{0}');
+  });
+
+  it('translate() gives the text of any language without changing the current one', () => {
+    expect(translate('es', 'menu.settings')).not.toBe(translate('en', 'menu.settings'));
+    expect(translate('en', 'menu.settings')).toBe(t('menu.settings'));
+    expect(translate('es', 'lives.n', 3)).toContain('3');
+    expect(getLang()).toBe('en');
+    expect(document.documentElement.lang).not.toBe('es');
   });
 
   it('formats numbers for the language and never rounds a percentage up', () => {
