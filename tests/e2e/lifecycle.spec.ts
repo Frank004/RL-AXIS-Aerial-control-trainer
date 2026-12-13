@@ -16,7 +16,8 @@ async function restart(page: Page, times = 1): Promise<void> {
     const axis = (window as unknown as { __axis: Handle }).__axis;
     for (let i = 0; i < n; i++) { axis.dispose(); axis.init(); }
   }, times);
-  await expect(page.locator('#menu')).toBeVisible();
+  // Each start builds a renderer and loads the models again; with software WebGL that is slow.
+  await expect(page.locator('#menu')).toBeVisible({ timeout: 45_000 });
 }
 
 /**

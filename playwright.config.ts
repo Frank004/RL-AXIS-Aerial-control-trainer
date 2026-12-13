@@ -37,11 +37,20 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
         // Software WebGL (ANGLE on SwiftShader). On this macOS machine headless Chromium creates a
         // context without these flags too; they are kept for GPU-less Linux runners, where recent
-        // Chromium refuses the SwiftShader fallback unless it is asked for. Firefox and WebKit need nothing.
+        // Chromium refuses the SwiftShader fallback unless it is asked for. WebKit needs nothing.
         launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
       },
     },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 } } },
+    {
+      name: 'firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+        viewport: { width: 1280, height: 800 },
+        // On a GPU-less Linux runner Firefox's blocklist refuses WebGL ("AllowWebgl2:false restricts
+        // context creation on this system"), so the app cannot boot. The pref bypasses the blocklist.
+        launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+      },
+    },
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: {
