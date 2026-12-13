@@ -11,6 +11,8 @@ const CI = !!process.env.CI;
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  // The header suite needs the server that applies vercel.json: it has its own config, playwright.headers.config.ts.
+  testIgnore: '**/headers*.spec.ts',
   outputDir: 'tests/.artifacts/results',
   fullyParallel: true,
   forbidOnly: CI,
