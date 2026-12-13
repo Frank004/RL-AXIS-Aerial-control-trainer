@@ -93,6 +93,32 @@ test.describe('focus loss and hidden tab', () => {
     await expect(page.locator('#h-banner')).not.toContainText(en('pause.neutral'));
   });
 
+  test('after Continue, the round clock waits with the "let go" banner and starts again on release', async ({ page, pad }) => {
+    await setTimer(page, 6);
+    await pad.connect();
+    await startMatch(page);
+    await expect(page.locator('#h-banner')).not.toContainText(en('hud.ready'));
+    await pad.hold(BTN.X);
+    await expect(page.locator('#g-chips .chip.on')).toHaveCount(1);
+    await blurWindow(page);
+    await expect(page.locator('#overlay .msg.warn')).toHaveText(en('pause.lost'));
+    const paused = await page.locator('#h-clock').innerText();
+
+    await act(page, 'overlay', 'close').click();
+    await expect(page.locator('#overlay')).toBeHidden();
+    await expect(page.locator('#h-banner')).toHaveText(en('pause.neutral'));
+    const waiting = await sampleText(page, '#h-clock', 30);
+    expect(waiting).toEqual([paused, paused]); // nothing was lost while the inputs were ignored
+    await expect(page.locator('#result .card')).toBeHidden();
+
+    await pad.release(BTN.X);
+    await expect(page.locator('#h-banner')).not.toContainText(en('pause.neutral'));
+    await expect(page.locator('#h-clock')).not.toHaveText(paused); // counting again
+    await pad.hold(BTN.X);
+    await expect(page.locator('#g-chips .chip.on')).toHaveCount(1);
+    await pad.release(BTN.X);
+  });
+
   test('a hidden tab in practice drops the held key', async ({ page }) => {
     await startPractice(page);
     const chipsOn = page.locator('#g-chips .chip.on');

@@ -139,6 +139,10 @@ export function updateRound(dt: number) {
     r.t += dt;
     S.eff = processInput(S.raw, store.profile.tuning);
     if (r.t >= 1.1) { r.phase = 'active'; r.t = 0; }
+  } else if (r.phase === 'active' && S.awaitNeutral) {
+    // Play resumed with something still held: the HUD asks to let go, and until then the round
+    // waits with its clock stopped. Running it with dead inputs would only cost the player time.
+    S.eff = processInput(S.raw, store.profile.tuning);
   } else if (r.phase === 'active') {
     r.sim.tuning = store.profile.tuning;
     r.alpha = r.sim.advance(dt, () => S.raw);
