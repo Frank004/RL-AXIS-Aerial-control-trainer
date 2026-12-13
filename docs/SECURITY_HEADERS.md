@@ -11,7 +11,7 @@ Hallazgo H-03 de `AUDITORIA_Y_PLAN_DE_MEJORAS.md`. Este documento recoge la pol�
 | Una página de otro origen no puede incrustar AXIS | Verificado en local |
 | **Encabezados efectivos en un despliegue real de Vercel (preview)** | **PENDIENTE. No se realizó.** Desplegar no estaba autorizado en esta tarea |
 
-La protección no debe darse por activa en producción hasta completar la sección [Pendiente](#pendiente-comprobar-en-un-preview-de-vercel-antes-de-producción).
+Los encabezados se comprobaron en producción el 2026-12-13, tras fusionar el PR #1 (commit `ece9ce2`); el detalle está en la sección [Pendiente](#pendiente-comprobar-en-un-preview-de-vercel-antes-de-producción), que conserva los pasos para repetirlo.
 
 ## Política
 
@@ -196,7 +196,9 @@ El servidor local no reproduce lo que Vercel hace por su cuenta: sintaxis comple
 
 ## Pendiente: comprobar en un preview de Vercel antes de producción
 
-**No realizado.** Lo hace quien tenga acceso al proyecto en Vercel, sobre un despliegue de preview de esta rama, antes de promover a producción.
+**Hecho en producción, no en preview (2026-12-13).** El preview del PR #1 está tras el inicio de sesión de Vercel y no se pudo leer. Tras fusionar, `https://rlaxistrainer.vercel.app` (commit `ece9ce2`) devuelve todos los encabezados de esta página en el HTML, el JS (incluido el chunk de Rings), el CSS, una fuente `woff2`, los dos GLB y una imagen, y la página llega al menú y carga Rings en Chromium, Firefox y WebKit sin violaciones de CSP. `/data/`, `/docs/` y `/tests/` responden 404. Queda sin hacer el recorrido completo en navegador y la prueba del iframe contra producción.
+
+Para repetirlo en un preview lo hace quien tenga acceso al proyecto en Vercel, antes de promover a producción.
 
 Sustituir `PREVIEW` por la URL del preview. Si el proyecto tiene activa la protección de despliegues, `curl` recibirá `401` o una redirección al inicio de sesión: usar un enlace compartible o el token de bypass del proyecto, o hacer la comprobación desde las herramientas de desarrollo de un navegador con sesión.
 
