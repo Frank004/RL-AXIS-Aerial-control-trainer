@@ -1,366 +1,45 @@
 import type { CarKind } from './cars.ts';
 import { controller } from './controller.ts';
-import { mount } from './dom.ts';
-import { resetGuide, guideRolls, practicePct, updateGuide } from './hints.ts';
+import { resetGuide, practicePct } from './hints.ts';
 import { t, setLang, getLang, type Key } from './i18n.ts';
+import { applyRolls, startMatch, startEndless, beginRound, nextRound, retryRound, showSummary, updateRound } from './modes/arcade.ts';
+import { startPractice, setTarget, startDemo, updatePractice, exportCalibration } from './modes/practice.ts';
+import { openReview, branchFromHere, closeReview, reviewQuats, updateReview, stepReview } from './modes/review.ts';
+import { startRings, updateRings } from './modes/rings.ts';
+import { navigate } from './nav/pad-nav.ts';
+import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { warnOnSaveError } from './notice.ts';
 import { createRingsRuntime } from './rings/index.ts';
 import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneState } from './scene.ts';
-import { S, IDENT, initState, type OverlayId, type ReviewCtx, type Screen } from './state.ts';
-import { store, type ActionId, type GuidePos, type RunKind, type BallSkin } from './store.ts';
-import { deviceLine, navHint, rollsNote, touchKind, type SettingsTab } from './ui-views.ts';
-import { renderResult, renderSummary } from './ui/cards.ts';
-import { $, show, menuItems, markNav, focusFirst } from './ui/dom-util.ts';
-import { placeGuide, renderPadPanel, drawPad, renderMenu, renderHud, updateHud, mountRingsHud, placeBallTag } from './ui/hud.ts';
+import { S, IDENT, initState } from './state.ts';
+import { store, type ActionId, type GuidePos, type BallSkin } from './store.ts';
+import { deviceLine, rollsNote, type SettingsTab } from './ui-views.ts';
+import { $, markNav } from './ui/dom-util.ts';
+import { placeGuide, placeBallTag } from './ui/hud.ts';
 import { renderOverlay, updateSettingsDiag } from './ui/overlays.ts';
-import { estimate, renderPractice, drawPractice } from './ui/practice-panel.ts';
-import { renderReview, drawReview } from './ui/review-panel.ts';
-import { makeBoost, stepBoost } from '../core/boost.ts';
-import { endlessLevel, runOver } from '../core/endless.ts';
-import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, NEUTRAL_ACTION, type GuidedRun, type RollSet } from '../core/guide.ts';
+import { estimate, renderPractice } from './ui/practice-panel.ts';
+import { recommend, actionToRaw, NEUTRAL_ACTION, type RollSet } from '../core/guide.ts';
 import { NEUTRAL_RAW, isNeutral, processInput } from '../core/input.ts';
 import { angleBetweenDeg, qFromPYR, pyrFromQ, qSlerp, type Quat, type Vec3 } from '../core/math.ts';
-import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat } from '../core/physics.ts';
+import { DT, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat } from '../core/physics.ts';
 import type { RingsMapId, RingsMode } from '../core/rings/index.ts';
-import { Rng } from '../core/rng.ts';
-import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition } from '../core/rounds.ts';
-import { RoundSim, poseErrorDeg, type RoundSetup } from '../core/roundsim.ts';
-import { ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level } from '../core/scoring.ts';
-import { nextTouch } from '../core/touch.ts';
-
-/** The ticked air rolls changed: drop hints made with the old ones, and the rounds still to come in a match. */
-function applyRolls() {
-  resetGuide(); S.prac.demo = null;
-  const demoBtn = document.getElementById('p-demo');
-  if (demoBtn) demoBtn.textContent = t('prac.demo');
-  if (!S.match) return;
-  S.match.rolls = guideRolls();
-  const { spec, idx } = S.match;
-  if (!S.match.endless) spec.rounds = [...spec.rounds.slice(0, idx + 1), ...generateSession(spec.seed, spec.level, ROUNDS_PER_MATCH, S.match.rolls, spec.seconds).rounds.slice(idx + 1)];
-}
+import { POSE_LIBRARY, ghostPosition } from '../core/rounds.ts';
+import { poseErrorDeg, type RoundSetup } from '../core/roundsim.ts';
+import { thresholdDeg, type GuideMode, type Level } from '../core/scoring.ts';
 
 // ---------- pad panel ----------
 
 // ---------- screens ----------
-function setScreen(s: Screen) {
-  const prev = S.screen;
-  S.screen = s;
-  controller.holdNav();
-  show('loading', s === 'loading'); show('menu', s === 'menu'); show('summary', s === 'summary');
-  show('hud', s === 'arcade' || s === 'rings' || (s === 'practice' && !!S.round));
-  show('practice', s === 'practice' && !S.round);
-  show('padpanel', s === 'arcade' || s === 'practice');
-  show('result', false);
-  const inRings = s === 'rings';
-  S.scene.setTheme(S.rings.setActive(inRings));
-  if (s === 'menu') renderMenu();
-  if (s === 'practice') renderPractice();
-  if (s === 'arcade' || s === 'practice') { renderPadPanel(); renderHud(); }
-  if (s === 'rings') mountRingsHud();
-  if (prev !== s) enterScreen(s, prev);
-}
-
-/**
- * Entrance for a screen change only: restarts and overlay closes re-render the same screen
- * and must not replay it. The camera flies into the new view, the panels fade and rise in.
- */
-const ENTER_SECTIONS: Record<Screen, string[]> = { loading: [], menu: ['menu'], summary: ['summary'], arcade: ['hud', 'padpanel'], practice: ['hud', 'padpanel', 'practice'], rings: ['hud'] };
-let enterTimer = 0;
-function enterScreen(s: Screen, prev: Screen) {
-  if (store.prefs.reducedMotion) return; // the camera cuts on its own when the view changes
-  const intro = s === 'menu' && prev === 'loading';
-  if (intro) S.scene.flyTo('menu', true);
-  clearEnter();
-  for (const id of ENTER_SECTIONS[s]) $(id).classList.add('enter', ...(intro ? ['intro'] : []));
-  enterTimer = window.setTimeout(clearEnter, intro ? 1800 : 900);
-}
-function clearEnter() {
-  clearTimeout(enterTimer);
-  for (const id of ['menu', 'summary', 'hud', 'padpanel', 'practice']) $(id).classList.remove('enter', 'intro');
-}
 
 // ---------- arcade ----------
-function startMatch(seed?: number, seconds = store.prefs.timerSec) {
-  const p = store.prefs;
-  const s = seed ?? (Math.floor(Math.random() * 0xffffffff) >>> 0);
-  S.match = { spec: generateSession(s, p.level, ROUNDS_PER_MATCH, guideRolls(), seconds), scorer: new Scorer(p.level), idx: 0, mode: p.guideMode, record: store.getRecord(p.level, p.guideMode), isNewRecord: false, rolls: guideRolls() };
-  beginRound('arcade', S.match.spec.rounds[0], S.match.spec.rounds[0].thresholdPct);
-  setScreen('arcade');
-}
-
-/**
- * Endless run: waves keep coming and are judged on contact without stopping the game.
- * It starts on easy, steps up to medium and then hard, and ends on the third miss.
- * With infinite tries a miss never ends it: the player stops it from the pause menu, and the run stays off the board.
- * With `touch`, a ball comes in with every ghost and the pose is the one that meets it.
- */
-function startEndless(touch = false) {
-  const p = store.prefs;
-  const seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
-  const rolls = guideRolls();
-  const rng = new Rng(seed);
-  const run: RunKind = touch ? touchKind() : 'endless';
-  const seconds = p.timerSec; // one timer for every mode
-  const lives = p.endlessLives; // 0: infinite tries
-  const level = endlessLevel(0, p.level); // the chosen difficulty is where the run starts
-  const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning, seconds);
-  S.scene.clearBallFx();
-  S.match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
-    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives } };
-  beginRound('arcade', first, first.thresholdPct);
-  setScreen('arcade');
-}
-function nextEndlessWave() {
-  const m = S.match!, e = m.endless!, r = S.round!;
-  m.scorer.level = m.spec.level; // each wave scores with the level it was played at
-  const res = m.scorer.apply(m.idx, r.sim.finalErrorDeg);
-  e.flash = { hit: res.hit, pct: res.pct, t: 0 };
-  S.scene.ringFx(res.hit, store.prefs.reducedMotion);
-  const b = r.setup.ball;
-  if (b && !store.prefs.reducedMotion) S.scene.ballFx(res.hit, b.free ? { ...b, car: stateQuat(r.sim.state) } : b);
-  if (!res.hit && runOver(++e.misses, e.lives)) return showSummary();
-  m.idx++;
-  const level = endlessLevel(m.idx, e.start);
-  if (level !== m.spec.level) { m.spec.level = level; e.levelUp = 2.4; }
-  const w = e.touch ? nextTouch(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning, { free: e.run === 'touchFree', seconds: e.seconds }) : nextWave(e.rng, m.spec.level, r.sim.state, m.idx, m.rolls, store.profile.tuning, e.seconds);
-  m.spec.rounds = [w]; // only the live wave is kept
-  beginRound('arcade', w, w.thresholdPct);
-  S.round!.phase = 'active';
-}
-
-function beginRound(kind: 'arcade' | 'timed', setup: RoundSetup, thresholdPct: number) {
-  S.round = { kind, setup, thresholdPct, sim: new RoundSim(setup, store.profile.tuning, true), phase: 'prep', t: 0, alpha: 0 };
-  resetGuide();
-  show('result', false);
-  controller.flushEdges();
-}
-
-function finishRound() {
-  const r = S.round!;
-  r.phase = 'result'; r.t = 0;
-  const err = r.sim.finalErrorDeg;
-  if (r.kind === 'arcade') r.result = S.match!.scorer.apply(S.match!.idx, err); // applied once per round
-  else { const pct = matchPercent(err); r.result = { round: 0, errorDeg: err, pct, hit: pct >= r.thresholdPct, points: 0, bonus: 0, streak: 0 }; }
-  S.scene.ringFx(r.result!.hit, store.prefs.reducedMotion);
-  controller.holdNav();
-  renderResult();
-}
-
-function nextRound() {
-  if (!S.match || !S.round || S.round.phase !== 'result' || S.round.t < 0.8) return;
-  if (S.match.idx >= ROUNDS_PER_MATCH - 1) return showSummary();
-  S.match.idx++;
-  beginRound('arcade', S.match.spec.rounds[S.match.idx], S.match.spec.rounds[S.match.idx].thresholdPct);
-}
-
-function retryRound() {
-  if (!S.round || S.round.phase !== 'result' || S.round.t < 0.8) return;
-  const setup = S.round.setup, threshold = S.round.thresholdPct;
-  if (S.round.kind === 'arcade') {
-    if (!S.match?.scorer.undo(S.match.idx)) return;
-    beginRound('arcade', setup, threshold);
-  } else beginRound('timed', setup, threshold);
-  renderHud();
-}
-
-function showSummary() {
-  const m = S.match!;
-  const sum = m.scorer.summary();
-  const log = {
-    date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
-    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds,
-  };
-  const ranked = !m.endless || m.endless.lives > 0; // infinite tries never take a place on the board
-  if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds, ranked); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
-  else m.isNewRecord = store.finishSession(log);
-  const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];
-  S.round = null;
-  setScreen('summary');
-  renderSummary(m, sum, board, ranked);
-}
-
-function updateRound(dt: number) {
-  const r = S.round!;
-  const mode: GuideMode | 'off' = r.kind === 'arcade' ? S.match!.mode : S.prac.guideOn ? 'learn' : 'off';
-  if (r.phase === 'prep') {
-    r.t += dt;
-    S.eff = processInput(S.raw, store.profile.tuning);
-    if (r.t >= 1.1) { r.phase = 'active'; r.t = 0; }
-  } else if (r.phase === 'active') {
-    r.sim.tuning = store.profile.tuning;
-    r.alpha = r.sim.advance(dt, () => S.raw);
-    S.eff = r.sim.lastEff;
-    if (controller.took('hint')) S.guide.hintUntil = r.sim.tick + 2 * TICK_RATE;
-    if (S.match?.endless?.flash && (S.match.endless.flash.t += dt) > 1.1) S.match.endless.flash = null;
-    if (S.match?.endless && S.match.endless.levelUp > 0) S.match.endless.levelUp -= dt;
-    if (r.sim.done) { if (r.kind === 'arcade' && S.match?.endless) nextEndlessWave(); else finishRound(); }
-    else updateGuide(r.sim.tick, r.sim.state, r.setup.target, r.sim.remainingTicks(), mode, r.thresholdPct);
-  } else {
-    r.t += dt;
-    S.eff = processInput(S.raw, store.profile.tuning);
-    S.guide.visible = false;
-    if (r.kind === 'arcade' && store.prefs.autoAdvance && r.t > 2.6) nextRound();
-  }
-  updateHud();
-  drawPad(mode === 'brief' && r.phase === 'active');
-}
 
 // ---------- ice rings ----------
-function startRings() {
-  S.round = null; S.match = null; S.review = null;
-  S.rings.start();
-  setScreen('rings');
-  controller.flushEdges();
-}
-
-function showRingsSummary() {
-  if (!S.rings.lastRun) return;
-  setScreen('summary');
-  const view = S.rings.summaryView(navHint());
-  if (view) mount($('summary'), view);
-  focusFirst($('summary'));
-}
-
-function updateRings(dt: number) {
-  if (!S.rings.running) return;
-  S.eff = processInput(S.raw, store.profile.tuning);
-  if (S.rings.update(dt, S.eff, controller.pollRingsControls())) showRingsSummary();
-}
 
 // ---------- practice ----------
-function startPractice() {
-  S.round = null; S.match = null;
-  S.prac.state = makeState(); S.prac.prev = makeState(); S.prac.acc = 0; S.prac.tick = 0; S.prac.demo = null; S.prac.boost = makeBoost(); S.prac.boosting = false;
-  resetGuide();
-  setScreen('practice');
-  estimate();
-}
-function setTarget(pyr: [number, number, number]) {
-  S.prac.pyr = pyr; S.prac.target = qFromPYR(...pyr);
-  resetGuide(); S.prac.demo = null;
-  estimate();
-}
-
-function startDemo() {
-  const snap = makeState(stateQuat(S.prac.state), [S.prac.state[4], S.prac.state[5], S.prac.state[6]]);
-  const o = { tuning: store.profile.tuning, rolls: guideRolls() };
-  const ticks = Math.min(720, estimateTicksToReach(snap, S.prac.target, 3, o) + 90);
-  S.prac.demo = { run: simulateGuided(snap, S.prac.target, ticks, { ...o, clocked: false, ...hintLimits(practicePct()) }), t: 0 };
-}
-
-function updatePractice(dt: number) {
-  S.prac.acc += dt;
-  const tuning = store.profile.tuning;
-  S.eff = processInput(S.raw, tuning);
-  while (S.prac.acc >= DT) {
-    S.prac.prev.set(S.prac.state);
-    S.prac.boosting = stepBoost(S.prac.boost, S.raw.boost, DT); // shown as a flame; as in Rocket League it does not turn the car
-    stepRotation(S.prac.state, S.eff.pitch, S.eff.yaw, S.eff.roll, DT);
-    S.prac.tick++; S.prac.acc -= DT;
-    if (S.prac.cal && S.prac.cal.samples.length < TICK_RATE * 120) {
-      S.prac.cal.samples.push({
-        t: +(S.prac.tick * DT).toFixed(5), rawStick: [controller.diag.rawX, controller.diag.rawY], effStick: [S.eff.ex, S.eff.ey],
-        rollLeft: S.raw.rollLeft, rollRight: S.raw.rollRight, airRoll: S.raw.airRoll, boost: S.prac.boosting, controls: [S.eff.pitch, S.eff.yaw, S.eff.roll],
-        angVel: [S.prac.state[4], S.prac.state[5], S.prac.state[6]], quat: Array.from(S.prac.state.slice(0, 4)), errorDeg: angleBetweenDeg(stateQuat(S.prac.state), S.prac.target),
-      });
-    }
-  }
-  updateGuide(S.prac.tick, S.prac.state, S.prac.target, null, S.prac.guideOn ? 'learn' : 'off', practicePct());
-  const d = S.prac.demo;
-  let ended = false;
-  if (d) {
-    d.t += dt * TICK_RATE * S.prac.demoSpeed;
-    if (d.t >= d.run.ticks + TICK_RATE * S.prac.demoSpeed) { S.prac.demo = null; ended = true; }
-  }
-  drawPractice(d, ended);
-  drawPad(false);
-}
-
-function exportCalibration() {
-  const c = S.prac.cal!;
-  S.prac.cal = null;
-  const data = { kind: 'axis-calibration', started: c.started, simVersion: SIM_VERSION, tickRate: TICK_RATE, device: controller.deviceName() || 'keyboard', profile: store.profile, samples: c.samples };
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-  a.download = `axis-calibration-${c.started.replace(/[:.]/g, '-')}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 
 // ---------- review ----------
-function openReview() {
-  const r = S.round!;
-  // The correction uses the roll inputs the round was built for, not whatever device was touched last.
-  const rolls = r.kind === 'arcade' && S.match ? S.match.rolls : guideRolls();
-  const v = { rec: r.sim.rec, setup: r.setup, thresholdPct: r.thresholdPct, rolls, branchStart: 0 };
-  S.review = { ...v, branch: branchFrom(v), t: 0, playing: false, speed: 0.5 };
-  renderReview(S.review);
-}
-
-/** The guide's own run from `branchStart` to contact: the same core simulator, starting from the recorded orientation and angular velocity at that tick. */
-function branchFrom(v: Pick<ReviewCtx, 'rec' | 'setup' | 'thresholdPct' | 'rolls' | 'branchStart'>): GuidedRun {
-  const left = v.rec.length - v.branchStart;
-  return simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: v.rolls, clocked: true, ...hintLimits(v.thresholdPct) });
-}
-/** Start the correction from the tick on screen. */
-function branchFromHere() {
-  const v = S.review!;
-  v.branchStart = Math.min(v.rec.length - 1, Math.floor(v.t));
-  v.branch = branchFrom(v);
-}
-function closeReview() {
-  S.review = null;
-  show('review', false); show('hud', true); show('padpanel', true); show('result', true);
-  focusFirst($('result'));
-}
-function branchQuat(v: ReviewCtx, tick: number): Quat {
-  const i = Math.max(0, Math.min(v.branch.ticks, tick - v.branchStart)) * STATE_SIZE;
-  const s = v.branch.states;
-  return [s[i], s[i + 1], s[i + 2], s[i + 3]];
-}
-function reviewQuats(v: ReviewCtx): { a: Quat; b: Quat } {
-  const t0 = Math.floor(v.t), f = v.t - t0, t1 = Math.min(v.rec.length, t0 + 1);
-  const a = qSlerp(v.rec.quatAt(t0), v.rec.quatAt(t1), f);
-  const b = v.t <= v.branchStart ? a : qSlerp(branchQuat(v, t0), branchQuat(v, t1), f);
-  return { a, b };
-}
-
-function updateReview(dt: number) {
-  const v = S.review!;
-  const moved = v.playing;
-  if (v.playing) {
-    v.t += dt * TICK_RATE * v.speed;
-    if (v.t >= v.rec.length) { v.t = v.rec.length; v.playing = false; }
-  }
-  drawReview(v, reviewQuats(v), moved);
-}
 
 // ---------- overlays ----------
-function openOverlay(id: OverlayId) {
-  if (id === 'rings') S.ringsLevelOpen = false;
-  S.overlays.push(id);
-  clearEnter(); // the re-render on close must not replay the entrance
-  controller.clear(); // drop any held input while in a menu
-  renderOverlay();
-}
-function closeOverlay() {
-  const id = S.overlays.pop();
-  if (id === 'rings') S.ringsLevelOpen = false;
-  S.diagStick = null;
-  if (id === 'pause' || (S.overlays.length === 0 && (S.screen === 'arcade' || S.screen === 'practice' || S.screen === 'rings'))) { S.awaitNeutral = true; S.pauseReason = null; }
-  renderOverlay();
-  if (!S.overlays.length) {
-    if (S.screen === 'menu') renderMenu();
-    if (S.screen === 'practice' && !S.round) { renderPractice(); estimate(); }
-    if (S.screen === 'arcade' || S.screen === 'practice') { renderPadPanel(); renderHud(); if (S.round?.phase === 'result') renderResult(); }
-    if (S.screen === 'rings') mountRingsHud();
-  }
-}
-function pause(reason: Key | null = null) {
-  if (S.overlays.length || S.review || (S.screen !== 'arcade' && S.screen !== 'practice' && S.screen !== 'rings')) return;
-  S.pauseReason = reason;
-  openOverlay('pause');
-}
 
 // ---------- actions ----------
 const actions: Record<string, (el: HTMLElement) => void> = {
@@ -460,12 +139,6 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'reset-profile': () => { store.resetProfile(); renderOverlay(); },
   'reset-stats': (el) => { store.resetStats(); if (S.match) S.match.record = 0; el.textContent = t('set.resetDone'); },
 };
-function stepReview(d: number) {
-  const v = S.review!;
-  v.playing = false; $('rv-play').textContent = t('rev.play');
-  v.t = Math.max(0, Math.min(v.rec.length, Math.floor(v.t) + d));
-  $<HTMLInputElement>('rv-time').value = String(v.t);
-}
 
 const inputs: Record<string, (el: HTMLInputElement) => void> = {
   tune: (el) => {
@@ -508,165 +181,6 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
 };
 
 // ---------- focus + controller navigation ----------
-function uiRoot(): HTMLElement | null {
-  if (S.overlays.length) return $('overlay');
-  if (S.review) return $('review');
-  if (S.screen === 'loading' && !$('load-retry').hidden) return $('loading');
-  if (S.screen === 'menu') return $('menu');
-  if (S.screen === 'summary') return $('summary');
-  if (S.round?.phase === 'result') return $('result');
-  if (S.screen === 'practice' && !S.round) return $('practice');
-  return null;
-}
-
-/**
- * The result card and the free-practice panel ignore the analog stick. The D-pad, arrows and T
- * still move. After an aerial the stick is often still pushed, and in practice it flies the car.
- */
-function stickLocked(): boolean {
-  if (S.review || S.overlays.length) return false;
-  if (S.round?.phase === 'result') return true;
-  return S.screen === 'practice' && !S.round;
-}
-
-function nudge(el: HTMLElement, h: number): boolean {
-  if (el instanceof HTMLInputElement && (el.type === 'range' || el.type === 'number')) {
-    el.value = String(+el.value + h * (+el.step || 1));
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-  if (el instanceof HTMLSelectElement) {
-    el.selectedIndex = Math.max(0, Math.min(el.options.length - 1, el.selectedIndex + h));
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-  if (el.dataset.act === 'rings-lvl-toggle') {
-    store.prefs.ringsStartLevel = Math.max(1, Math.min(20, store.prefs.ringsStartLevel + h));
-    store.savePrefs();
-    renderOverlay();
-    const btn = document.getElementById('rings-lvl-btn');
-    if (btn) markNav(btn);
-    return true;
-  }
-  return false;
-}
-function activate(el: HTMLElement) {
-  if (el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement) el.click();
-  else if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) el.click();
-  else if (el instanceof HTMLSelectElement && el.options.length > 0) {
-    el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-}
-
-/**
- * One settings row is one choice. Up and down jump to the next row and land on
- * the option already selected there. Left and right stay inside the row.
- * A dropdown is its own row (left and right change it). A vertical stack is
- * one button per press, because each option already sits on its own line.
- */
-function groupKey(el: HTMLElement): HTMLElement {
-  const tabs = el.closest<HTMLElement>('.tabs');
-  if (tabs) return tabs;
-  const bind = el.closest<HTMLElement>('.bindrow');
-  if (bind) return bind;
-  const field = el.closest<HTMLElement>('.field');
-  if (field) return el instanceof HTMLSelectElement ? el : field;
-  const row = el.closest<HTMLElement>('.row');
-  if (row) return row;
-  return el;
-}
-function settingGroups(items: HTMLElement[]): HTMLElement[][] {
-  const groups: HTMLElement[][] = [];
-  let key: HTMLElement | null = null;
-  for (const el of items) {
-    const next = groupKey(el);
-    if (next !== key) { groups.push([]); key = next; }
-    groups[groups.length - 1].push(el);
-  }
-  return groups;
-}
-function groupFocus(group: HTMLElement[]): HTMLElement {
-  return group.find((e) => e.classList.contains('sel') || e.getAttribute('aria-pressed') === 'true') ?? group[0];
-}
-function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert: number, horiz: number): HTMLElement | null {
-  const groups = settingGroups(items);
-  if (!groups.length) return cur;
-  const here = cur;
-  let gi = here ? groups.findIndex((g) => g.includes(here)) : -1;
-  if (vert) {
-    if (gi < 0) gi = vert > 0 ? -1 : 0;
-    gi = (gi + vert + groups.length) % groups.length;
-    cur = groupFocus(groups[gi]);
-    markNav(cur);
-  } else if (!cur) {
-    gi = 0;
-    cur = groupFocus(groups[0]);
-    markNav(cur);
-  }
-  if (!cur || !horiz) return cur;
-  if (nudge(cur, horiz)) return cur;
-  const g = (gi >= 0 ? groups[gi] : null) ?? [cur];
-  if (g.length > 1) {
-    const i = Math.max(0, g.indexOf(cur));
-    cur = g[(i + horiz + g.length) % g.length];
-    markNav(cur);
-  } else {
-    const i = Math.max(0, items.indexOf(cur));
-    cur = items[(i + horiz + items.length) % items.length];
-    markNav(cur);
-  }
-  return cur;
-}
-function navigate() {
-  const cycle = controller.took('cycle');
-  const confirm = controller.took('confirm');
-  const back = controller.took('back');
-  const stickOn = !stickLocked();
-  const dirs = {
-    up: controller.took('up') || (stickOn && controller.took('stickUp')),
-    down: controller.took('down') || (stickOn && controller.took('stickDown')),
-    left: controller.took('left') || (stickOn && controller.took('stickLeft')),
-    right: controller.took('right') || (stickOn && controller.took('stickRight')),
-  };
-  if (!stickOn) { controller.took('stickUp'); controller.took('stickDown'); controller.took('stickLeft'); controller.took('stickRight'); }
-  const root = uiRoot();
-  if (!root || controller.capturing) return;
-  const items = menuItems(root);
-  if (!items.length) return;
-  let cur = items.find((e) => e === document.activeElement) ?? null;
-  const step = (delta: number) => { cur = items[((cur ? items.indexOf(cur) : -1) + delta + items.length) % items.length]; markNav(cur!); };
-  const vert = (dirs.down ? 1 : 0) - (dirs.up ? 1 : 0);
-  const horiz = (dirs.right ? 1 : 0) - (dirs.left ? 1 : 0);
-  if (vert || horiz || cycle || confirm) document.documentElement.classList.remove('touching'); // the pad or keyboard is in hand again: the ring comes back
-  if (S.overlays[S.overlays.length - 1] === 'settings' && (vert || horiz)) cur = moveSettings(items, cur, vert, horiz);
-  else {
-    if (vert) step(vert);
-    if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }
-    else if (horiz) step(horiz);
-  }
-  if (cycle) step(1);
-  if (confirm) {
-    if (cur) activate(cur);
-    else {
-      // Focus may have been dropped on the backdrop. X still confirms the default option.
-      const fallback = items.find((e) => e.hasAttribute('data-focus'));
-      if (fallback) { markNav(fallback); activate(fallback); }
-      else markNav(items[0]);
-    }
-  }
-  if (back) {
-    if (S.overlays[S.overlays.length - 1] === 'rings' && S.ringsLevelOpen) {
-      S.ringsLevelOpen = false;
-      renderOverlay();
-      const btn = document.getElementById('rings-lvl-btn');
-      if (btn) markNav(btn);
-    } else {
-      root.querySelector<HTMLElement>('[data-back]')?.click();
-    }
-  }
-}
 
 // ---------- render ----------
 function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; playerPos?: Vec3; ghost?: { q: Quat; pos: Vec3 } | null; path?: Vec3 | null; tint?: Tint; zone?: { q: Quat; pct: number; err: number; final?: boolean; box?: boolean } | null; ball?: (BallView & { at: Vec3; patch?: boolean }) | null; ballFx?: boolean }) {
