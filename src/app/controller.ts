@@ -1,5 +1,6 @@
 import { applyDeadzone, NEUTRAL_RAW, TRIGGER_DEADZONE, type RawInput } from '../core/input.ts';
 import { store, ACTIONS, type ActionId, type PadBinding } from './store.ts';
+import { Scope } from './lifecycle.ts';
 
 export type DeviceKind = 'xbox' | 'ps4' | 'ps5' | 'generic';
 
@@ -30,7 +31,10 @@ export function keyLabel(code: string | null): string | null {
 }
 
 const sameBinding = (a: PadBinding, b: PadBinding) =>
-  !!a && !!b && a.kind === b.kind && a.index === b.index && (a.kind !== 'axis' || a.dir === (b as any).dir);
+  !!a && !!b && a.index === b.index && (a.kind === 'axis' ? b.kind === 'axis' && a.dir === b.dir : b.kind === 'button');
+
+/** Something that happened once: a bound action or a menu move, read with `took`. */
+type Edge = ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsReset' | 'ringsCam';
 
 class Controller {
   private keys = new Set<string>();
@@ -40,7 +44,7 @@ class Controller {
   diag = { rawX: 0, rawY: 0 };
   private prevButtons: boolean[] = [];
   private mouseBoost = false;
-  private edges = new Set<ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsReset' | 'ringsCam'>();
+  private edges = new Set<Edge>();
   /** Analog stick. Kept apart from the D-pad so a stick still tilted after an aerial cannot swallow the pad. */
   private navHeld = { up: false, down: false, left: false, right: false };
   private navNext = { up: 0, down: 0, left: 0, right: 0 };
@@ -49,9 +53,16 @@ class Controller {
   onDisconnect: (() => void) | null = null;
   onChange: (() => void) | null = null;
   capturing = false;
+  /** Listeners of this controller: set by `init`, dropped by `dispose`. */
+  private scope: Scope | null = null;
+  /** Ends the capture in progress, if any, as cancelled. */
+  private cancelCapture: (() => void) | null = null;
 
+  /** Start listening to the keyboard, the mouse and controller connections. Calling it again does nothing. */
   init() {
-    addEventListener('keydown', (e) => {
+    if (this.scope) return;
+    const scope = this.scope = new Scope();
+    scope.listen(window, 'keydown', (e) => {
       if (this.capturing) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) e.preventDefault();
       if (this.isActionKey(e)) e.preventDefault();
@@ -73,15 +84,29 @@ class Controller {
       }
       this.keys.add(e.code);
     });
-    addEventListener('keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
-    addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0 && e.target instanceof HTMLCanvasElement) this.mouseBoost = true; });
-    addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) this.mouseBoost = false; });
-    addEventListener('blur', () => { this.mouseBoost = false; });
-    addEventListener('gamepadconnected', (e) => { if (this.padIndex === null) this.padIndex = e.gamepad.index; this.onChange?.(); });
-    addEventListener('gamepaddisconnected', (e) => {
+    scope.listen(window, 'keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
+    scope.listen(window, 'pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0 && e.target instanceof HTMLCanvasElement) this.mouseBoost = true; });
+    scope.listen(window, 'pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) this.mouseBoost = false; });
+    scope.listen(window, 'blur', () => { this.mouseBoost = false; });
+    scope.listen(window, 'gamepadconnected', (e) => { if (this.padIndex === null) this.padIndex = e.gamepad.index; this.onChange?.(); });
+    scope.listen(window, 'gamepaddisconnected', (e) => {
       if (e.gamepad.index === this.padIndex) { this.padIndex = null; this.clear(); this.onDisconnect?.(); }
       this.onChange?.();
     });
+  }
+
+  /**
+   * Stop listening and forget everything held: a capture in progress is cancelled, the callbacks
+   * are dropped and no controller is selected. `init` starts it again. Calling it twice does nothing more.
+   */
+  dispose() {
+    this.cancelCapture?.();
+    this.scope?.dispose();
+    this.scope = null;
+    this.onDisconnect = null; this.onChange = null;
+    this.padIndex = null; this.lastDevice = 'keyboard';
+    this.diag.rawX = 0; this.diag.rawY = 0;
+    this.clear();
   }
 
   /** A key bound to a play action, pressed over a button or select: it must play, not click or open the control. A text or number box keeps its keys. */
@@ -197,7 +222,7 @@ class Controller {
   }
 
   /** True once per press. */
-  took(a: ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsReset' | 'ringsCam'): boolean { return this.edges.delete(a); }
+  took(a: Edge): boolean { return this.edges.delete(a); }
   flushEdges() { this.edges.clear(); }
 
   /**
@@ -244,22 +269,32 @@ class Controller {
 
   /**
    * Capture a controller binding: wait for neutral, take the first new button or the
-   * first axis crossing the threshold, then wait for release. Escape cancels.
+   * first axis crossing the threshold, then wait for release. Escape cancels, and so does
+   * aborting `signal`: either way the promise resolves `undefined`, the key listener is removed
+   * and the polling loop ends.
    */
-  capturePad(onPhase: (phase: 'neutral' | 'press' | 'release') => void): Promise<PadBinding | undefined> {
+  capturePad(onPhase: (phase: 'neutral' | 'press' | 'release') => void, signal?: AbortSignal): Promise<PadBinding | undefined> {
+    if (signal?.aborted) return Promise.resolve(undefined);
+    this.cancelCapture?.(); // one capture at a time
     this.capturing = true;
     return new Promise((resolve) => {
       let phase: 'neutral' | 'press' | 'release' = 'neutral';
       let found: PadBinding = null;
       let base: number[] = [];
+      const scope = new Scope();
+      const finish = (v: PadBinding | undefined) => {
+        if (scope.disposed) return;
+        scope.dispose();
+        this.cancelCapture = null; this.capturing = false; this.clear();
+        resolve(v);
+      };
+      this.cancelCapture = () => finish(undefined);
       onPhase(phase);
-      const finish = (v: PadBinding | undefined) => { removeEventListener('keydown', esc, true); this.capturing = false; this.clear(); resolve(v); };
-      const esc = (e: KeyboardEvent) => { if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); done = true; finish(undefined); } };
-      let done = false;
-      addEventListener('keydown', esc, true);
+      scope.listen(window, 'keydown', (e) => { if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(undefined); } }, { capture: true });
+      signal?.addEventListener('abort', () => finish(undefined), { once: true, signal: scope.signal });
       const stickAxes = new Set([store.profile.axisX, store.profile.axisY]);
       const tick = () => {
-        if (done) return;
+        if (scope.disposed) return;
         const p = this.pad();
         if (p) {
           const anyBtn = p.buttons.some((b) => b.value > 0.5);
@@ -273,28 +308,37 @@ class Controller {
               if (ai >= 0) found = { kind: 'axis', index: ai, dir: p.axes[ai] - (base[ai] ?? 0) > 0 ? 1 : -1 };
             }
             if (found) { phase = 'release'; onPhase(phase); }
-          } else {
-            const f = found!;
+          } else if (found) {
+            const f = found;
             const held = f.kind === 'button' ? p.buttons[f.index].value > 0.3 : Math.abs(p.axes[f.index] - (base[f.index] ?? 0)) > 0.3;
-            if (!held) { done = true; finish(found); return; }
+            if (!held) { finish(found); return; }
           }
         }
-        requestAnimationFrame(tick);
+        scope.frame(tick);
       };
       tick();
     });
   }
 
-  captureKey(): Promise<string | undefined> {
+  /** Capture the next key pressed. Escape cancels, and so does aborting `signal`; both resolve `undefined`. */
+  captureKey(signal?: AbortSignal): Promise<string | undefined> {
+    if (signal?.aborted) return Promise.resolve(undefined);
+    this.cancelCapture?.(); // one capture at a time
     this.capturing = true;
     return new Promise((resolve) => {
-      const h = (e: KeyboardEvent) => {
-        e.preventDefault(); e.stopPropagation();
-        removeEventListener('keydown', h, true);
-        this.capturing = false; this.clear();
-        resolve(e.code === 'Escape' ? undefined : e.code);
+      const scope = new Scope();
+      const finish = (v: string | undefined) => {
+        if (scope.disposed) return;
+        scope.dispose();
+        this.cancelCapture = null; this.capturing = false; this.clear();
+        resolve(v);
       };
-      addEventListener('keydown', h, true);
+      this.cancelCapture = () => finish(undefined);
+      scope.listen(window, 'keydown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        finish(e.code === 'Escape' ? undefined : e.code);
+      }, { capture: true });
+      signal?.addEventListener('abort', () => finish(undefined), { once: true, signal: scope.signal });
     });
   }
 }
