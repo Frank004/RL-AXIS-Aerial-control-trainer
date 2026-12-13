@@ -21,6 +21,8 @@ const TYRE = /^wheel(_\d+)?$/;
 /** Fine mechanical details and internal wheel parts skip wireframe edge overlays and the silhouette hull. */
 const SKIP_EDGE = /^(wheel|detail_)/;
 const SKIP_GHOST_EDGE = /^(wheel_(?!\d+$)|detail_)/;
+/** Car models fetched and parsed at once (AXIS-07). */
+const MODEL_CONCURRENCY = 2;
 const SKIP_HULL = /^(wheel_(?!\d+$)|detail_)/;
 const EDGE_ANGLE = 36;
 /** A wider painted zone for the parts that may meet the ball off-centre. */
@@ -193,38 +195,62 @@ export class Scene3D {
     this.scene.add(this.arena, this.arrival);
   }
 
-  /** Load both car GLBs. Progress is reported per finished essential resource. */
+  /**
+   * Load both car GLBs, at most `MODEL_CONCURRENCY` at a time, requested in `CAR_KINDS` order.
+   * Progress is reported per finished essential resource. A model that arrives is kept even when
+   * another one fails, so a retry asks only for what is missing; after a failure no further model
+   * is started, the ones in flight are awaited, and the first error is thrown once.
+   */
   async load(onProgress: (done: number, total: number, label: 'cars' | 'arena') => void) {
     const loader = new GLTFLoader();
     const total = CAR_KINDS.length + 1;
     let done = 0;
+    const missing: CarKind[] = [];
     for (const kind of CAR_KINDS) {
-      if (this.playerModels[kind]) { onProgress(++done, total, 'cars'); continue; } // already loaded before a retry
-      const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${kind}.glb`);
-      gltf.scene.position.set(...MODEL_SHIFT); // turns about the same point as in Rocket League
-      const bb = new THREE.Box3().setFromObject(gltf.scene);
-      this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-      this.middle[kind] = bb.getCenter(new THREE.Vector3());
-      this.playerModels[kind] = this.makePlayer(gltf.scene);
-      this.ghostModels[kind] = this.makeGhost(gltf.scene);
-      // Back-face shell a little larger than the car: it shows only around the silhouette.
-      const hull = gltf.scene.clone(true);
-      hull.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        if (SKIP_HULL.test(o.name)) { o.visible = false; return; }
-        o.material = this.hullMat;
-      });
-      hull.scale.setScalar(1.028);
-      hull.visible = false;
-      this.hulls[kind] = hull;
-      this.player.add(this.playerModels[kind], hull);
-      this.ghostSolid[kind] = this.makeSolidGhost(gltf.scene);
-      this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
-      onProgress(++done, total, 'cars');
+      if (this.playerModels[kind]) onProgress(++done, total, 'cars'); // already loaded before a retry
+      else missing.push(kind);
     }
+    const failures: unknown[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < missing.length && !failures.length) {
+        const kind = missing[next++];
+        try {
+          const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${kind}.glb`);
+          this.installCar(kind, gltf.scene);
+          onProgress(++done, total, 'cars');
+        } catch (e) {
+          failures.push(e);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MODEL_CONCURRENCY, missing.length) }, worker));
+    if (failures.length) throw failures[0];
     if (!this.arena.children.length) this.buildArena();
     onProgress(++done, total, 'arena');
     this.setCar('rally');
+  }
+
+  private installCar(kind: CarKind, model: THREE.Group) {
+    model.position.set(...MODEL_SHIFT); // turns about the same point as in Rocket League
+    const bb = new THREE.Box3().setFromObject(model);
+    this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    this.middle[kind] = bb.getCenter(new THREE.Vector3());
+    this.playerModels[kind] = this.makePlayer(model);
+    this.ghostModels[kind] = this.makeGhost(model);
+    // Back-face shell a little larger than the car: it shows only around the silhouette.
+    const hull = model.clone(true);
+    hull.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (SKIP_HULL.test(o.name)) { o.visible = false; return; }
+      o.material = this.hullMat;
+    });
+    hull.scale.setScalar(1.028);
+    hull.visible = false;
+    this.hulls[kind] = hull;
+    this.player.add(this.playerModels[kind], hull);
+    this.ghostSolid[kind] = this.makeSolidGhost(model);
+    this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
   }
 
   /** Keep a model's tyres at hand so the ones that have to touch the ball can be lit. */

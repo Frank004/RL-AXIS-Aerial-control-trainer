@@ -1,3 +1,4 @@
+import type { Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
 import { act, openApp } from '../helpers/app.ts';
 import { en } from '../helpers/i18n.ts';
@@ -66,5 +67,40 @@ test.describe('failed model load and retry', () => {
     await page.locator('#load-retry').click();
     await expect(page.locator('#menu')).toBeVisible();
     expect(requested).toEqual(['rally.glb', 'box.glb', 'box.glb']);
+  });
+
+  test('the first model fails: the second is kept and Retry fetches only the first', async ({ page, guard }) => {
+    guard.allow(...PROVOKED);
+    const requested: string[] = [];
+    page.on('request', (r) => { if (/\/models\/\w+\.glb/.test(r.url())) requested.push(new URL(r.url()).pathname.split('/').pop()!); });
+    await page.route('**/models/rally.glb', (route) => route.abort('failed'));
+    await page.goto('/');
+    await expect(page.locator('#load-error')).toBeVisible();
+    await expect(page.locator('#load-label')).toContainText('1/3'); // the second car did load
+    expect(requested).toEqual(['rally.glb', 'box.glb']);
+    await guard.settled();
+    expect(appErrors(guard.expected)).toBe(1);
+
+    await page.unroute('**/models/rally.glb');
+    await page.locator('#load-retry').click();
+    await expect(page.locator('#menu')).toBeVisible();
+    expect(requested).toEqual(['rally.glb', 'box.glb', 'rally.glb']);
+    await act(page, 'menu', 'cars').click();
+    await expect(page.locator('#overlay [data-car]')).toHaveCount(2);
+  });
+
+  test('both models are requested at once, in order', async ({ page }) => {
+    const held: Route[] = [];
+    await page.route(MODELS, (route) => { held.push(route); }); // nothing is answered yet
+    await page.goto('/');
+    await expect.poll(() => held.length).toBe(2); // the second request did not wait for the first answer
+    expect(held.map((r) => new URL(r.request().url()).pathname.split('/').pop())).toEqual(['rally.glb', 'box.glb']);
+    await expect(page.locator('#menu')).toBeHidden();
+    // Answered in reverse: the order models arrive in does not matter.
+    await held[1].continue();
+    await expect(page.locator('#load-label')).toContainText('1/3');
+    await held[0].continue();
+    await expect(page.locator('#menu')).toBeVisible();
+    await expect(page.locator('#loading [role="progressbar"]')).toHaveAttribute('aria-valuenow', '100');
   });
 });
