@@ -6,7 +6,7 @@ import { controller } from './controller.ts';
 import { updateRound } from './modes/arcade.ts';
 import { updatePractice } from './modes/practice.ts';
 import { closeReview, updateReview } from './modes/review.ts';
-import { updateRings } from './modes/rings.ts';
+import { NEUTRAL_DRIVE, driveNeutral, updateRings } from './modes/rings.ts';
 import { updateShowcase } from './modes/showcase.ts';
 import { navigate } from './nav/pad-nav.ts';
 import { closeOverlay, pause } from './nav/screens.ts';
@@ -24,7 +24,10 @@ function frame(now: number) {
   S.lastDt = dt || 1 / 60;
   S.spin += dt;
   const polled = controller.poll();
-  if (S.awaitNeutral && isNeutral(polled)) S.awaitNeutral = false;
+  // Gas, brake and jump are not part of the stick-and-rolls input: in Rings they are read here,
+  // so they wait for neutral like everything else and a button held through a pause does not act.
+  const drive = S.screen === 'rings' ? controller.pollRingsControls() : null;
+  if (S.awaitNeutral && isNeutral(polled) && (!drive || driveNeutral(drive))) S.awaitNeutral = false;
   S.raw = S.awaitNeutral ? { ...NEUTRAL_RAW } : polled;
 
   if (controller.took('pause')) {
@@ -37,7 +40,7 @@ function frame(now: number) {
 
   if (S.overlays.length) { S.raw = polled; updateSettingsDiag(); }
   else if (S.review) updateReview(dt);
-  else if (S.screen === 'rings') updateRings(dt);
+  else if (S.screen === 'rings') updateRings(dt, drive && !S.awaitNeutral ? drive : NEUTRAL_DRIVE);
   else if (S.round) updateRound(dt);
   else if (S.screen === 'practice') updatePractice(dt);
   if (S.screen === 'menu' || S.screen === 'summary') { if (!store.prefs.reducedMotion) updateShowcase(dt); }

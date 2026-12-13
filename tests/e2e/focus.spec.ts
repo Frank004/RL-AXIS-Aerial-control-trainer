@@ -129,9 +129,9 @@ test.describe('focus loss and hidden tab', () => {
     await page.keyboard.up('KeyF');
   });
 
-  // BUG in current behaviour (fails on all three engines): Rings reads gas, brake, jump and boost
-  // straight from the controller (`pollRingsControls`), outside the "wait for neutral" gate that
-  // protects the other modes. A button held through the pause acts again as soon as it closes.
+  // Fixed in AXIS-06. Rings used to read gas, brake, jump and boost straight from the controller
+  // (`pollRingsControls`), outside the "wait for neutral" gate that protects the other modes, so a
+  // button held through the pause acted again as soon as it closed.
   test('blur in Rings with the controller boost held: boost stays off until pressed again', async ({ page, pad }) => {
     await pad.connect();
     await startRings(page);
@@ -141,19 +141,73 @@ test.describe('focus loss and hidden tab', () => {
     await expect(page.locator('#overlay .msg.warn')).toHaveText(en('pause.lost'));
     await act(page, 'overlay', 'close').click();
     await expect(page.locator('#overlay')).toBeHidden();
-    // A few frames after resuming, read boost and the car's state together: the car must still be
-    // alive on its run, so a boost that is off can only mean the held button was ignored.
-    await frames(page, 5);
-    const now = await page.evaluate(() => ({
-      boost: document.getElementById('r-boost')!.style.width,
-      deaths: document.getElementById('r-deaths')!.textContent,
-      banner: document.getElementById('r-banner')!.dataset.kind ?? '',
-    }));
-    expect(now.deaths).toBe('0');
-    expect(now.banner).not.toBe('fail');
-    // Everything above must pass. Only what follows is the known bug.
-    test.fail(true, 'Rings controller inputs are not neutralized after a pause: a held boost resumes');
-    expect(now.boost).toBe('0%');
+    // Shortly after resuming (a boost burns for at least 0.1 s once started), read boost and the
+    // car's state together: the car must still be alive on its run, so a boost that is off can
+    // only mean the held button was ignored.
+    await expect(async () => {
+      const now = await page.evaluate(() => ({
+        boost: document.getElementById('r-boost')!.style.width,
+        deaths: document.getElementById('r-deaths')!.textContent,
+        banner: document.getElementById('r-banner')!.dataset.kind ?? '',
+      }));
+      expect(now.deaths).toBe('0');
+      expect(now.banner).not.toBe('fail');
+      expect(now.boost).toBe('0%');
+    }).toPass({ timeout: 3000 });
+    await frames(page, 10);
+    await expect(page.locator('#r-boost')).toHaveAttribute('style', /width:\s*0%/); // and it stays off
+    // Letting go and pressing again is a new press.
+    await pad.release(BTN.RB);
+    await pad.hold(BTN.RB);
+    await expect(page.locator('#r-boost')).toHaveAttribute('style', /width:\s*100%/);
+  });
+
+  // Gas, brake and jump are not part of the stick-and-rolls input the other modes wait on, so each
+  // is checked on its own. The car sits on its platform ("ready") until any driving control is
+  // used: while the button held across the pause is ignored, it must stay there.
+  for (const [name, button] of [['gas', BTN.RT], ['brake', BTN.LT], ['boost', BTN.RB]] as const) {
+    test(`Rings: ${name} held when the pause closes does not launch the car until it is pressed again`, async ({ page, pad }) => {
+      await pad.connect();
+      await startRings(page);
+      const banner = page.locator('#r-banner');
+      await expect(banner).toHaveAttribute('data-kind', 'ready');
+      await blurWindow(page);
+      await expect(page.locator('#overlay .msg.warn')).toHaveText(en('pause.lost'));
+      await pad.hold(button);
+      await act(page, 'overlay', 'close').click();
+      await expect(page.locator('#overlay')).toBeHidden();
+      await frames(page, 20);
+      await expect(banner).toHaveAttribute('data-kind', 'ready');
+      await expect(page.locator('#r-time')).toHaveText('00:00.0');
+
+      await pad.release(button);
+      await frames(page, 5);
+      await expect(banner).toHaveAttribute('data-kind', 'ready'); // letting go is not a press
+      await pad.hold(button);
+      await expect(banner).toBeHidden(); // launched
+      await pad.release(button);
+    });
+  }
+
+  test('Rings: the button that confirms Continue is also jump; held, it does not jump', async ({ page, pad }) => {
+    await pad.connect();
+    await startRings(page);
+    const banner = page.locator('#r-banner');
+    await expect(banner).toHaveAttribute('data-kind', 'ready');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#overlay h2')).toHaveText(en('pause.title'));
+    await expect(act(page, 'overlay', 'close')).toBeFocused();
+    await frames(page, 3); // a button already down when a menu opens is ignored: let the menu see the pad at rest first
+    await pad.hold(BTN.A); // confirms Continue, and stays down
+    await expect(page.locator('#overlay')).toBeHidden();
+    await frames(page, 20);
+    await expect(banner).toHaveAttribute('data-kind', 'ready');
+    await expect(page.locator('#r-flip')).toHaveAttribute('data-state', 'ground');
+
+    await pad.release(BTN.A);
+    await pad.hold(BTN.A);
+    await expect(banner).toBeHidden(); // launched by the jump
+    await pad.release(BTN.A);
   });
 
   // Fixed in AXIS-06. The keydown handler used to store the key even when `event.repeat` was true,

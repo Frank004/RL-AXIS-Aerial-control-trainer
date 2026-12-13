@@ -6,6 +6,7 @@
 import { controller } from '../controller.ts';
 import { mount } from '../dom.ts';
 import { setScreen } from '../nav/screens.ts';
+import type { RingsControls } from '../rings/index.ts';
 import { S } from '../state.ts';
 import { store } from '../store.ts';
 import { navHint } from '../ui-views.ts';
@@ -27,8 +28,16 @@ export function showRingsSummary() {
   focusFirst($('summary'));
 }
 
-export function updateRings(dt: number) {
+/** Nothing pressed on the driving controls. */
+export const NEUTRAL_DRIVE: RingsControls = { gas: 0, brake: 0, jump: false, boost: 0 };
+/** The driving controls are let go: the same slack as `isNeutral` gives the triggers. */
+export function driveNeutral(c: RingsControls): boolean {
+  return c.gas < 0.2 && c.brake < 0.2 && !c.jump && c.boost < 0.2;
+}
+
+/** `drive`: what the driving controls read this frame, already neutral while play waits for them to be let go. */
+export function updateRings(dt: number, drive: RingsControls) {
   if (!S.rings.running) return;
   S.eff = processInput(S.raw, store.profile.tuning);
-  if (S.rings.update(dt, S.eff, controller.pollRingsControls())) showRingsSummary();
+  if (S.rings.update(dt, S.eff, drive)) showRingsSummary();
 }
