@@ -73,7 +73,6 @@ export class RingsWorld {
 
   private builtKey = '';
   private activeMap: RingsMapId = 'ice';
-  private active = false;
   private lowDetail = false;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
@@ -91,7 +90,7 @@ export class RingsWorld {
   private readonly tmpAim = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
 
-  constructor(private scene: THREE.Scene, _playerGroup?: THREE.Group) {
+  constructor(private scene: THREE.Scene) {
     this.root.visible = false;
     this.buildFloor('ice');
 
@@ -161,7 +160,6 @@ export class RingsWorld {
   }
 
   setActive(v: boolean): void {
-    this.active = v;
     this.root.visible = v;
     if (!v) this.camInit = false;
   }
@@ -175,10 +173,6 @@ export class RingsWorld {
     this.lowDetail = low;
     const clutter = this.levelGroup.getObjectByName(GROUND_CLUTTER);
     if (clutter) clutter.visible = !low;
-  }
-
-  isActive(): boolean {
-    return this.active;
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
@@ -603,5 +597,25 @@ export class RingsWorld {
         sy <= o.maxY + 3;
       o.obj.visible = !blocksView;
     }
+  }
+
+  private disposed = false;
+  /**
+   * Take the world out of the scene and free what it owns on the GPU: the level in place, the
+   * floor and the particles. Scenery models cached for the session (`userData.shared`, see
+   * rings-props.ts) are left for the next world. Idempotent; the world must not be used afterwards.
+   */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clearLevel();
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return;
+      if (!o.geometry.userData.shared) o.geometry.dispose();
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (!m.userData.shared) m.dispose();
+    });
+    this.floorGrid = null;
+    this.root.clear();
+    this.scene.remove(this.root);
   }
 }
