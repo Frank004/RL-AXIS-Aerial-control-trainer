@@ -123,7 +123,7 @@ Checks que conviene marcar como obligatorios (los nombres aparecen para elegir d
 
 Pendientes conocidos antes de marcar checks como obligatorios:
 
-- `End-to-end (Playwright)`: `playwright.config.ts` y `tests/e2e` ya existen (AXIS-05) y el job corre también `npm run test:e2e:headers` (AXIS-03). Sigue sin haberse ejecutado en GitHub: la rama de integración no se ha subido. Antes de marcarlo como obligatorio hay que verlo pasar allí al menos una vez, y resolver la incompatibilidad anotada en el [registro de estado](AUDITORIA_Y_PLAN_DE_MEJORAS.md#6-registro-de-estado) (`tests/e2e/headers-response.spec.ts` espera una fuente `.woff` que la build ya no publica). El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
+- `End-to-end (Playwright)`: `playwright.config.ts` y `tests/e2e` ya existen (AXIS-05) y el job corre también `npm run test:e2e:headers` (AXIS-03). Sigue sin haberse ejecutado en GitHub: la rama de integración no se ha subido. Antes de marcarlo como obligatorio hay que verlo pasar allí al menos una vez; en local ambas suites pasan sobre el árbol integrado (ver el [registro de estado](AUDITORIA_Y_PLAN_DE_MEJORAS.md#6-registro-de-estado)). El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
 - `Secret scan (gitleaks)` no se pudo ejecutar en local al preparar este cambio, y el 2026-12-13 sigue sin haberse ejecutado nunca, ni en local ni en GitHub. Su primera ejecución dirá si el historial está limpio y si hay que ajustar algo.
 
 Notas:
