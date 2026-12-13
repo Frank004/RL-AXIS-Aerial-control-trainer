@@ -127,11 +127,12 @@ export async function waitForResult(page: Page): Promise<void> {
 
 /**
  * Click a result-card button until it takes. "Next" and "Retry" are ignored during the first
- * 0.8 s the card is up, so one click is not enough.
+ * 0.8 s the card is up, so one click is not enough. The waits are long
+ * because that is game time: with software WebGL on a CI runner it runs well behind the clock.
  */
 export async function clickUntilResultCloses(page: Page, name: 'next' | 'retry'): Promise<void> {
   await expect(async () => {
-    await page.locator(`#result [data-act="${name}"]`).first().click({ timeout: 1000 });
-    await expect(page.locator('#result .card')).toBeHidden({ timeout: 300 });
-  }).toPass({ timeout: 15_000 });
+    await page.locator(`#result [data-act="${name}"]`).first().click({ timeout: 3000 });
+    await expect(page.locator('#result .card')).toBeHidden({ timeout: 1000 });
+  }).toPass({ timeout: 60_000 });
 }
