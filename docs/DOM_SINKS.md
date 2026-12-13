@@ -181,6 +181,8 @@ Se volcó `#ui` en 34 estados (menú, Ajustes con sus tres pestañas y variantes
 
 Ruido que no es una diferencia: la clase `enter` de las secciones (dura 0,9 s tras cambiar de pantalla), el texto de `#p-demotext` y los números del reloj cambian también entre dos ejecuciones de la misma compilación. La comparación de referencia fue compilación anterior contra compilación posterior; en modo desarrollo las sugerencias de la guía varían respecto a la compilación, antes y después por igual.
 
+Aviso para quien repita estas comparaciones o escriba pruebas en navegador: un mando real conectado al equipo llega también a Chromium sin interfaz por la Gamepad API, y sus botones mueven los menús (confirmar, atrás) en mitad de la prueba. Ocurrió durante esta tarea, con la compilación anterior y con la posterior por igual. Las comparaciones finales se hicieron sustituyendo `navigator.getGamepads` por una lista vacía (o por el mando simulado) antes de cargar la página.
+
 También se leyó en Chromium el estado vivo de los controles (propiedades `value` y `checked` de los `input` y `select` de Ajustes, práctica y repaso, con valores no predeterminados sembrados en el almacenamiento) en la compilación anterior y en la posterior: idéntico.
 
 No se pudo volcar el resumen final de Rings (exige terminar los 20 niveles); está cubierto por pruebas unitarias y por lectura de la plantilla.
