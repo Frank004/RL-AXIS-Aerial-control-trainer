@@ -20,7 +20,11 @@ import { RingsSim, formatRingsTime, type RingsConfig, type RingsEvent } from '..
  * Animation frames are driven by hand, so "one frame loop" is a count. The same start/stop cycle
  * runs against the real renderer in tests/e2e/lifecycle.spec.ts.
  */
-const PAGE = /<body>([\s\S]*)<\/body>/.exec(indexHtml)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+const PAGE = (() => {
+  const doc = new DOMParser().parseFromString(indexHtml, 'text/html');
+  for (const script of doc.querySelectorAll('script')) script.remove();
+  return doc.body.innerHTML;
+})();
 
 /** A scene that draws nothing. `load` resolves when the test says so. */
 function fakeScene() {

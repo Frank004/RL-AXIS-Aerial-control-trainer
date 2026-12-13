@@ -34,7 +34,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 export function compileSource(source: string): RegExp {
   if (!source.startsWith('/')) throw new Error(`vercel.json: header source must start with "/": ${source}`);
   if (/[:?+{}[\]\\^$|]/.test(source.replaceAll('(.*)', ''))) throw new Error(`vercel.json: header source syntax not supported by the local server: ${source}`);
-  const body = source.split('(.*)').map((s) => s.replace(/[.*()]/g, '\\$&')).join('(.*)');
+  const body = source.split('(.*)').map((s) => s.replace(/[.*()\\]/g, '\\$&')).join('(.*)');
   return new RegExp(`^${body}$`);
 }
 
