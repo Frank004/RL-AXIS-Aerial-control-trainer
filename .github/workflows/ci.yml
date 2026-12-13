@@ -98,7 +98,6 @@ jobs:
         with:
           name: playwright-report
           path: |
-            playwright-report/
-            test-results/
+            tests/.artifacts/
           if-no-files-found: ignore
           retention-days: 7
