@@ -1,6 +1,6 @@
 /**
  * Lifetime of everything a part of the app registers outside its own memory: event listeners,
- * animation frames, timers and clean-up callbacks. A part takes a `Scope` when it starts and the
+ * animation frames, timers, idle callbacks and clean-up callbacks. A part takes a `Scope` when it starts and the
  * owner disposes the scope when the part stops; nothing registered through it outlives it.
  *
  * Listeners are removed through one `AbortController`, so the same `signal` can be handed to a
@@ -12,6 +12,7 @@ export class Scope {
   private ctrl = new AbortController();
   private frames = new Set<number>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
+  private idles = new Set<number>();
   private cleanups: (() => void)[] = [];
 
   /** Aborts when the scope is disposed. */
@@ -20,6 +21,7 @@ export class Scope {
   /** Frames and timers still waiting to run (what dispose would cancel). */
   get pendingFrames(): number { return this.frames.size; }
   get pendingTimers(): number { return this.timers.size; }
+  get pendingIdles(): number { return this.idles.size; }
 
   /** `addEventListener` that is undone when the scope is disposed. Does nothing on a disposed scope. */
   listen<K extends keyof WindowEventMap>(target: Window, type: K, fn: Listener<WindowEventMap[K]>, options?: AddEventListenerOptions): void;
@@ -53,6 +55,18 @@ export class Scope {
     if (id !== undefined && this.timers.delete(id)) clearTimeout(id);
   }
 
+  /**
+   * Runs `fn` once the browser has nothing more urgent to do, and after `maxWaitMs` at the latest.
+   * Where there is no `requestIdleCallback` (Safari) it is a short timer. Dropped if the scope is
+   * disposed first.
+   */
+  idle(fn: () => void, maxWaitMs = 2000): void {
+    if (this.disposed) return;
+    if (typeof requestIdleCallback !== 'function') { this.timeout(fn, Math.min(200, maxWaitMs)); return; }
+    const id = requestIdleCallback(() => { this.idles.delete(id); fn(); }, { timeout: maxWaitMs });
+    this.idles.add(id);
+  }
+
   /** Runs when the scope is disposed, last registered first. On a disposed scope it runs at once. */
   onDispose(fn: () => void): void {
     if (this.disposed) fn(); else this.cleanups.push(fn);
@@ -73,6 +87,8 @@ export class Scope {
     this.frames.clear();
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
+    for (const id of this.idles) cancelIdleCallback(id);
+    this.idles.clear();
     const run = this.cleanups.reverse();
     this.cleanups = [];
     for (const fn of run) fn();

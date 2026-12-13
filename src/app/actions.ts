@@ -10,7 +10,7 @@ import { Scope } from './lifecycle.ts';
 import { applyRolls, startMatch, startEndless, beginRound, nextRound, retryRound, showSummary } from './modes/arcade.ts';
 import { startPractice, setTarget, startDemo, exportCalibration } from './modes/practice.ts';
 import { openReview, branchFromHere, closeReview, stepReview } from './modes/review.ts';
-import { startRings } from './modes/rings.ts';
+import { openRingsSetup, startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { S } from './state.ts';
 import { store, BALL_SKINS, ACTIONS, GUIDE_POS } from './store.ts';
@@ -21,7 +21,7 @@ import { renderOverlay } from './ui/overlays.ts';
 import { estimate, renderPractice } from './ui/practice-panel.ts';
 import { pyrFromQ } from '../core/math.ts';
 import { TICK_RATE, makeState, stateQuat } from '../core/physics.ts';
-import { RINGS_MAPS, RINGS_MODES } from '../core/rings/index.ts';
+import { RINGS_MAPS, RINGS_MODES } from '../core/rings/constants.ts';
 import { POSE_LIBRARY } from '../core/rounds.ts';
 import type { RoundSetup } from '../core/roundsim.ts';
 import { LEVELS, GUIDE_MODES } from '../core/scoring.ts';
@@ -40,8 +40,9 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   start: () => startMatch(),
   endless: () => startEndless(),
   touch: () => openOverlay('touch'),
-  rings: () => openOverlay('rings'),
-  'rings-setup': () => openOverlay('rings'),
+  rings: () => openRingsSetup(),
+  'rings-setup': () => openRingsSetup(),
+  'rings-retry': () => { void S.rings.load(true); },
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },

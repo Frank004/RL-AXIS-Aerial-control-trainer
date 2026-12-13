@@ -11,7 +11,7 @@ import type { StickWidget } from './stick.ts';
 import type { SettingsTab } from './ui-views.ts';
 import type { RunKind } from './store.ts';
 import type { Key } from './i18n.ts';
-import type { RingsRuntime } from './rings/index.ts';
+import type { LazyRings } from './rings/lazy.ts';
 import type { Scope } from './lifecycle.ts';
 import { NEUTRAL_RAW, type Effective, type RawInput } from '../core/input.ts';
 import { makeState, type RotState } from '../core/physics.ts';
@@ -73,8 +73,8 @@ export interface AppState {
   /** Lifetime of this run of the app: its listeners, frames and timers end with it. */
   scope: Scope;
   scene: SceneApi;
-  /** The Rings mode: its world, its run and its views. See rings/index.ts. */
-  rings: RingsRuntime;
+  /** The Rings mode: its world, its run and its views, fetched when first needed. See rings/lazy.ts. */
+  rings: LazyRings;
   screen: Screen;
   overlays: OverlayId[];
   settingsTab: SettingsTab;
@@ -114,7 +114,7 @@ export function freshGuide(): GuideState {
   return { shown: null, phase: 'rotate', lastSwitch: -999, next: 0, visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0, ms: 0, plan: null };
 }
 
-function freshState(scope: Scope, scene: SceneApi, rings: RingsRuntime): AppState {
+function freshState(scope: Scope, scene: SceneApi, rings: LazyRings): AppState {
   const pyr: [number, number, number] = [...POSE_LIBRARY[0].pyr];
   return {
     scope, scene, rings,
@@ -153,7 +153,7 @@ function freshState(scope: Scope, scene: SceneApi, rings: RingsRuntime): AppStat
 export let S!: AppState;
 
 /** Start from nothing: called once per app start, with the scope, the scene and the Rings mode that start made. */
-export function initState(scope: Scope, scene: SceneApi, rings: RingsRuntime): AppState {
+export function initState(scope: Scope, scene: SceneApi, rings: LazyRings): AppState {
   S = freshState(scope, scene, rings);
   return S;
 }

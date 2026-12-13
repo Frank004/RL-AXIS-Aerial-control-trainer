@@ -1,11 +1,12 @@
 /**
- * Rings as a mode of the app: when a run starts, what advances it each frame and where the
- * player lands when the course is finished. Everything Rings-specific is behind `S.rings`
- * (rings/index.ts); this file only connects it to the screens.
+ * Rings as a mode of the app: asking for the mode's code when it is first opened, when a run
+ * starts, what advances it each frame and where the player lands when the course is finished.
+ * Everything Rings-specific is behind `S.rings` (rings/lazy.ts, then rings/index.ts); this file
+ * only connects it to the screens.
  */
 import { controller } from '../controller.ts';
 import { mount } from '../dom.ts';
-import { setScreen } from '../nav/screens.ts';
+import { openOverlay, setScreen } from '../nav/screens.ts';
 import type { RingsControls } from '../rings/index.ts';
 import { S } from '../state.ts';
 import { store } from '../store.ts';
@@ -13,7 +14,17 @@ import { navHint } from '../ui-views.ts';
 import { $, focusFirst } from '../ui/dom-util.ts';
 import { processInput } from '../../core/input.ts';
 
+/**
+ * The setup overlay. The mode's code is fetched after the menu shows; if it is not in yet (or the
+ * fetch failed), this asks for it and the overlay says so until it arrives.
+ */
+export function openRingsSetup() {
+  void S.rings.load(true);
+  openOverlay('rings');
+}
+
 export function startRings() {
+  if (S.rings.state !== 'ready') return; // nothing to start: the setup overlay is still waiting for the mode
   S.round = null; S.match = null; S.review = null;
   S.rings.start();
   setScreen('rings');
