@@ -93,8 +93,13 @@ export class Scene3D {
   motion = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
+  private envTarget: THREE.WebGLRenderTarget;
+
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    // A renderer takes the canvas's pixel size as its CSS size. On a canvas an earlier scene already
+    // sized, that would multiply it by the pixel ratio again on every new scene; say the size instead.
+    if (canvas.clientWidth > 0 && canvas.clientHeight > 0) this.renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
@@ -125,7 +130,8 @@ export class Scene3D {
     // Lightweight procedural environment map so glossy paint, glass and alloy rims catch crisp reflections.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+    this.envTarget = pmrem.fromScene(room, 0.04);
+    this.scene.environment = this.envTarget.texture;
     this.scene.environmentIntensity = 0.42;
     room.dispose();
     pmrem.dispose();
@@ -660,6 +666,7 @@ export class Scene3D {
     for (const g of geos) if (!keep(g)) g.dispose();
     for (const m of mats) if (!keep(m)) m.dispose();
     for (const t of texs) if (!keep(t)) t.dispose();
+    this.envTarget.dispose(); // the reflections map: a render target, not freed by its texture alone
     this.scene.environment = null;
     this.scene.clear();
     this.renderer.renderLists.dispose();
