@@ -9,7 +9,7 @@ export const show = (id: string, v: boolean) => { $(id).hidden = !v; };
 
 export function menuItems(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('button, input, select, a')].filter((e) => {
-    if ((e as HTMLButtonElement).disabled) return false;
+    if ((e instanceof HTMLButtonElement || e instanceof HTMLInputElement || e instanceof HTMLSelectElement) && e.disabled) return false;
     return e.getClientRects().length > 0;
   });
 }

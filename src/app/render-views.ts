@@ -2,12 +2,12 @@
  * What the 3D scene draws this frame: one full-screen view for the screen in play, plus the
  * small views inside cards and pickers. Reads the state, sets the scene, changes nothing else.
  */
-import type { CarKind } from './cars.ts';
+import { CAR_KINDS, type CarKind } from './cars.ts';
 import { practicePct } from './hints.ts';
 import { reviewQuats } from './modes/review.ts';
 import type { View, Tint, CamId, BallView, ZoneState } from './scene.ts';
 import { S, IDENT } from './state.ts';
-import { store, type BallSkin } from './store.ts';
+import { store, BALL_SKINS } from './store.ts';
 import { $ } from './ui/dom-util.ts';
 import { angleBetweenDeg, qFromPYR, qSlerp, type Quat, type Vec3 } from '../core/math.ts';
 import { DT, STATE_SIZE, stateQuat } from '../core/physics.ts';
@@ -100,13 +100,15 @@ export function buildViews(): View[] {
   }
   if (S.overlays[S.overlays.length - 1] === 'touch') {
     document.querySelectorAll<HTMLElement>('#overlay [data-skin]').forEach((el) => {
-      views.push({ el, cam: 'ballpick', before: () => S.scene.previewBall(el.dataset.skin as BallSkin, S.spin * 0.7) });
+      const skin = BALL_SKINS.find((k) => k === el.dataset.skin);
+      if (skin) views.push({ el, cam: 'ballpick', before: () => S.scene.previewBall(skin, S.spin * 0.7) });
     });
   }
   if (S.overlays[S.overlays.length - 1] === 'cars') {
     const q = qFromPYR(0, S.spin * 40, 0);
     document.querySelectorAll<HTMLElement>('#overlay [data-car]').forEach((el) => {
-      views.push({ el, cam: 'preview', before: () => sceneState({ car: el.dataset.car as CarKind, env: false, player: q, ghost: null }) });
+      const car = CAR_KINDS.find((k) => k === el.dataset.car);
+      if (car) views.push({ el, cam: 'preview', before: () => sceneState({ car, env: false, player: q, ghost: null }) });
     });
   }
   return views;

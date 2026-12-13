@@ -2,7 +2,7 @@
  * What every control does. A button carries `data-act`, a field carries `data-in`; one listener
  * on `#ui` looks the name up here. Nothing else in the app listens to clicks on the interface.
  */
-import type { CarKind } from './cars.ts';
+import { CAR_KINDS } from './cars.ts';
 import { controller } from './controller.ts';
 import { resetGuide, practicePct } from './hints.ts';
 import { t, setLang, getLang, type Key } from './i18n.ts';
@@ -13,20 +13,29 @@ import { openReview, branchFromHere, closeReview, stepReview } from './modes/rev
 import { startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { S } from './state.ts';
-import { store, type ActionId, type GuidePos, type BallSkin } from './store.ts';
-import { rollsNote, type SettingsTab } from './ui-views.ts';
+import { store, BALL_SKINS, ACTIONS, GUIDE_POS } from './store.ts';
+import { rollsNote, SETTINGS_TABS } from './ui-views.ts';
 import { $, markNav } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
 import { renderOverlay } from './ui/overlays.ts';
 import { estimate, renderPractice } from './ui/practice-panel.ts';
-import type { RollSet } from '../core/guide.ts';
 import { pyrFromQ } from '../core/math.ts';
 import { TICK_RATE, makeState, stateQuat } from '../core/physics.ts';
-import type { RingsMapId, RingsMode } from '../core/rings/index.ts';
+import { RINGS_MAPS, RINGS_MODES } from '../core/rings/index.ts';
 import { POSE_LIBRARY } from '../core/rounds.ts';
 import type { RoundSetup } from '../core/roundsim.ts';
-import type { GuideMode, Level } from '../core/scoring.ts';
+import { LEVELS, GUIDE_MODES } from '../core/scoring.ts';
 
+/**
+ * The control's `data-v`, if it is one of the values the setting accepts. Anything else (a page
+ * that was tampered with) is ignored instead of being stored.
+ */
+function choice<T extends string>(el: HTMLElement, allowed: readonly T[]): T | undefined {
+  const v = el.dataset.v;
+  return allowed.find((x) => x === v);
+}
+
+/** Buttons (`data-act`). */
 const actions: Record<string, (el: HTMLElement) => void> = {
   start: () => startMatch(),
   endless: () => startEndless(),
@@ -34,8 +43,8 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   rings: () => openOverlay('rings'),
   'rings-setup': () => openOverlay('rings'),
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
-  'rings-map': (el) => { store.prefs.ringsMap = el.dataset.v as RingsMapId; store.savePrefs(); renderOverlay(); },
-  'rings-mode': (el) => { store.prefs.ringsMode = el.dataset.v as RingsMode; store.savePrefs(); renderOverlay(); },
+  'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
+  'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },
   'rings-lvl-toggle': () => {
     S.ringsLevelOpen = !S.ringsLevelOpen;
     renderOverlay();
@@ -63,7 +72,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'end-run': () => { S.overlays.length = 0; renderOverlay(); if (S.match?.scorer.results.length) showSummary(); else { S.round = null; S.match = null; setScreen('menu'); } },
   practice: () => startPractice(),
   difficulty: () => { S.settingsTab = 'gameplay'; openOverlay('settings'); },
-  'set-tab': (el) => { if (controller.capturing) return; S.settingsTab = el.dataset.v as SettingsTab; renderOverlay(); },
+  'set-tab': (el) => { const v = choice(el, SETTINGS_TABS); if (!v || controller.capturing) return; S.settingsTab = v; renderOverlay(); },
   cars: () => openOverlay('cars'),
   settings: () => openOverlay('settings'),
   credits: () => openOverlay('credits'),
@@ -71,17 +80,21 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   pause: () => pause(),
   hint: () => { if (S.round) S.guide.hintUntil = S.round.sim.tick + 2 * TICK_RATE; },
   'set-level': (el) => {
-    store.prefs.level = el.dataset.v as Level; store.savePrefs();
+    const v = choice(el, LEVELS);
+    if (!v) return;
+    store.prefs.level = v; store.savePrefs();
     if (S.screen === 'arcade' && S.match) { S.overlays.length = 0; renderOverlay(); if (S.match.endless) startEndless(S.match.endless.touch); else startMatch(); S.awaitNeutral = true; } // new match keeps records comparable
     else renderOverlay();
   },
   'set-mode': (el) => {
-    store.prefs.guideMode = el.dataset.v as GuideMode; store.savePrefs();
+    const v = choice(el, GUIDE_MODES);
+    if (!v) return;
+    store.prefs.guideMode = v; store.savePrefs();
     renderOverlay();
   },
-  'set-car': (el) => { store.prefs.car = el.dataset.v as CarKind; store.savePrefs(); renderOverlay(); }, // round and score are untouched
-  'set-skin': (el) => { store.prefs.ballSkin = el.dataset.v as BallSkin; store.savePrefs(); renderOverlay(); },
-  'guide-pos': (el) => { store.prefs.guidePos = el.dataset.v as GuidePos; store.savePrefs(); placeGuide(); renderOverlay(); },
+  'set-car': (el) => { const v = choice(el, CAR_KINDS); if (!v) return; store.prefs.car = v; store.savePrefs(); renderOverlay(); }, // round and score are untouched
+  'set-skin': (el) => { const v = choice(el, BALL_SKINS); if (!v) return; store.prefs.ballSkin = v; store.savePrefs(); renderOverlay(); },
+  'guide-pos': (el) => { const v = choice(el, GUIDE_POS); if (!v) return; store.prefs.guidePos = v; store.savePrefs(); placeGuide(); renderOverlay(); },
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); setLang(store.prefs.lang); renderOverlay(); },
   restart: () => { S.overlays.length = 0; renderOverlay(); if (S.screen === 'rings') startRings(); else if (S.match?.endless) startEndless(S.match.endless.touch); else startMatch(); S.awaitNeutral = true; },
   menu: () => { S.overlays.length = 0; renderOverlay(); S.round = null; S.match = null; S.review = null; S.rings.stop(); S.prac.cal = null; setScreen('menu'); },
@@ -106,7 +119,8 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   },
   'p-cal': (el) => { if (S.prac.cal) exportCalibration(); else S.prac.cal = { samples: [], started: new Date().toISOString() }; el.textContent = t(S.prac.cal ? 'prac.recStop' : 'prac.rec'); },
   'bind-pad': async (el) => {
-    const a = el.dataset.v as ActionId, st = $('cap-status'), scope = S.scope;
+    const a = choice(el, ACTIONS), st = $('cap-status'), scope = S.scope;
+    if (!a) return;
     st.className = 'msg warn';
     const b = await controller.capturePad((ph) => { st.textContent = controller.pad() ? t(`set.capture.${ph}` as Key) : `${t('dev.none')} (Esc)`; }, scope.signal);
     if (scope.disposed) return; // the app stopped while waiting: there is no settings screen to redraw
@@ -114,15 +128,16 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     renderOverlay();
   },
   'bind-key': async (el) => {
-    const a = el.dataset.v as ActionId, st = $('cap-status'), scope = S.scope;
+    const a = choice(el, ACTIONS), st = $('cap-status'), scope = S.scope;
+    if (!a) return;
     st.className = 'msg warn'; st.textContent = t('set.capture.key');
     const k = await controller.captureKey(scope.signal);
     if (scope.disposed) return;
     if (k !== undefined) { store.profile.keys[a] = k; store.saveProfile(); }
     renderOverlay();
   },
-  'clear-pad': (el) => { store.profile.pad[el.dataset.v as ActionId] = null; store.saveProfile(); renderOverlay(); },
-  'clear-key': (el) => { store.profile.keys[el.dataset.v as ActionId] = null; store.saveProfile(); renderOverlay(); },
+  'clear-pad': (el) => { const a = choice(el, ACTIONS); if (!a) return; store.profile.pad[a] = null; store.saveProfile(); renderOverlay(); },
+  'clear-key': (el) => { const a = choice(el, ACTIONS); if (!a) return; store.profile.keys[a] = null; store.saveProfile(); renderOverlay(); },
   'reset-profile': () => { store.resetProfile(); renderOverlay(); },
   'reset-stats': (el) => { store.resetStats(); if (S.match) S.match.record = 0; el.textContent = t('set.resetDone'); },
 };
@@ -130,7 +145,8 @@ const actions: Record<string, (el: HTMLElement) => void> = {
 /** Fields (`data-in`): sliders, number boxes and checkboxes. */
 const inputs: Record<string, (el: HTMLInputElement) => void> = {
   tune: (el) => {
-    const k = el.dataset.k as 'sensitivity' | 'deadzone';
+    const k = el.dataset.k;
+    if (k !== 'sensitivity' && k !== 'deadzone') return;
     const v = Math.min(+el.max, Math.max(+el.min, +el.value || 0));
     store.profile.tuning[k] = v; store.saveProfile();
     el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
@@ -144,7 +160,9 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   'p-arrival': (el) => { store.prefs.practiceArrivalSec = Math.min(10, Math.max(1, +el.value || 3)); store.savePrefs(); if (S.screen === 'practice') estimate(); },
   brief: (el) => { store.prefs.briefDelaySec = Math.min(5, Math.max(0.5, +el.value || 1.5)); store.savePrefs(); },
   'use-roll': (el) => {
-    store.prefs.rolls = { ...store.prefs.rolls, [el.dataset.k as keyof RollSet]: el.checked }; store.savePrefs();
+    const k = el.dataset.k;
+    if (k !== 'left' && k !== 'right' && k !== 'mod') return;
+    store.prefs.rolls = { ...store.prefs.rolls, [k]: el.checked }; store.savePrefs();
     $('rolls-note').textContent = rollsNote();
     applyRolls();
     if (S.screen === 'practice') estimate();
@@ -165,7 +183,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
 /** Dropdowns (`data-in` on a `select`). */
 const selects: Record<string, (el: HTMLSelectElement) => void> = {
   stick: (el) => { const right = el.value === 'right'; store.profile.axisX = right ? 2 : 0; store.profile.axisY = right ? 3 : 1; store.saveProfile(); renderOverlay(); },
-  axis: (el) => { store.profile[el.dataset.k as 'axisX' | 'axisY'] = +el.value; store.saveProfile(); },
+  axis: (el) => { const k = el.dataset.k; if (k !== 'axisX' && k !== 'axisY') return; store.profile[k] = +el.value; store.saveProfile(); },
   lib: (el) => { setTarget([...POSE_LIBRARY[+el.value].pyr] as [number, number, number]); const keep = el.value; renderPractice(); $<HTMLSelectElement>('p-lib').value = keep; estimate(); },
   'p-speed': (el) => { S.prac.demoSpeed = +el.value; },
   'rv-speed': (el) => { S.review!.speed = +el.value; },

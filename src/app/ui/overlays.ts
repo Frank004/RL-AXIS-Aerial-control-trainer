@@ -23,7 +23,8 @@ export function renderOverlay() {
   const keepCardScroll = same || (top === 'rings' && S.overlayShown.startsWith(`${S.overlays.length}:rings:`));
   S.overlayShown = key;
   const NAV = 'button, input, select, a';
-  const keepIdx = same ? [...el.querySelectorAll(NAV)].indexOf(document.activeElement as Element) : -1;
+  const active = document.activeElement;
+  const keepIdx = same && active ? [...el.querySelectorAll(NAV)].indexOf(active) : -1;
   const keepScroll = keepCardScroll ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
   const back = html`<button class="btn small" data-act="close" data-back>${t(S.overlays.length > 1 || top !== 'pause' ? 'common.back' : 'pause.continue')}</button>`;
   const p = store.prefs;
