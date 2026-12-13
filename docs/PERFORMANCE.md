@@ -14,6 +14,8 @@ Por qué no se llega al 20 %: el 80 % del JavaScript del arranque es three.js (n
 
 La advertencia de Vite por el chunk de más de 500 kB sigue apareciendo (el principal mide 796,79 kB minificado) y no se ha silenciado.
 
+**Hallazgo aparte, sin corregir:** parar y arrancar la app en la misma página deja objetos WebGL sin borrar (4 texturas, 3 framebuffers y 2 o 3 programas por arranque). Ya ocurría antes de separar Rings, no afecta al criterio de los ciclos de mapa y un jugador nunca lo hace; solo las pruebas. Detalle en «Parar y arrancar la app».
+
 Qué entrega la tarea:
 
 - **Fase A:** el arnés de medición (`npm run perf`), las fuentes reducidas al subconjunto latino en woff2 y la carga de modelos con dos peticiones a la vez.
@@ -159,7 +161,7 @@ Mediana de 10 cargas en frío, alternando antes y después de la fase A tres vec
 
 Desde la navegación hasta el menú, en las mismas corridas (media de las tres medianas): de 125 ms a 112 ms en `localhost` y de 1416 ms a 1263 ms en la red sintética. Con solo dos modelos la ganancia es pequeña, como se esperaba. v0.3.0 dio 63,1 ms y 913 ms en una corrida suelta, igual que «antes».
 
-Tras la fase B, una corrida suelta con la máquina cargada (media de carga 11) dio 40,1 ms en `localhost` y 791,4 ms en la red sintética, y 100 ms y 1279 ms desde la navegación. No es una comparación controlada con la fase A: solo indica que separar Rings no ha empeorado el arranque. En `localhost` el menú llega antes porque el navegador analiza 64 kB menos de JavaScript y la app ya no construye el mundo de Rings antes de mostrarlo.
+Tras la fase B, una corrida suelta con la máquina cargada (media de carga 11) dio 40,1 ms en `localhost` y 791,4 ms en la red sintética, y 100 ms y 1279 ms desde la navegación. No es una comparación controlada con la fase A: solo indica que separar Rings no ha empeorado el arranque. La causa de la diferencia en `localhost` no se ha medido.
 
 ## Efecto de cada cambio
 
@@ -295,10 +297,10 @@ Diez paradas y arranques seguidos tras el calentamiento, con una carrera de Ring
 | Framebuffers | 51 | 81 | 51 | 81 | **sí** | 45 |
 | Montón de JS | 10,37 MB | 12,01 MB | 10,37 MB | 12,01 MB | **sí** | 10,36 MB |
 
-**Aquí sí hay crecimiento:** cada parada y arranque deja 4 texturas, 3 framebuffers y 2 o 3 programas sin borrar. No lo introduce la separación de Rings; se ha visto al añadir esta comprobación. Con una corrida de diagnóstico (pilas de creación de los objetos que sobreviven a `dispose`) se identificó el origen:
+**Aquí sí hay crecimiento:** cada parada y arranque deja 4 texturas, 3 framebuffers y 2 o 3 programas sin borrar. No lo introduce la separación de Rings: la misma comprobación sobre la rama tras la fase A (`e697b82`) da exactamente los mismos números de objetos WebGL (la tabla es idéntica salvo el montón de JS, 10,43 → 12,01 MB). Se ha visto ahora porque la comprobación es nueva. Una corrida de diagnóstico (pilas de creación de los objetos que sobreviven a `dispose`) apunta al origen:
 
 - **Las 4 texturas y los 3 framebuffers** los crea three.js al construir cada `WebGLRenderer` (sus texturas vacías por tipo y sus framebuffers internos) y `renderer.dispose()` no los borra. Cada arranque crea un renderizador nuevo sobre el mismo lienzo.
-- **Los 2 o 3 programas** son de materiales iluminados que `dispose` deja vivos a propósito porque se guardan para toda la sesión (`userData.shared`). El renderizador nuevo compila otro programa para ellos y el del anterior no se libera.
+- **Los 2 o 3 programas** son de materiales iluminados de la app (se ve por sus uniformes de luces). Es coherente con los materiales que `dispose` deja vivos a propósito porque se guardan para toda la sesión (`userData.shared`): el renderizador nuevo compilaría otro programa para ellos y el del anterior no se liberaría. No se ha comprobado material por material.
 
 **Alcance real:** un jugador nunca para y arranca la app; solo lo hacen las pruebas (`window.__axis`). No afecta al criterio de los veinte ciclos de mapa. No se ha corregido en esta tarea. Las correcciones posibles son reutilizar el mismo `WebGLRenderer` entre arranques, o llamar a `dispose()` también sobre los materiales compartidos al parar (three.js los vuelve a compilar al usarlos); las dos tocan `Scene3D.dispose`, que es de AXIS-06.
 
