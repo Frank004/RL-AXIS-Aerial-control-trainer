@@ -81,8 +81,10 @@ class Controller {
         if (!typing && e.code === 'KeyX') { e.preventDefault(); this.edges.add('confirm'); }
         if (!typing && e.code === 'KeyR') this.edges.add('ringsReset');
         if (!typing && e.code === 'KeyC') this.edges.add('ringsCam');
+        // Held from here until keyup. An auto-repeat is not a new press: a key that a pause
+        // dropped stays dropped until it is pressed again.
+        this.keys.add(e.code);
       }
-      this.keys.add(e.code);
     });
     scope.listen(window, 'keyup', (e) => { if (!this.capturing && this.isActionKey(e)) e.preventDefault(); this.keys.delete(e.code); });
     scope.listen(window, 'pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0 && e.target instanceof HTMLCanvasElement) this.mouseBoost = true; });

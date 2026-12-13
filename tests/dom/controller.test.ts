@@ -81,6 +81,33 @@ describe('keyboard', () => {
     expect(controller.pollRingsControls()).toEqual({ gas: 0, brake: 0, jump: false, boost: 0 });
   });
 
+  it('an auto-repeat does not bring back a key that clear() dropped; a new press does', () => {
+    key('keydown', 'KeyQ');
+    key('keydown', 'KeyW');
+    expect(controller.poll().rollLeft).toBe(1);
+    controller.clear(); // a pause: the keys are still physically down
+    key('keydown', 'KeyQ', { repeat: true });
+    key('keydown', 'KeyW', { repeat: true });
+    const held = controller.poll();
+    expect([held.rollLeft, held.sy]).toEqual([0, 0]);
+    expect(controller.pollRingsControls().gas).toBe(0);
+    key('keyup', 'KeyQ');
+    key('keydown', 'KeyQ');
+    expect(controller.poll().rollLeft).toBe(1);
+    key('keyup', 'KeyQ'); key('keyup', 'KeyW');
+  });
+
+  it('a held key keeps acting while it repeats, and a repeat still keeps the page from scrolling', () => {
+    key('keydown', 'KeyQ');
+    key('keydown', 'KeyQ', { repeat: true });
+    expect(controller.poll().rollLeft).toBe(1);
+    key('keyup', 'KeyQ');
+    const repeat = new KeyboardEvent('keydown', { code: 'ArrowDown', bubbles: true, cancelable: true, repeat: true });
+    window.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(controller.took('down')).toBe(false);
+  });
+
   it('an arrow pressed inside a field does not move the menu focus', () => {
     const input = document.createElement('input');
     input.type = 'number';

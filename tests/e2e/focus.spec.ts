@@ -156,9 +156,8 @@ test.describe('focus loss and hidden tab', () => {
     expect(now.boost).toBe('0%');
   });
 
-  // BUG in current behaviour (fails on all three engines): the keydown handler stores the key even
-  // when `event.repeat` is true, so a key that was dropped by the pause comes back with the next
-  // auto-repeat event, without a new press.
+  // Fixed in AXIS-06. The keydown handler used to store the key even when `event.repeat` was true,
+  // so a key dropped by the pause came back with the next auto-repeat event, without a new press.
   test('a key still auto-repeating after the pause does not bring its action back', async ({ page }) => {
     await startPractice(page);
     const chipsOn = page.locator('#g-chips .chip.on');
@@ -176,10 +175,13 @@ test.describe('focus loss and hidden tab', () => {
     });
     await page.keyboard.down('KeyQ'); // same key, never released: the browser sends keydown with repeat = true
     expect(await page.evaluate(() => (window as unknown as { __repeats: boolean[] }).__repeats)).toEqual([true]);
-    // Everything above must pass. Only what follows is the known bug.
-    test.fail(true, 'a repeated keydown re-adds a key that the pause had cleared');
     await frames(page, 10);
     await expect(chipsOn).toHaveCount(0, { timeout: 2000 });
+    // Letting go and pressing again is a new press.
+    await page.keyboard.up('KeyQ');
+    await page.keyboard.down('KeyQ');
+    await expect(chipsOn).toHaveCount(1);
+    await page.keyboard.up('KeyQ');
   });
 
   test('blur outside play changes nothing: menu, settings, and an already paused game', async ({ page }) => {
