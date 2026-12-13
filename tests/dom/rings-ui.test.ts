@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { renderRingsHudHtml, renderRingsSetupHtml, renderRingsSummaryHtml, updateRingsHud } from '../../src/app/rings/rings-ui.ts';
+import { renderRingsHud, renderRingsSetup, renderRingsSummary, updateRingsHud } from '../../src/app/rings/rings-ui.ts';
 import { setLang, t } from '../../src/app/i18n.ts';
 import { RINGS_MAPS, RINGS_MODES, RingsSim, TOTAL_RINGS_LEVELS, formatRingsTime } from '../../src/core/rings/index.ts';
 
-/** The Rings menus are plain HTML renderers: they can be mounted in happy-dom without the WebGL scene. */
-const mount = (html: string) => { document.body.innerHTML = html; return document.body; };
-const BACK = '<button data-act="close" data-back>back</button>';
-const setup = (o: Partial<Parameters<typeof renderRingsSetupHtml>[0]> = {}) =>
-  mount(renderRingsSetupHtml({ mapId: 'beach', mode: 'normal', startLevel: 1, best: undefined, backButtonHtml: BACK, ...o }));
+/** The Rings menus are DOM-fragment renderers: they can be mounted in happy-dom without the WebGL scene. */
+const mount = (view: Node) => { document.body.replaceChildren(view); return document.body; };
+const back = () => { const b = document.createElement('button'); b.dataset.act = 'close'; b.setAttribute('data-back', ''); b.textContent = 'back'; return b; };
+const setup = (o: Partial<Parameters<typeof renderRingsSetup>[0]> = {}) =>
+  mount(renderRingsSetup({ mapId: 'beach', mode: 'normal', startLevel: 1, best: undefined, backButton: back(), ...o }));
 
 beforeEach(() => { setLang('en'); document.body.innerHTML = ''; });
 
@@ -73,7 +73,7 @@ describe('Rings setup menu', () => {
 
 describe('Rings HUD', () => {
   it('fills the live fields from the simulation and shows the ready prompt', () => {
-    mount(renderRingsHudHtml('ice', 'normal', 'chase'));
+    mount(renderRingsHud('ice', 'normal', 'chase'));
     const sim = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1 });
     updateRingsHud(sim, 'chase', null);
     const text = (id: string) => document.getElementById(id)!.textContent;
@@ -91,7 +91,7 @@ describe('Rings HUD', () => {
   });
 
   it('swaps the camera label and shows a banner passed in', () => {
-    mount(renderRingsHudHtml('ice', 'normal', 'chase'));
+    mount(renderRingsHud('ice', 'normal', 'chase'));
     const sim = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1 });
     updateRingsHud(sim, 'beacon', { text: 'Out', sub: 'again', kind: 'fail' });
     expect(document.getElementById('r-cam')!.getAttribute('aria-label')).toBe(t('rings.cam.beacon'));
@@ -102,7 +102,7 @@ describe('Rings HUD', () => {
   });
 
   it('exposes pause, reset and camera as actions', () => {
-    const el = mount(renderRingsHudHtml('fire', 'normal', 'chase'));
+    const el = mount(renderRingsHud('fire', 'normal', 'chase'));
     for (const act of ['rings-cam', 'rings-reset', 'pause']) expect(el.querySelector(`[data-act="${act}"]`)).not.toBeNull();
     expect(el.querySelector('.rings-clock label')!.textContent).toBe(`${t('rings.map.fire')} · ${t('rings.mode.normal')}`);
   });
@@ -112,7 +112,7 @@ describe('Rings summary', () => {
   const base = { mapId: 'beach' as const, elapsedSec: 95.2, deaths: 3, ringsPassed: 120, mode: 'normal' as const, navHint: 'hint' };
 
   it('shows time, deaths and the best; a new best is flagged', () => {
-    const el = mount(renderRingsSummaryHtml({ ...base, ranked: true, isNewBest: true, best: { timeSec: 95.2, deaths: 3, date: '' } }));
+    const el = mount(renderRingsSummary({ ...base, ranked: true, isNewBest: true, best: { timeSec: 95.2, deaths: 3, date: '' } }));
     const tiles = [...el.querySelectorAll('.tile')];
     expect(tiles.map((x) => x.querySelector('b')!.textContent)).toEqual([formatRingsTime(95.2), '3', formatRingsTime(95.2)]);
     expect(tiles[2].querySelector('label')!.textContent).toBe(t('sum.newRecord'));
@@ -124,7 +124,7 @@ describe('Rings summary', () => {
   });
 
   it('marks an unranked run and shows a dash when there is no best', () => {
-    const el = mount(renderRingsSummaryHtml({ ...base, ranked: false, isNewBest: false, best: undefined }));
+    const el = mount(renderRingsSummary({ ...base, ranked: false, isNewBest: false, best: undefined }));
     expect(el.querySelector('header .dim')!.textContent).toContain(t('rings.unrankedTag'));
     expect(el.querySelector('.msg.warn')!.textContent).toBe(t('rings.practiceNote'));
     const tiles = [...el.querySelectorAll('.tile')];
