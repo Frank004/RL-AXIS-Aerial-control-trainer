@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
+import { installPerfProbe } from './perf-probe.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
@@ -100,6 +101,7 @@ export class Scene3D {
     this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
+    if (import.meta.env.VITE_PERF) installPerfProbe(this.renderer, () => this.dynRes.scale); // measurement builds only, see perf-probe.ts
     this.scene.fog = new THREE.Fog(COLORS.bg, 40, 130);
     const mk = (fov: number, pos: Vec3, look: Vec3) => {
       const c = new THREE.PerspectiveCamera(fov, 1, 0.1, 400);
