@@ -20,7 +20,7 @@ import { bindUi } from './actions.ts';
 import { controller } from './controller.ts';
 import { mount } from './dom.ts';
 import { startLoop } from './frame.ts';
-import { t, setLang } from './i18n.ts';
+import { t } from './i18n.ts';
 import { Scope } from './lifecycle.ts';
 import { setScreen, pause } from './nav/screens.ts';
 import { clearNotice, warnOnSaveError } from './notice.ts';
@@ -29,7 +29,7 @@ import { Scene3D } from './scene.ts';
 import { S, initState, type SceneApi } from './state.ts';
 import { store } from './store.ts';
 import { deviceLine } from './ui-views.ts';
-import { $ } from './ui/dom-util.ts';
+import { $, applyLanguage } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
 import { renderOverlay } from './ui/overlays.ts';
 
@@ -98,8 +98,7 @@ export function createApp(parts: AppParts = {}): App {
     init() {
       if (scope) return;
       const run = scope = new Scope();
-      setLang(store.prefs.lang);
-      document.title = `AXIS — ${t('app.subtitle')}`;
+      applyLanguage(store.prefs.lang);
       document.documentElement.classList.toggle('reduced', store.prefs.reducedMotion);
       placeGuide();
       controller.init();

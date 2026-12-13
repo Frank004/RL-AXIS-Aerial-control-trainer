@@ -5,7 +5,7 @@
 import { CAR_KINDS } from './cars.ts';
 import { controller } from './controller.ts';
 import { resetGuide, practicePct } from './hints.ts';
-import { t, setLang, getLang, type Key } from './i18n.ts';
+import { t, getLang, type Key } from './i18n.ts';
 import { Scope } from './lifecycle.ts';
 import { applyRolls, startMatch, startEndless, beginRound, nextRound, retryRound, showSummary } from './modes/arcade.ts';
 import { startPractice, setTarget, startDemo, exportCalibration } from './modes/practice.ts';
@@ -15,7 +15,7 @@ import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { S } from './state.ts';
 import { store, BALL_SKINS, ACTIONS, GUIDE_POS } from './store.ts';
 import { rollsNote, SETTINGS_TABS } from './ui-views.ts';
-import { $, markNav } from './ui/dom-util.ts';
+import { $, markNav, applyLanguage } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
 import { renderOverlay } from './ui/overlays.ts';
 import { estimate, renderPractice } from './ui/practice-panel.ts';
@@ -95,7 +95,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'set-car': (el) => { const v = choice(el, CAR_KINDS); if (!v) return; store.prefs.car = v; store.savePrefs(); renderOverlay(); }, // round and score are untouched
   'set-skin': (el) => { const v = choice(el, BALL_SKINS); if (!v) return; store.prefs.ballSkin = v; store.savePrefs(); renderOverlay(); },
   'guide-pos': (el) => { const v = choice(el, GUIDE_POS); if (!v) return; store.prefs.guidePos = v; store.savePrefs(); placeGuide(); renderOverlay(); },
-  lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); setLang(store.prefs.lang); renderOverlay(); },
+  lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); applyLanguage(store.prefs.lang); renderOverlay(); },
   restart: () => { S.overlays.length = 0; renderOverlay(); if (S.screen === 'rings') startRings(); else if (S.match?.endless) startEndless(S.match.endless.touch); else startMatch(); S.awaitNeutral = true; },
   menu: () => { S.overlays.length = 0; renderOverlay(); S.round = null; S.match = null; S.review = null; S.rings.stop(); S.prac.cal = null; setScreen('menu'); },
   next: () => nextRound(),
