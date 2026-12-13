@@ -5,7 +5,7 @@ afterEach(() => setLang('en'));
 
 describe('language switch', () => {
   it('sets the document language and notifies listeners', () => {
-    const heard = vi.fn();
+    const heard = vi.fn<() => void>();
     onLang(heard);
     setLang('es');
     expect(getLang()).toBe('es');

@@ -41,6 +41,7 @@ beforeEach(() => {
   controller.onDisconnect = null;
   controller.onChange = null;
 });
+// oxlint-disable-next-line vitest/no-standalone-expect -- invariant checked after every test
 afterEach(() => { expect(controller.capturing).toBe(false); });
 
 describe('keyboard', () => {
@@ -94,7 +95,7 @@ describe('keyboard', () => {
 
 describe('controller connection', () => {
   it('adopts the first controller and reads its buttons through the profile bindings', () => {
-    const changed = vi.fn();
+    const changed = vi.fn<() => void>();
     controller.onChange = changed;
     const p = plug();
     expect(controller.padIndex).toBe(0);
@@ -130,7 +131,7 @@ describe('controller connection', () => {
   });
 
   it('unplugging the active controller clears inputs and notifies; another index does not', () => {
-    const gone = vi.fn();
+    const gone = vi.fn<() => void>();
     controller.onDisconnect = gone;
     const p = plug();
     p.buttons[2] = 1;
