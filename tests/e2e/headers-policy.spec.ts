@@ -112,12 +112,19 @@ plain.describe('Permissions-Policy leaves the Gamepad API usable', () => {
     plainExpect(await readPads(page)).toEqual({ ok: true, slots: true });
     plainExpect(warnings, 'every Permissions-Policy token is one the browser knows').toEqual([]);
     if (browserName === 'chromium') {
-      // Chromium exposes the parsed policy: the names are right, gamepad is on for this origin and the rest is off.
-      const policy = await page.evaluate(() => {
-        const fp = (document as unknown as { featurePolicy: { allowsFeature(name: string): boolean } }).featurePolicy;
-        return Object.fromEntries(['gamepad', 'camera', 'microphone', 'geolocation', 'usb', 'hid', 'serial', 'bluetooth', 'midi', 'payment', 'display-capture', 'fullscreen'].map((f) => [f, fp.allowsFeature(f)]));
-      });
-      plainExpect(policy).toEqual({ gamepad: true, camera: false, microphone: false, geolocation: false, usb: false, hid: false, serial: false, bluetooth: false, midi: false, payment: false, 'display-capture': false, fullscreen: true });
+      // Chromium exposes the parsed policy. First the names: every token of the header is a feature it
+      // knows (an unknown one would be ignored, and would also read as "not allowed" below).
+      const header = doc!.headers()['permissions-policy'];
+      const tokens = header.split(',').map((t) => t.trim().split('=')[0]);
+      const policy = await page.evaluate((names) => {
+        const fp = (document as unknown as { featurePolicy: { features(): string[]; allowsFeature(name: string): boolean } }).featurePolicy;
+        const known = fp.features();
+        return { unknown: names.filter((n) => !known.includes(n)), allowed: [...names, 'fullscreen'].filter((n) => fp.allowsFeature(n)) };
+      }, tokens);
+      plainExpect(tokens.length).toBe(15);
+      plainExpect(policy.unknown, 'tokens Chromium does not know').toEqual([]);
+      // Then the values: of everything listed only gamepad is on; fullscreen, not listed, keeps its default.
+      plainExpect(policy.allowed).toEqual(['gamepad', 'fullscreen']);
     }
   });
 

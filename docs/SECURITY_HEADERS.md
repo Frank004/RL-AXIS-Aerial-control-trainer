@@ -107,7 +107,7 @@ Compatibilidad: un navegador antiguo que no conozca `style-src-attr` aplica `sty
 
 Sobre `Permissions-Policy`:
 
-- En Chromium se comprobó con `document.featurePolicy` que `gamepad` queda permitido y el resto de la lista denegado, que ningún nombre produce el aviso «Unrecognized feature», y, como control, que con `gamepad=()` la API lanza `SecurityError`.
+- En Chromium se comprobó con `document.featurePolicy` que los quince nombres del encabezado son características que el navegador conoce (`features()`), que de ellos solo `gamepad` queda permitido y, como control, que con `gamepad=()` la API lanza `SecurityError`.
 - En Firefox y WebKit se comprobó que `navigator.getGamepads()` funciona con el encabezado. No se comprobó que apliquen las denegaciones: su soporte de este encabezado es parcial o inexistente. El encabezado es una reducción adicional, no la defensa principal.
 
 ### Lo que no se añadió, y por qué
@@ -184,7 +184,7 @@ Notas de las pruebas:
 
 ### Límites de la verificación local
 
-El servidor local no reproduce lo que Vercel hace por su cuenta: sintaxis completa de `source`, orden y fusión con encabezados propios (`Strict-Transport-Security`, caché), los `Content-Type` que asigna a cada extensión (importan por `nosniff`, sobre todo `.glb`), su página 404 y la compresión. Tampoco demuestra que Vercel lea esta configuración en el proyecto real.
+El servidor local no reproduce lo que Vercel hace por su cuenta: sintaxis completa de `source`, orden y fusión con encabezados propios (`Strict-Transport-Security`, caché), los `Content-Type` que asigna a cada extensión (con `nosniff`, un tipo incorrecto en el JS o el CSS impide cargarlos), su página 404 y la compresión. Tampoco demuestra que Vercel lea esta configuración en el proyecto real.
 
 ## Pendiente: comprobar en un preview de Vercel antes de producción
 
@@ -226,9 +226,11 @@ Sustituir `PREVIEW` por la URL del preview. Si el proyecto tiene activa la prote
    done
    ```
 
-   Esperado en cada una: las mismas líneas `content-security-policy`, `x-content-type-options: nosniff` y `x-frame-options: DENY`. Estado `200` salvo `/no-existe` (`404`, también con los encabezados). `content-type` esperado: `application/javascript` o `text/javascript` para el JS, `text/css` para el CSS, `font/woff2`, `model/gltf-binary` para los GLB, `image/jpeg`, `image/svg+xml`. Si el JS o el CSS llegaran con otro tipo, `nosniff` impediría cargarlos.
+   Esperado en cada una: las mismas líneas `content-security-policy`, `x-content-type-options: nosniff` y `x-frame-options: DENY`. Estado `200` salvo `/no-existe` (`404`, también con los encabezados). `content-type` obligatorio: `application/javascript` o `text/javascript` para el JS y `text/css` para el CSS; con otro tipo, `nosniff` impediría cargarlos. El de fuentes, GLB e imágenes es informativo (`font/woff2`, `model/gltf-binary`, `image/jpeg`, `image/svg+xml` serían lo habitual): `nosniff` no bloquea esas cargas, y un GLB con `application/octet-stream` no es un fallo.
 
-3. En un navegador, abrir el preview con la consola abierta y recorrer: menú, Ajustes (tres pestañas, cambio de idioma), práctica con exportación de calibración, una ronda de partida, toques de bola, Rings en los cuatro mapas y los dos coches, con un mando conectado. Esperado: ningún mensaje de `Content-Security-Policy` ni de `Permissions-Policy`, y el mando responde.
+3. En un navegador, abrir el preview con la consola abierta y recorrer: menú, Ajustes (tres pestañas, cambio de idioma), práctica con exportación de calibración, una ronda de partida, toques de bola, Rings en los cuatro mapas y los dos coches, con un mando conectado. Esperado: ningún mensaje de `Content-Security-Policy` ni de `Permissions-Policy` causado por la aplicación, y el mando responde.
+
+   Salvedad no comprobada: los despliegues de preview de Vercel suelen inyectar su barra de herramientas (scripts y marcos de `vercel.live`). Esta política la bloqueará y la consola lo mostrará. Esa violación es de la inyección de Vercel, no de AXIS: **no** debe resolverse añadiendo `vercel.live` a `vercel.json`. Desactivar la barra en el proyecto o ignorar ese mensaje concreto; producción no la lleva.
 
 4. Incrustación: guardar en local un archivo con `<iframe src="https://PREVIEW/" width="900" height="600"></iframe>`, servirlo (`npx vite preview` no hace falta; basta `python3 -m http.server` en esa carpeta) y abrirlo. Esperado: el marco queda vacío o con el error del navegador, y la consola nombra `frame-ancestors`.
 
