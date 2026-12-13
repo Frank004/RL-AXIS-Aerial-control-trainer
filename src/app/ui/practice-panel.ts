@@ -28,7 +28,7 @@ export function renderPractice() {
   mount($('practice'), html`<div class="panel${S.prac.collapsed ? ' collapsed' : ''}">
     <div class="phead"><h2>${t('prac.title')}</h2><button class="btn small" data-act="p-toggle" aria-label="${t('prac.toggle')}" aria-expanded="${!S.prac.collapsed}">${S.prac.collapsed ? '▾' : '▴'}</button></div>
     <h3>${t('prac.library')}</h3>
-    <select id="p-lib" data-in="lib" style="width:100%" data-focus>${POSE_LIBRARY.map((p, i) => html`<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`)}</select>
+    <select id="p-lib" class="w-full" data-in="lib" data-focus>${POSE_LIBRARY.map((p, i) => html`<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`)}</select>
     <h3>${t('prac.editor')}</h3>
     ${s(0, 'prac.pitch')}${s(1, 'prac.yaw')}${s(2, 'prac.roll')}
     <p id="p-est" class="msg"></p>

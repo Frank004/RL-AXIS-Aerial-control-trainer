@@ -18,7 +18,7 @@ La protección no debe darse por activa en producción hasta completar la secci�
 Una sola regla en `vercel.json`, con `"source": "/(.*)"`, para todas las rutas:
 
 ```
-Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
 Referrer-Policy: no-referrer
@@ -28,7 +28,9 @@ Cross-Origin-Opener-Policy: same-origin
 
 Las claves anteriores de `vercel.json` (`framework`, `buildCommand`, `outputDirectory`) no cambiaron.
 
-No hay ningún origen externo, ni `unsafe-eval`, ni scripts inline, ni `data:`, ni `blob:`. La única relajación es `style-src-attr 'unsafe-inline'`.
+No hay ningún origen externo, ni `unsafe-eval`, ni `unsafe-inline`, ni scripts o estilos inline, ni `data:`, ni `blob:`. La política no tiene ninguna relajación: todas las directivas valen `'self'` o `'none'`.
+
+La primera versión llevaba `style-src-attr 'unsafe-inline'` por cinco atributos `style="…"` de las plantillas. Se retiró al pasarlos a clases; ver [Sin `'unsafe-inline'`](#sin-unsafe-inline-los-estilos-de-las-plantillas-son-clases).
 
 ## Inventario de lo que carga la aplicación
 
@@ -38,7 +40,7 @@ Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GL
 |---|---|---|---|
 | 1 script (`/assets/index-*.js`) | `<script type="module" src>` | `dist/index.html`. Sin scripts inline, sin `import()` dinámico, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
 | 1 hoja de estilos (`/assets/index-*.css`) | `<link rel="stylesheet">` | `dist/index.html`. No hay elementos `<style>` en el HTML ni creados por código | `style-src 'self'` |
-| 5 atributos `style="…"` escritos en plantillas | el texto fijo de la plantilla `html` se analiza con `innerHTML` de un `<template>` (`src/app/dom.ts`) | `src/app/ui-views.ts:113`, `:136`, `:166`; `src/app/game.ts:535`, `:780` | `style-src-attr 'unsafe-inline'` |
+| Atributos `style="…"` en plantillas o en `index.html` | No hay ninguno. Los cinco que había son clases de `src/style.css` (`.mt-8`, `.mt-14`, `.w-full`, `.span-all`) | `tests/dom/notice.test.ts` falla si reaparece uno en `src/` o en `index.html` | Ninguna: no hay `style-src-attr`; un atributo `style` caería bajo `style-src 'self'` y se rechazaría |
 | Estilos puestos desde código (`el.style.width`, `style.setProperty('--map-accent', …)`, etc.) | CSSOM | `game.ts`, `rings-ui.ts` | Ninguna: CSP no restringe el CSSOM |
 | 48 fuentes (24 `woff2`, 24 `woff`) | `@font-face` de `@fontsource/*`, empaquetadas en `/assets/` | `url(/assets/…)` en el CSS generado | `font-src 'self'` |
 | 4 capturas de mapa (`/rings/*.jpg`) | `<img>` con `img.src` desde código | `src/app/rings/rings-ui.ts:37-40,100` | `img-src 'self'` |
@@ -60,8 +62,7 @@ APIs del navegador que usa la aplicación: Gamepad (`navigator.getGamepads`, `sr
 |---|---|
 | `default-src 'self'` | Punto de partida del plan: solo el propio origen. Cubre lo no listado (`media-src`, `manifest-src`, …). |
 | `script-src 'self'` | Un único módulo del propio origen. Sin `'unsafe-inline'` ni `'unsafe-eval'`. Prueba: un `<script>` inline no se ejecuta y `eval` / `new Function` lanzan `EvalError` en los tres navegadores. |
-| `style-src 'self'` | Una hoja de estilos propia. Prueba: un `<style>` inline no se aplica. |
-| `style-src-attr 'unsafe-inline'` | Temporal, por los cinco atributos `style="…"` de las plantillas. Es la opción estrecha: permite atributos `style`, no elementos `<style>`. Ver [más abajo](#por-qué-hace-falta-style-src-attr-unsafe-inline). |
+| `style-src 'self'` | Una hoja de estilos propia. Sin `'unsafe-inline'` y sin `style-src-attr`, así que cubre también los atributos `style`. Prueba: un `<style>` inline no se aplica y un atributo `style` se rechaza y se informa. Ver [más abajo](#sin-unsafe-inline-los-estilos-de-las-plantillas-son-clases). |
 | `img-src 'self'` | JPG y SVG propios. Se probó sin `data:` ni `blob:` y no hizo falta ninguno. |
 | `font-src 'self'` | Fuentes empaquetadas. Prueba: las tres familias cargan y ninguna falla. |
 | `connect-src 'self'` | `fetch` de los dos GLB. No hay otra conexión (sin telemetría, sin backend). |
@@ -72,28 +73,33 @@ APIs del navegador que usa la aplicación: Gamepad (`navigator.getGamepads`, `sr
 | `form-action 'none'` | Requisito del plan. No hay formularios. |
 | `frame-ancestors 'none'` | Requisito del plan: nadie puede incrustar AXIS. Ver [Supuesto sobre incrustación](#supuesto-sobre-incrustación). |
 
-### Por qué hace falta `style-src-attr 'unsafe-inline'`
+### Sin `'unsafe-inline'`: los estilos de las plantillas son clases
 
-Se probó la política sin esa directiva (prueba de control en `tests/e2e/headers-policy.spec.ts`):
+La primera versión de esta política incluía `style-src-attr 'unsafe-inline'`, porque cinco plantillas llevaban un atributo `style="…"` escrito a mano y sin él los tres navegadores informaban una violación. Esos cinco atributos son ahora clases de `src/style.css`, con el mismo valor calculado, y la directiva se borró de `vercel.json`:
 
-- **Firefox** descarta el estilo: la fila de «Restablecer estadísticas» pasa de `margin-top: 8px` a `0px`.
-- **Chromium y WebKit** informan la violación (`style-src-attr`, en la línea del bundle que analiza la plantilla) pero conservan el estilo, porque se analizó dentro de un `<template>` y luego se clonó. Es una particularidad de esos motores, no algo en lo que apoyarse.
+| Lugar | Antes | Ahora |
+|---|---|---|
+| `src/app/ui-views.ts:113` (aviso de asignación duplicada) | `style="grid-column:1/-1"` | clase `span-all` |
+| `src/app/ui-views.ts:136` (fila de «Restablecer estadísticas») | `style="margin-top:8px"` | clase `mt-8` |
+| `src/app/ui-views.ts:166` (fila de «Restablecer perfil») | `style="margin-top:8px"` | clase `mt-8` |
+| `src/app/ui/practice-panel.ts:31` (lista de poses `#p-lib`) | `style="width:100%"` | clase `w-full` |
+| `src/app/ui/overlays.ts:58` (resumen de toques de bola) | `style="margin-top:14px"` | clase `mt-14` |
 
-En los tres hay violaciones, así que sin la directiva no se cumple «sin violaciones CSP». Con ella no hay ninguna.
+Ninguna otra regla de `style.css` con especificidad de clase o mayor fija `margin`, `width` o `grid-column` en esos elementos, así que una clase simple basta (gana a `p { margin: 0 }` y a `select { width: auto }`, que son reglas de elemento).
 
-Para retirarla hay que pasar a clases de `src/style.css` estos cinco atributos, que están en archivos que esta tarea no podía tocar:
+Qué pasa con un atributo `style` bajo la política actual (prueba de control en `tests/e2e/headers-policy.spec.ts`):
 
-| Lugar | Atributo |
-|---|---|
-| `src/app/ui-views.ts:113` | `style="grid-column:1/-1"` |
-| `src/app/ui-views.ts:136` | `style="margin-top:8px"` |
-| `src/app/ui-views.ts:166` | `style="margin-top:8px"` |
-| `src/app/game.ts:535` | `style="width:100%"` |
-| `src/app/game.ts:780` | `style="margin-top:14px"` |
+- Puesto con `setAttribute('style', …)`: los tres navegadores lo rechazan y lo informan (`style-src-attr`).
+- Analizado dentro de un `<template>` y luego clonado, que es lo que hace `html` en `src/app/dom.ts`: los tres lo informan. **Firefox** además descarta el estilo; **Chromium y WebKit** lo conservan. Es una particularidad de esos motores, no algo en lo que apoyarse: en los tres hay violación.
+- La misma propiedad puesta por CSSOM (`el.style.marginTop = …`) se aplica y no se informa: CSP no gobierna el CSSOM.
 
-Después se borra `style-src-attr 'unsafe-inline'; ` de `vercel.json`. La prueba de control dejará de encontrar violaciones y habrá que retirarla; la prueba de encabezados exige ya que `'unsafe-inline'` no aparezca en ninguna otra directiva.
+Para que no vuelva:
 
-Compatibilidad: un navegador antiguo que no conozca `style-src-attr` aplica `style-src 'self'` a esos atributos. El efecto es el descrito para Firefox: se pierden cinco ajustes de margen o ancho, nada funcional.
+- `tests/dom/notice.test.ts` lee `src/**/*.ts` e `index.html` y falla si aparece un atributo `style=` en una plantilla, un `setAttribute('style', …)`, un `cssText` o un elemento `<style>`.
+- `tests/e2e/headers-response.spec.ts` no acepta `'unsafe-inline'` (ni ninguna otra palabra `unsafe-*`) en ninguna directiva, ni la directiva `style-src-attr`.
+- `tests/e2e/headers-flows.spec.ts` comprueba en los tres navegadores el valor calculado de los cinco elementos: `margin-top` de 8 px en las dos filas y de 14 px en el resumen, `grid-column` `1 / -1` en el aviso de duplicado (que ocupa toda la fila) y la lista de poses al ancho del panel.
+
+Si hace falta un ajuste nuevo: una clase en `style.css` si el valor es fijo, o una propiedad por CSSOM si se calcula. No se vuelve a abrir la directiva.
 
 ### Otros encabezados
 
@@ -144,7 +150,7 @@ npm run test:e2e:headers      # build + servidor + las cuatro specs en Chromium,
 
 Usa `playwright.headers.config.ts`. No ejecutarla a la vez que `npm run test:e2e` en la misma copia: las dos reconstruyen `dist/`. En CI corre en el job `End-to-end (Playwright)`, después de la suite general.
 
-Para pasar además toda la suite general (`tests/e2e/*.spec.ts`, las 186 pruebas) contra el servidor con encabezados:
+Para pasar además toda la suite general (`tests/e2e/*.spec.ts`, 216 pruebas contando los tres navegadores) contra el servidor con encabezados:
 
 ```
 AXIS_HEADERS_ALL=1 npm run test:e2e:headers
@@ -160,22 +166,22 @@ Cada prueba de flujos falla si el navegador informa una violación, por evento `
 
 | Archivo | Comprueba |
 |---|---|
-| `tests/e2e/headers-flows.spec.ts` | Arranque (script, CSS, los dos GLB con 200, las tres familias de fuentes cargadas, WebGL vivo); Ajustes con sus tres pestañas y los estilos de atributo aplicados; cambio de idioma en ambos sentidos y tras recargar; práctica y descarga del JSON de calibración (se lee el archivo y se valida `kind`); una ronda de partida hasta su resultado; modo sin fin; toques de bola con las dos banderas (200) y cada skin; Rings: las cuatro capturas cargadas y una carrera iniciada en cada mapa; selección de los dos coches y vuelo con cada uno; enlaces de créditos |
-| `tests/e2e/headers-policy.spec.ts` | Controles: script y `<style>` inline bloqueados y detectados; `eval` y `new Function` rechazados; imagen y script de otro origen bloqueados; política sin `style-src-attr`; Gamepad real (sin el doble de pruebas) bajo `Permissions-Policy`, y control con `gamepad=()` en Chromium |
+| `tests/e2e/headers-flows.spec.ts` | Arranque (script, CSS, los dos GLB con 200, las tres familias de fuentes cargadas, WebGL vivo); Ajustes con sus tres pestañas, las clases de espaciado aplicadas (las que sustituyen a los atributos `style`) y el aviso de asignación duplicada a todo el ancho; cambio de idioma en ambos sentidos y tras recargar; práctica y descarga del JSON de calibración (se lee el archivo y se valida `kind`); una ronda de partida hasta su resultado; modo sin fin; toques de bola con las dos banderas (200) y cada skin; Rings: las cuatro capturas cargadas y una carrera iniciada en cada mapa; selección de los dos coches y vuelo con cada uno; enlaces de créditos |
+| `tests/e2e/headers-policy.spec.ts` | Controles: script y `<style>` inline bloqueados y detectados; `eval` y `new Function` rechazados; imagen y script de otro origen bloqueados; atributo `style` rechazado e informado, y la misma propiedad por CSSOM aplicada; Gamepad real (sin el doble de pruebas) bajo `Permissions-Policy`, y control con `gamepad=()` en Chromium |
 | `tests/e2e/headers-framing.spec.ts` | La página de otro origen no muestra AXIS (no se pide ningún recurso de la aplicación y el navegador nombra `frame-ancestors`); la misma página sí lo muestra desde la copia sin encabezados; `X-Frame-Options` solo también bloquea |
-| `tests/e2e/headers-response.spec.ts` | Encabezados y `Content-Type` en HTML, JS, CSS, los dos GLB, `woff2`, `woff`, JPG, SVG y una ruta inexistente (404); iguales a `vercel.json` y, aparte, contra requisitos escritos en la prueba (solo `'self'` / `'none'`, `'unsafe-inline'` únicamente en `style-src-attr`); el HTML generado no tiene scripts ni estilos inline; el origen de control no envía ninguno |
+| `tests/e2e/headers-response.spec.ts` | Encabezados y `Content-Type` en HTML, JS, CSS, los dos GLB, `woff2`, `woff`, JPG, SVG y una ruta inexistente (404); iguales a `vercel.json` y, aparte, contra requisitos escritos en la prueba (solo `'self'` / `'none'`, ningún `'unsafe-inline'` ni `style-src-attr`); el HTML generado no tiene scripts ni estilos inline; el origen de control no envía ninguno |
 
 ### Resultado
 
-Ejecución del 2026-12-13 en macOS, con Chromium, Firefox y WebKit de Playwright 1.66:
+Ejecución del 2026-12-13 en macOS, con Chromium, Firefox y WebKit de Playwright 1.66, ya sin `style-src-attr 'unsafe-inline'`:
 
 | Ejecución | Resultado |
 |---|---|
 | `npm run test:e2e:headers` (21 pruebas por navegador) | 61 pasan, 2 omitidas: el control de `gamepad=()` en Firefox y WebKit, a propósito |
-| `AXIS_HEADERS_ALL=1 npm run test:e2e:headers` (suite general y de encabezados, todo bajo la política) | 244 pasan, 5 omitidas: las 2 anteriores y las 3 que la suite general ya omite |
-| `npm run test:e2e` (suite general contra `vite preview`, sin cambios) | 183 pasan, 3 omitidas, igual que antes |
+| `AXIS_HEADERS_ALL=1 npm run test:e2e:headers` (suite general y de encabezados, todo bajo la política) | 274 pasan, 5 omitidas: las 2 anteriores y las 3 que la suite general ya omite |
+| `npm run test:e2e` (suite general contra `vite preview`) | 213 pasan, 3 omitidas, igual que antes de retirar la directiva |
 
-No apareció ninguna violación en los flujos legítimos y no hubo que cambiar código de la aplicación.
+No apareció ninguna violación en los flujos legítimos. El único cambio en código de la aplicación fue sustituir cinco atributos `style` por clases, para poder retirar `style-src-attr 'unsafe-inline'`.
 
 Notas de las pruebas:
 
@@ -203,7 +209,7 @@ Sustituir `PREVIEW` por la URL del preview. Si el proyecto tiene activa la prote
    ```
    HTTP/2 200
    content-type: text/html; charset=utf-8
-   content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+   content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
    x-content-type-options: nosniff
    x-frame-options: DENY
    referrer-policy: no-referrer
@@ -253,5 +259,8 @@ Si surge ese requisito: sustituir `'none'` por la lista explícita de orígenes 
 | `tests/e2e/headers-*.spec.ts`, `headers-fixtures.ts`, `headers-env.ts` | Nuevos. |
 | `package.json` | Script `test:e2e:headers`. |
 | `.github/workflows/ci.yml` | Un paso más en el job e2e. |
+| `src/style.css` | Clases `.mt-8`, `.mt-14`, `.w-full` y `.span-all`, en lugar de los cinco atributos `style`. |
+| `src/app/ui-views.ts`, `src/app/ui/overlays.ts`, `src/app/ui/practice-panel.ts` | Cinco atributos `style="…"` sustituidos por esas clases. Nada más. |
+| `tests/dom/notice.test.ts` | Prueba que falla si reaparece un atributo `style` escrito como texto en `src/` o en `index.html`. |
 
-No hizo falta cambiar `index.html` ni `src/style.css`: el HTML generado no tiene scripts ni estilos inline.
+No hizo falta cambiar `index.html`: el HTML generado no tiene scripts ni estilos inline.

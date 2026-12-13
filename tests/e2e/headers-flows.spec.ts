@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './headers-fixtures.ts';
 import { act, openApp, selectSettingsTab, setShortTimer, startMatch, startPractice, startRings, waitForResult } from '../helpers/app.ts';
-import { frames } from '../helpers/gamepad.ts';
+import { BTN, frames } from '../helpers/gamepad.ts';
 import { en, es } from '../helpers/i18n.ts';
 import type { Key } from '../helpers/i18n.ts';
 
@@ -43,17 +43,39 @@ test.describe('flows under the production headers', () => {
     for (const family of FAMILIES) expect(fonts.filter((f) => f.family === family && f.status === 'loaded').length, `${family} loaded`).toBeGreaterThan(0);
   });
 
-  test('settings: the three tabs, inline style attributes apply, language switches both ways', async ({ page }) => {
+  test('settings: the three tabs, the spacing classes apply, language switches both ways', async ({ page, pad }) => {
     await openApp(page);
+    await pad.connect();
     await act(page, 'menu', 'settings').click();
     const marginTop = (name: string) => page.locator('#overlay .row', { has: page.locator(`[data-act="${name}"]`) }).evaluate((el) => getComputedStyle(el).marginTop);
 
     await selectSettingsTab(page, 'gameplay');
-    // `style="margin-top:8px"` written in a template (ui-views.ts): the reason for style-src-attr 'unsafe-inline'.
+    // These were `style="…"` attributes in the templates and are classes of style.css now (.mt-8, .span-all):
+    // the policy allows no style attribute, and Firefox would drop one. No element carries a style attribute it was parsed with.
     expect(await marginTop('reset-stats')).toBe('8px');
     await selectSettingsTab(page, 'controls');
     await expect(page.locator('#overlay .bindrow [data-act="bind-pad"]').first()).toBeVisible();
     expect(await marginTop('reset-profile')).toBe('8px');
+    expect(await page.locator('#overlay .row.mt-8[style]').count()).toBe(0);
+
+    // A duplicate binding shows its warning across the whole row of the bindings grid.
+    await act(page, 'overlay', 'bind-pad', 'boost').click();
+    await expect(page.locator('#cap-status')).toHaveText(en('set.capture.press'));
+    await pad.tap(BTN.X); // already roll left
+    const warnings = page.locator('#overlay .bindrow .msg.warn');
+    await expect(warnings).toHaveCount(2);
+    const span = await warnings.first().evaluate((el) => {
+      const row = el.parentElement!, cs = getComputedStyle(el), rs = getComputedStyle(row);
+      return {
+        start: cs.gridColumnStart, end: cs.gridColumnEnd, inline: el.hasAttribute('style'),
+        fillsRow: Math.abs(el.getBoundingClientRect().width - (row.clientWidth - parseFloat(rs.paddingLeft) - parseFloat(rs.paddingRight))) < 1,
+        widerThanACell: el.getBoundingClientRect().width > row.querySelector('.slot')!.getBoundingClientRect().width + 1,
+      };
+    });
+    expect(span).toEqual({ start: '1', end: '-1', inline: false, fillsRow: true, widerThanACell: true });
+    await act(page, 'overlay', 'reset-profile').click();
+    await expect(warnings).toHaveCount(0);
+    await pad.disconnect();
     await selectSettingsTab(page, 'interface');
 
     await act(page, 'overlay', 'lang').click();
@@ -75,6 +97,15 @@ test.describe('flows under the production headers', () => {
     await openApp(page);
     await startPractice(page);
     await expect(page.locator('#p-err')).toHaveText(/^\d+\.\d°$/);
+    // The pose list fills the panel through the class .w-full (it was `style="width:100%"`): a <select> is as
+    // wide as its longest option otherwise, and `select { width: auto }` in style.css would leave it so.
+    const lib = await page.locator('#p-lib').evaluate((el) => {
+      const panel = el.parentElement!, ps = getComputedStyle(panel);
+      const inner = panel.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
+      const sheetWidth = Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules)).find((r) => (r as CSSStyleRule).selectorText === '.w-full') as CSSStyleRule | undefined;
+      return { fills: Math.abs((el as HTMLElement).offsetWidth - inner) <= 1, rule: sheetWidth?.style.width, inline: el.hasAttribute('style'), hasClass: el.classList.contains('w-full') };
+    });
+    expect(lib).toEqual({ fills: true, rule: '100%', inline: false, hasClass: true });
     await page.keyboard.down('KeyW');
     await frames(page, 10);
     await page.keyboard.up('KeyW');
@@ -120,6 +151,10 @@ test.describe('flows under the production headers', () => {
       await expect(act(page, 'overlay', 'set-skin', skin)).toHaveAttribute('aria-pressed', 'true');
     }
     await frames(page, 5);
+    // The summary line keeps its gap above through the class .mt-14 (it was `style="margin-top:14px"`).
+    const using = page.locator('#overlay .card p.msg.mt-14');
+    await expect(using).toHaveCount(1);
+    expect(await using.evaluate((el) => ({ marginTop: getComputedStyle(el).marginTop, inline: el.hasAttribute('style') }))).toEqual({ marginTop: '14px', inline: false });
     await act(page, 'overlay', 'touch-go').click();
     await expect(page.locator('#overlay')).toBeHidden();
     await expect(page.locator('#h-balltag')).toBeVisible();

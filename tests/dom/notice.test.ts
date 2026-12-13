@@ -105,4 +105,20 @@ describe('the source keeps one way to turn text into markup', () => {
     const hits = Object.entries(sources).flatMap(([f, text]) => text.split('\n').flatMap((line, i) => (SINK.test(line) ? [`${f.replace('../../', '')}:${i + 1}: ${line.trim()}`] : [])));
     expect(hits).toEqual([expect.stringMatching(/^src\/app\/dom\.ts:\d+: tpl\.innerHTML = src;$/)]);
   });
+
+  // The Content-Security-Policy of vercel.json has no 'unsafe-inline': a `style` attribute that reaches the
+  // parser, or is set with setAttribute, is reported as a violation by every browser and dropped by Firefox.
+  // Fixed spacing belongs in a class of style.css; a computed value goes through the CSSOM
+  // (`el.style.width = …`, `el.style.setProperty(…)`), which the policy does not govern.
+  const STYLE_AS_TEXT = /(?<![.\w-])style=(\\?["'`]|\$\{)|setAttribute(NS)?\(\s*(null\s*,\s*)?["'`]style["'`]|\.cssText\b|<style[\s>]/i;
+  it('no template writes a style attribute, and nothing sets one as text', () => {
+    const scan = (text: string) => text.split('\n').filter((line) => STYLE_AS_TEXT.test(line));
+    // The pattern sees each form it is meant to see, and leaves the CSSOM alone.
+    const refused = ['<div class="row" style="margin-top:8px">', "<p style='width:100%'>", '<p style=${x}>', "el.setAttribute('style', v);", 'el.style.cssText = v;', '<style>p{}</style>'];
+    const fine = ["el.style.width = '100%';", "el.style.setProperty('--map-accent', c);", "const style = 'x';", '<p data-style="a">', 'getComputedStyle(el).width'];
+    expect(scan(refused.join('\n'))).toEqual(refused);
+    expect(scan(fine.join('\n'))).toEqual([]);
+    const hits = Object.entries(sources).flatMap(([f, text]) => text.split('\n').flatMap((line, i) => (STYLE_AS_TEXT.test(line) ? [`${f.replace('../../', '')}:${i + 1}: ${line.trim().slice(0, 100)}`] : [])));
+    expect(hits).toEqual([]);
+  });
 });
