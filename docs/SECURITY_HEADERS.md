@@ -34,25 +34,25 @@ La primera versión llevaba `style-src-attr 'unsafe-inline'` por cinco atributos
 
 ## Inventario de lo que carga la aplicación
 
-Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GLB.
+Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GLB. Las referencias a código se actualizaron el 2026-12-13 tras integrar AXIS-06 (división de `game.ts`) y AXIS-07 (fuentes): nombran archivo y función, no líneas.
 
 | Recurso | Cómo se carga | Evidencia | Directiva |
 |---|---|---|---|
 | 1 script (`/assets/index-*.js`) | `<script type="module" src>` | `dist/index.html`. Sin scripts inline, sin `import()` dinámico, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
 | 1 hoja de estilos (`/assets/index-*.css`) | `<link rel="stylesheet">` | `dist/index.html`. No hay elementos `<style>` en el HTML ni creados por código | `style-src 'self'` |
 | Atributos `style="…"` en plantillas o en `index.html` | No hay ninguno. Los cinco que había son clases de `src/style.css` (`.mt-8`, `.mt-14`, `.w-full`, `.span-all`) | `tests/dom/notice.test.ts` falla si reaparece uno en `src/` o en `index.html` | Ninguna: no hay `style-src-attr`; un atributo `style` caería bajo `style-src 'self'` y se rechazaría |
-| Estilos puestos desde código (`el.style.width`, `style.setProperty('--map-accent', …)`, etc.) | CSSOM | `game.ts`, `rings-ui.ts` | Ninguna: CSP no restringe el CSSOM |
-| 48 fuentes (24 `woff2`, 24 `woff`) | `@font-face` de `@fontsource/*`, empaquetadas en `/assets/` | `url(/assets/…)` en el CSS generado | `font-src 'self'` |
-| 4 capturas de mapa (`/rings/*.jpg`) | `<img>` con `img.src` desde código | `src/app/rings/rings-ui.ts:37-40,100` | `img-src 'self'` |
-| 2 banderas (`/flags/pr.svg`, `/flags/us.svg`) | `new Image()` y de ahí a una textura de canvas | `src/app/scene.ts:30,376-381` | `img-src 'self'` |
+| Estilos puestos desde código (`el.style.width`, `style.setProperty('--map-accent', …)`, etc.) | CSSOM | `game.ts` (barra de carga), `ui/hud.ts`, `rings/rings-ui.ts` | Ninguna: CSP no restringe el CSSOM |
+| 5 fuentes `woff2` (subconjunto latino; eran 48 entre `woff2` y `woff` hasta AXIS-07) | `@font-face` de `src/fonts.css`, con archivos de `@fontsource/*` empaquetados en `/assets/` | `url(/assets/…)` en el CSS generado | `font-src 'self'` |
+| 4 capturas de mapa (`/rings/*.jpg`) | `<img>` con `img.src` desde código | `MAP_SHOT` y `renderRingsSetup` en `src/app/rings/rings-ui.ts` | `img-src 'self'` |
+| 2 banderas (`/flags/pr.svg`, `/flags/us.svg`) | `new Image()` y de ahí a una textura de canvas | `SKIN_FLAG` y la carga con `new Image()` en `src/app/scene.ts` | `img-src 'self'` |
 | `/favicon.svg` | `<link rel="icon">` | `index.html` | `img-src 'self'` |
-| 2 modelos (`/models/rally.glb`, `/models/box.glb`) | `GLTFLoader.loadAsync` → `fetch` | `src/app/scene.ts:198-203` | `connect-src 'self'` |
+| 2 modelos (`/models/rally.glb`, `/models/box.glb`) | `GLTFLoader.loadAsync` → `fetch` | `Scene3D.load` en `src/app/scene.ts` | `connect-src 'self'` |
 | Contenido de los GLB | un único buffer binario embebido; **sin** `images`, sin buffers externos; única extensión `KHR_materials_emissive_strength` | cabecera JSON de cada `.glb` | Sin Draco, Meshopt ni KTX2: no hay workers, wasm, `blob:` ni `data:` |
 | Resto de texturas | generadas en `<canvas>` | `scene.ts` | Ninguna: no hay petición |
-| Exportación de calibración (JSON) | `URL.createObjectURL(new Blob(…))` en un `<a download>` | `src/app/game.ts:606-615` | Ninguna: una descarga no es una carga de recurso. Comprobado en los tres navegadores |
-| Enlaces de créditos a GitHub y BakkesPlugins | `<a target="_blank" rel="noopener">` | `game.ts:791-794` | Ninguna: son navegaciones del usuario a otra pestaña |
+| Exportación de calibración (JSON) | `URL.createObjectURL(new Blob(…))` en un `<a download>` | `exportCalibration` en `src/app/modes/practice.ts` | Ninguna: una descarga no es una carga de recurso. Comprobado en los tres navegadores |
+| Enlaces de créditos a GitHub y BakkesPlugins | `<a target="_blank" rel="noopener">` | panel de créditos en `src/app/ui/overlays.ts` | Ninguna: son navegaciones del usuario a otra pestaña |
 
-APIs del navegador que usa la aplicación: Gamepad (`navigator.getGamepads`, `src/app/controller.ts:95`), teclado, WebGL y `localStorage`. No usa pantalla completa por API, pointer lock, vibración, audio, portapapeles, wake lock, service workers ni sensores.
+APIs del navegador que usa la aplicación: Gamepad (`navigator.getGamepads`, en `Controller.pad()` de `src/app/controller.ts`), teclado, WebGL y `localStorage`. No usa pantalla completa por API, pointer lock, vibración, audio, portapapeles, wake lock, service workers ni sensores.
 
 ## Justificación por directiva
 
@@ -180,6 +180,8 @@ Ejecución del 2026-12-13 en macOS, con Chromium, Firefox y WebKit de Playwright
 | `npm run test:e2e:headers` (21 pruebas por navegador) | 61 pasan, 2 omitidas: el control de `gamepad=()` en Firefox y WebKit, a propósito |
 | `AXIS_HEADERS_ALL=1 npm run test:e2e:headers` (suite general y de encabezados, todo bajo la política) | 274 pasan, 5 omitidas: las 2 anteriores y las 3 que la suite general ya omite |
 | `npm run test:e2e` (suite general contra `vite preview`) | 213 pasan, 3 omitidas, igual que antes de retirar la directiva |
+
+> **Aviso (2026-12-13, AXIS-08):** estas ejecuciones se hicieron en la rama `axis/03b-styles`, que no incluía el recorte de fuentes de AXIS-07. En el árbol integrado (`feat/audit-hardening`, `d83a105`) la hoja de estilos ya no nombra ningún archivo `.woff`, y `tests/e2e/headers-response.spec.ts` exige encontrar uno (`expect(woff2 && woff)`), así que, por lectura del código y del CSS generado, esa prueba falla en los tres navegadores hasta que se adapte. La suite no se ha vuelto a ejecutar sobre el árbol integrado. Ver el [registro de estado](AUDITORIA_Y_PLAN_DE_MEJORAS.md#6-registro-de-estado).
 
 No apareció ninguna violación en los flujos legítimos. El único cambio en código de la aplicación fue sustituir cinco atributos `style` por clases, para poder retirar `style-src-attr 'unsafe-inline'`.
 

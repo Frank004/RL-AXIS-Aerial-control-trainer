@@ -7,8 +7,8 @@
 | Arena, rings, grid | built at runtime in `src/app/scene.ts` | Original | XL Studio |
 | Rings map cards | `public/rings/{beach,ice,forest,fire}.jpg` | Original, screenshots of the game's own worlds (level 6) | XL Studio |
 | Favicon | `public/favicon.svg` | Original | XL Studio |
-| Saira Condensed 500/700 | bundled via `@fontsource/saira-condensed` | Omnibus-Type | SIL OFL 1.1 |
-| IBM Plex Sans 400/600, Mono 500 | bundled via `@fontsource/ibm-plex-*` | IBM | SIL OFL 1.1 |
+| Saira Condensed 500/700 (Latin subset, woff2) | bundled via `@fontsource/saira-condensed`, declared in `src/fonts.css` | Omnibus-Type | SIL OFL 1.1 |
+| IBM Plex Sans 400/600, Mono 500 (Latin subset, woff2) | bundled via `@fontsource/ibm-plex-*`, declared in `src/fonts.css` | IBM | SIL OFL 1.1 |
 
 Both cars share pivot (visual centre), scale and axes: nose +Z, roof +Y. Three.js is
 right-handed, so the car's own right-hand side is −X. Mesh names starting with `marker_`
@@ -19,10 +19,14 @@ a roof fin so nose and roof can be told apart without colour.
 
 | Key | Contents |
 |---|---|
-| `axis.prefs.v1` | language, car, difficulty, guide mode, reduced motion, auto-advance, timings |
+| `axis.prefs.v1` | language, car, difficulty, guide mode, reduced motion, auto-advance, timings, roll set, guide position, ball skin, tries, Rings map, mode, camera and starting level |
 | `axis.profile.v1` | versioned controller profile: tuning, stick axes, controller and keyboard bindings |
-| `axis.stats.v1` | records per difficulty and guide mode, last 30 sessions with seed, generator and simulator version, per-round results |
+| `axis.stats.v1` | records per difficulty and guide mode, last 30 sessions with seed, generator and simulator version, per-round results, top-10 boards for endless runs and ball touches, Rings best times |
 
-Default profile: sensitivity 1.00, deadzone 0.05, left stick, Air Roll Left = button 2,
-Air Roll Right = button 1, Air Roll = button 4, Pause = button 9, Hint = button 3
-(standard Gamepad mapping).
+Default profile: sensitivity 1.00, deadzone 0.05, dodge deadzone 0.50, left stick, Air Roll
+Left = button 2, Air Roll Right = button 1, Air Roll = button 4, Boost = button 5, Gas =
+button 7, Brake = button 6, Jump = button 0, Pause = button 9, Hint = button 3 (standard
+Gamepad mapping). Keyboard defaults are in the README.
+
+Everything read back from these keys is validated; `docs/STORAGE.md` (in Spanish) describes the
+limits, the recovery rules and what is lost in each case.
