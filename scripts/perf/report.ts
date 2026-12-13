@@ -25,9 +25,9 @@ function hostLines(h: Json): string[] {
 }
 
 function summary(dir: string): string {
-  const load = read(dir, 'load'), models = read(dir, 'model-load'), frames = read(dir, 'frames'), cycles = read(dir, 'cycles');
+  const load = read(dir, 'load'), models = read(dir, 'model-load'), frames = read(dir, 'frames'), cycles = read(dir, 'cycles'), restarts = read(dir, 'restarts'), open = read(dir, 'rings-open');
   const out: string[] = [`# AXIS performance run: ${LABEL}`, ''];
-  const host = (load ?? frames ?? cycles ?? models)?.host;
+  const host = (load ?? frames ?? cycles ?? restarts ?? models)?.host;
   if (host) out.push(...hostLines(host), '');
 
   if (load) {
@@ -51,6 +51,14 @@ function summary(dir: string): string {
         row(`throttled (${models.throttled.conditions.latencyMs} ms latency, ${models.throttled.conditions.downloadMbit} Mbit/s)`, models.throttled),
       ]), '', 'Timings depend on how busy the machine is. Cold cache on every run.', '');
   }
+  if (open) {
+    const row = (name: string, m: Json) => [name, m.runs, m.menuToRequestMs.p50, m.menuToFetchedMs.p50, `${m.menuToFetchedMs.min}–${m.menuToFetchedMs.max}`, m.longTasksAfterMenu, m.clickAtOnceToSetupMs.p50, `${m.clickAtOnceToSetupMs.min}–${m.clickAtOnceToSetupMs.max}`];
+    out.push('## Rings chunk: when it is fetched, and the first opening', '',
+      table(['Network', 'Runs', 'Menu → chunk requested, median ms', 'Menu → chunk fetched, median ms', 'min–max', 'Long tasks after the menu (all runs)', 'Rings clicked as the menu shows → setup on screen, median ms', 'min–max'], [
+        row('localhost', open.localhost),
+        row(`throttled (${open.throttled.conditions.latencyMs} ms latency, ${open.throttled.conditions.downloadMbit} Mbit/s)`, open.throttled),
+      ]), '', 'Cold cache on every run. The last two columns are the worst case: the player opens Rings before the background fetch has had any time.', '');
+  }
   if (frames) {
     out.push(`## Frames (${frames.warmupSeconds} s warm-up, ${frames.measureSeconds} s measured)`, '',
       `Renderer: ${frames.scenarios[0]?.env.glRenderer}. Viewport ${frames.scenarios[0]?.page.viewport.join('×')}, DPR ${frames.scenarios[0]?.page.devicePixelRatio}, settings: ${frames.scenarios[0]?.page.prefs}.`, '',
@@ -65,6 +73,13 @@ function summary(dir: string): string {
     out.push(`## Map cycling (${cycles.cycles} cycles × ${cycles.mapsPerCycle} maps after one warm-up cycle)`, '',
       table(['Resource', 'First', 'Last', 'Min', 'Max', 'Sustained growth'], Object.entries(g as Record<string, Json>).map(([k, v]) => [k, v.first, v.last, v.min, v.max, v.sustained ? '**yes**' : 'no'])), '',
       `Samples (geometries/textures/programs/heap MB): ${cycles.samples.map((s: Json) => `${s.geometries}/${s.textures}/${s.programs}/${s.jsHeapMB}`).join(', ')}`, '');
+  }
+  if (restarts) {
+    const kinds = Object.keys(restarts.growth);
+    out.push(`## Stop and start (${restarts.restarts} restarts after a warm-up, a Rings run in each)`, '',
+      'Live WebGL objects: created by the page and not deleted, counted on the GL context itself.', '',
+      table(['Object', 'First', 'Last', 'Min', 'Max', 'Sustained growth', 'With the app stopped'], Object.entries(restarts.growth as Record<string, Json>).map(([k, v]) => [k, v.first, v.last, v.min, v.max, v.sustained ? '**yes**' : 'no', restarts.stopped[k]])), '',
+      `Samples (${kinds.join('/')}): ${restarts.samples.map((s: Json) => kinds.map((k) => s[k]).join('/')).join(', ')}`, '');
   }
   return out.join('\n');
 }

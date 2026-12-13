@@ -10,7 +10,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { act, openApp, openSettings, setShortTimer, startMatch, startPractice, startRings, waitForResult } from '../../tests/helpers/app.ts';
 import { GAMEPAD_INIT_SCRIPT, frames } from '../../tests/helpers/gamepad.ts';
 import type { PerfEnv, PerfMemory, PerfProbe } from '../../src/app/perf-probe.ts';
-import { CYCLES, DIST, MEASURE_S, PROBE_DIST, WARMUP_S, hostInfo, stats, writeResult, type Stats } from './lib.ts';
+import { CYCLES, DIST, MEASURE_S, PROBE_DIST, RESTARTS, WARMUP_S, hostInfo, stats, writeResult, type Stats } from './lib.ts';
 
 const MAPS = ['beach', 'ice', 'forest', 'fire'] as const;
 type PerfWindow = Window & { __axisPerf: PerfProbe; __longTasks: { start: number; duration: number }[] };
@@ -212,6 +212,74 @@ test('map cycling does not grow GPU resources', async ({ page, browser }) => {
     host: { ...hostInfo(), browser: `${browser.browserType().name()} ${browser.version()}` },
     cycles: CYCLES, mapsPerCycle: MAPS.length,
     growth: { geometries: growth('geometries'), textures: growth('textures'), programs: growth('programs'), jsHeapMB: growth('jsHeapMB') },
+    samples,
+  });
+});
+
+const GL_KINDS = ['Buffer', 'Texture', 'Program', 'Shader', 'VertexArray', 'Framebuffer', 'Renderbuffer'] as const;
+type GlLive = Record<(typeof GL_KINDS)[number], number>;
+type GlWindow = Window & { __glLive?: () => GlLive };
+
+/**
+ * Counts the WebGL objects the page has created and not deleted, by wrapping `create*` and
+ * `delete*` of the context. `renderer.info` cannot answer this across a restart: every start makes
+ * a new renderer whose counters begin at zero, on the same GL context as the one before.
+ * An object the page dropped without deleting it stays counted, which is the point.
+ */
+function GL_LIVE_INIT_SCRIPT(kinds: readonly string[]) {
+  const live = new Map<string, Set<object>>(kinds.map((k) => [k, new Set<object>()]));
+  for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype] as unknown as Record<string, (...a: unknown[]) => unknown>[]) {
+    for (const kind of kinds) {
+      const set = live.get(kind)!;
+      const create = proto[`create${kind}`], del = proto[`delete${kind}`];
+      if (!create || !del) continue;
+      proto[`create${kind}`] = function (this: unknown, ...a: unknown[]) { const o = create.apply(this, a); if (o) set.add(o as object); return o; };
+      proto[`delete${kind}`] = function (this: unknown, ...a: unknown[]) { if (a[0]) set.delete(a[0] as object); return del.apply(this, a); };
+    }
+  }
+  (window as unknown as GlWindow).__glLive = () => Object.fromEntries([...live].map(([k, s]) => [k, s.size])) as GlLive;
+}
+
+interface RestartSample extends GlLive { cycle: number; jsHeapMB: number }
+
+test('stopping and starting the app does not grow GPU objects', async ({ page, browser }) => {
+  await page.addInitScript(GL_LIVE_INIT_SCRIPT, GL_KINDS);
+  const cdp = await page.context().newCDPSession(page);
+  const read = async (cycle: number): Promise<RestartSample> => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    const heap = await cdp.send('Runtime.getHeapUsage');
+    const gl = await page.evaluate(() => (window as unknown as GlWindow).__glLive!());
+    return { cycle, ...gl, jsHeapMB: Math.round((heap.usedSize / 2 ** 20) * 100) / 100 };
+  };
+  /** Stop, start, and use the new app: a Rings run on the next map (its chunk and its world are made again), then back to the menu. */
+  const cycle = async (i: number) => {
+    await page.evaluate(() => { const axis = (window as unknown as { __axis: { init(): void; dispose(): void } }).__axis; axis.dispose(); axis.init(); });
+    await expect(page.locator('#menu')).toBeVisible();
+    await startRings(page, MAPS[i % MAPS.length]);
+    await frames(page, 20);
+    await page.keyboard.press('Escape');
+    await act(page, 'overlay', 'menu').click();
+    await expect(page.locator('#menu')).toBeVisible();
+    await frames(page, 5);
+  };
+  await openApp(page);
+  for (let i = 0; i < MAPS.length; i++) await cycle(i); // warm-up: every world and shader once
+  const samples = [await read(0)];
+  for (let i = 1; i <= RESTARTS; i++) { await cycle(i); samples.push(await read(i)); }
+  // The same, with the app stopped: what one stop leaves behind.
+  await page.evaluate(() => (window as unknown as { __axis: { dispose(): void } }).__axis.dispose());
+  const stopped = await read(RESTARTS + 1);
+
+  const growth = (key: keyof RestartSample) => {
+    const v = samples.map((s) => s[key]);
+    const half = Math.floor(v.length / 2);
+    return { first: v[0], last: v[v.length - 1], min: Math.min(...v), max: Math.max(...v), sustained: v[v.length - 1] > v[0] && Math.min(...v.slice(half)) > Math.max(...v.slice(0, half)) };
+  };
+  writeResult('restarts', {
+    host: { ...hostInfo(), browser: `${browser.browserType().name()} ${browser.version()}` },
+    restarts: RESTARTS,
+    growth: Object.fromEntries([...GL_KINDS, 'jsHeapMB' as const].map((k) => [k, growth(k)])),
+    stopped,
     samples,
   });
 });
