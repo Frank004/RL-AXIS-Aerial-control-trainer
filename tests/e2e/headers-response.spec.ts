@@ -29,10 +29,13 @@ function expectSecurityHeaders(headers: Record<string, string>, what: string) {
   for (const [name, sources] of csp) {
     for (const s of sources) {
       // Own origin only: no other host, no scheme-wide source, no wildcard, nothing that runs strings as code.
-      expect(["'self'", "'none'", "'unsafe-inline'"], `${what}: ${name} ${s}`).toContain(s);
-      if (s === "'unsafe-inline'") expect(name, `${what}: 'unsafe-inline' only for style attributes`).toBe('style-src-attr');
+      // No 'unsafe-inline' in any directive either: not for scripts, not for <style>, not for style attributes.
+      expect(["'self'", "'none'"], `${what}: ${name} ${s}`).toContain(s);
     }
   }
+  expect(headers['content-security-policy'], `${what}: no 'unsafe-*' keyword anywhere in the policy`).not.toMatch(/unsafe/i);
+  expect(csp.has('style-src-attr'), `${what}: style attributes fall under style-src 'self'`).toBe(false);
+  expect(csp.get('style-src'), what).toEqual(["'self'"]);
   expect(headers['x-content-type-options'], what).toBe('nosniff');
   expect(headers['x-frame-options'], what).toBe('DENY');
   expect(headers['referrer-policy'], what).toBe('no-referrer');

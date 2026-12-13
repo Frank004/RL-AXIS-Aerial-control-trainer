@@ -39,6 +39,11 @@ p { margin: 0; line-height: 1.5; }
 .btn.danger { border-color: #6b2a3a; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
+/* One-off spacing for templates. The Content-Security-Policy allows no style attribute (docs/SECURITY_HEADERS.md). */
+.mt-8 { margin-top: 8px; }
+.mt-14 { margin-top: 14px; }
+.w-full { width: 100%; }
+.span-all { grid-column: 1 / -1; }
 
 .bar { height: 4px; background: var(--hull-2); border-radius: 2px; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--amber); }

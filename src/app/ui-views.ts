@@ -110,7 +110,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     return html`<div class="bindrow"><b>${t(`act.${a}` as Key)}</b>
       <span class="slot"><span class="kbd">${padL ?? '—'}</span><button class="btn small" data-act="bind-pad" data-v="${a}">${t('set.assign')}</button><button class="btn small ghost" data-act="clear-pad" data-v="${a}" aria-label="${t('set.clear')} ${t('set.pad')}">✕</button></span>
       <span class="slot"><span class="kbd">${keyLabel(pr.keys[a]) ?? '—'}</span><button class="btn small" data-act="bind-key" data-v="${a}">${t('set.assign')}</button><button class="btn small ghost" data-act="clear-key" data-v="${a}" aria-label="${t('set.clear')} ${t('set.key')}">✕</button></span>
-      ${dups.length ? html`<span class="msg warn" style="grid-column:1/-1">${t('set.dup', dups.map((d) => t(`act.${d}` as Key)).join(', '))}</span>` : ''}</div>`;
+      ${dups.length ? html`<span class="msg warn span-all">${t('set.dup', dups.map((d) => t(`act.${d}` as Key)).join(', '))}</span>` : ''}</div>`;
   };
   const lv = LEVELS.map((l) => `${t(`level.${l}` as Key)} ${LEVEL_CONFIG[l].arrivalSec} s`).join(' · ');
   const inRun = o.inRun;
@@ -133,7 +133,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field"><label>${t('set.practiceArrival')}</label><div class="ctl"><input type="number" min="1" max="10" step="0.5" value="${p.practiceArrivalSec}" data-in="p-arrival"></div></div>
     <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
     <div class="field"><label>${t('set.auto')}</label><div class="ctl">${check('auto', p.autoAdvance)}</div></div>
-    <div class="row" style="margin-top:8px"><button class="btn small danger" data-act="reset-stats">${t('set.resetStats')}</button></div>`;
+    <div class="row mt-8"><button class="btn small danger" data-act="reset-stats">${t('set.resetStats')}</button></div>`;
   const iface = () => html`
     <div class="field"><label>${t('set.language')}</label><div class="ctl"><button class="btn small" data-act="lang">${t('set.langSwitch')}</button></div></div>
     <div class="field"><label>${t('set.guidePos')}</label><div class="ctl">${GUIDE_POS.map((v) => html`<button class="btn small${p.guidePos === v ? ' sel' : ''}" data-act="guide-pos" data-v="${v}" aria-pressed="${p.guidePos === v}">${t(`set.guidePos.${v}` as Key)}</button>`)}</div></div>
@@ -163,7 +163,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <h3>${t('set.diag')}</h3>
     <div class="diag"><canvas id="diag-stick" width="110" height="110"></canvas><dl>
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
-    <div class="row" style="margin-top:8px"><button class="btn small danger" data-act="reset-profile">${t('set.reset')}</button></div>`;
+    <div class="row mt-8"><button class="btn small danger" data-act="reset-profile">${t('set.reset')}</button></div>`;
   const body = o.tab === 'gameplay' ? gameplay() : o.tab === 'controls' ? controls() : iface();
   return html`<div class="card wide"><header><h2>${t('set.title')}</h2>${o.back}${tabs}</header><div class="tabpage" role="tabpanel">${body}</div></div>`;
 }

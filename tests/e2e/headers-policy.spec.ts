@@ -75,23 +75,41 @@ test.describe('the policy is enforced and the detector sees it', () => {
     await expect.poll(() => csp.events('script-src').length, 'the script is reported').toBeGreaterThan(0);
   });
 
-  test("without style-src-attr 'unsafe-inline' the style attributes written in templates are refused", async ({ page, csp, browserName }) => {
-    // The same page with that one directive removed: what happens today if the relaxation is dropped.
-    await rewriteHeader(page, 'content-security-policy', (v) => {
-      expect(v).toContain("style-src-attr 'unsafe-inline'; ");
-      return v.replace("style-src-attr 'unsafe-inline'; ", '');
-    });
+  test('a style attribute is refused and reported, while the same value set through the CSSOM applies', async ({ page, csp }) => {
+    // The policy has no 'unsafe-inline' and no style-src-attr: a style attribute falls under style-src 'self'.
+    // This is what a `style="…"` slipped back into a template would meet, and what the flow tests would then report.
     await openApp(page);
     await act(page, 'menu', 'settings').click();
     await selectSettingsTab(page, 'gameplay');
     const row = page.locator('#overlay .row', { has: page.locator('[data-act="reset-stats"]') });
-    await expect(row).toBeVisible();
-    // Every browser reports the attribute as a violation, at the line of the app bundle that parses the template.
-    await expect.poll(() => csp.events('style-src-attr').length).toBeGreaterThan(0);
-    expect(csp.events('style-src-attr').every((v) => /\/assets\/index-[\w-]+\.js:\d+/.test(v)), csp.seen.join('\n')).toBe(true);
-    // Firefox also drops the style. Chromium and WebKit report it and still keep a style that was parsed
-    // inside a <template> and then cloned, so on those two the page looks the same: not asserted, it is a quirk.
-    if (browserName === 'firefox') expect(await row.evaluate((el) => getComputedStyle(el).marginTop)).toBe('0px');
+    await expect(row).toHaveClass(/\bmt-8\b/);
+    expect(await row.evaluate((el) => getComputedStyle(el).marginTop), 'the class of style.css gives the margin').toBe('8px');
+    expect(csp.seen, 'nothing reported before the attribute is written').toEqual([]);
+
+    const result = await row.evaluate((el) => {
+      // As an attribute set by code: refused by every browser.
+      el.setAttribute('style', 'margin-top: 31px');
+      const asAttribute = getComputedStyle(el).marginTop;
+      // As the app's own `html` does it: parsed inside a <template>, then cloned into the page.
+      const tpl = document.createElement('template');
+      tpl.innerHTML = '<p id="axis-style-probe" style="margin-top: 33px">x</p>';
+      el.after(tpl.content.cloneNode(true));
+      const parsed = document.getElementById('axis-style-probe')!;
+      const asParsed = getComputedStyle(parsed).marginTop;
+      parsed.remove();
+      // Through the CSSOM, which the policy does not govern.
+      el.style.marginTop = '37px';
+      const asProperty = getComputedStyle(el).marginTop;
+      el.style.marginTop = '';
+      return { asAttribute, asParsed, asProperty, after: getComputedStyle(el).marginTop };
+    });
+    expect(result.asAttribute, 'setAttribute("style") does not apply').toBe('8px');
+    expect(result.asProperty, 'el.style.marginTop applies').toBe('37px');
+    expect(result.after).toBe('8px');
+    await expect.poll(() => csp.events('style-src-attr').length, csp.seen.join('\n')).toBeGreaterThanOrEqual(2);
+    // The parsed-then-cloned attribute is reported by every browser, but each engine decides differently whether
+    // the style survives the clone (see docs/SECURITY_HEADERS.md): an engine quirk, recorded and not asserted.
+    test.info().annotations.push({ type: 'style parsed in a <template> and cloned', description: result.asParsed === '33px' ? 'kept (reported)' : `dropped (${result.asParsed})` });
   });
 });
 

@@ -105,7 +105,6 @@ Ninguna interpolación llega ya al analizador HTML. Lo que sigue escrito como ma
 |---|---|---|
 | `dom.ts` `tpl.innerHTML = src` | Las partes literales de una plantilla, con marcadores en el lugar de los valores | `html` exige una plantilla literal (objeto congelado con `raw`); una cadena calculada es rechazada. Es el único `innerHTML` de `src/`, y una prueba falla si aparece otro |
 | Créditos (`game.ts`) | Cuatro `href="https://…"` | Escritos en el código, sin valores |
-| Varias plantillas | `style="margin-top:8px"`, `style="width:100%"`, `style="grid-column:1/-1"` | Escritos en el código, sin valores |
 | `rings-ui.ts` | Iconos SVG | Escritos en el código, sin valores |
 
 Los textos de `i18n.ts` (categoría D) son constantes del autor y **no contienen marcado**; aun así pasan como nodos de texto, igual que el resto. Algunos textos contienen `&` («Sources & credits», entre otros) y se muestran igual que antes.
