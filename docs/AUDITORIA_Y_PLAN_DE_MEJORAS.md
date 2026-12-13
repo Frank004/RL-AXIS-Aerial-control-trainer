@@ -2,7 +2,7 @@
 
 Fecha de revisión: 12 de diciembre de 2026 (Puerto Rico).
 
-Estado: análisis inicial completado; tareas pendientes de implementación.
+Estado (actualizado el 13 de diciembre de 2026): AXIS-01 a AXIS-06 y la fase A de AXIS-07 están integradas en la rama local `feat/audit-hardening`, sin subir a GitHub y sin PR. **No está cerrado:** quedan pendientes la verificación de encabezados en un despliegue real, la primera ejecución de CI y de gitleaks, la protección de `main`, la fase B de AXIS-07 (la meta de −20 % de JavaScript no se cumple) y la revisión externa de cuentas. El detalle por hallazgo y por tarea, con su evidencia, está en la [sección 6](#6-registro-de-estado). Las secciones 1 a 5 describen el estado inicial y el plan, y se conservan como se escribieron.
 
 ## 1. Objetivo y alcance
 
@@ -192,3 +192,114 @@ Este plan reduce riesgos verificables; no promete ausencia absoluta de vulnerabi
 Para evaluar secuestro de cuenta, dominio o despliegue, hace falta una revisión posterior de permisos, MFA, tokens, integraciones, protección de ramas y DNS en GitHub y Vercel. Esa revisión no se realizó y no debe confundirse con la auditoría del repositorio.
 
 Las reglas de reserva de tareas de ReciboListo no aplican a AXIS. Este documento no autoriza publicar despliegues ni modificar cuentas externas.
+
+## 6. Registro de estado
+
+Actualizado el 13 de diciembre de 2026 por AXIS-08, sobre la rama de integración `feat/audit-hardening` en `d83a105`.
+
+**Cómo leerlo**
+
+- **confirmado**: el hallazgo se comprobó y sigue abierto, entero o en la parte indicada.
+- **corregido**: el cambio está en `feat/audit-hardening` y tiene evidencia local (pruebas, mediciones o lectura del código). No significa desplegado ni verificado fuera de este equipo.
+- **pendiente**: trabajo o verificación que no se ha hecho. Nada marcado así debe tomarse como protección activa.
+- **no aplicable**: no corresponde a AXIS o no hay nada que corregir.
+
+Cuando un hallazgo o una tarea tiene partes en estados distintos, cada parte lleva su fila.
+
+**Sobre la evidencia**
+
+- Los commits son de la rama local `feat/audit-hardening`. **No hay PR**: la rama no se ha subido a GitHub (`git ls-remote` no la lista; `gh pr list --state all` no devuelve ninguno), así que no hay enlaces de PR que dar. Las ramas de tarea (`axis/01-storage` … `axis/08-docs`) se integraron con commits de merge.
+- Los cambios de AXIS-08 (este registro, `README.md`, `CONTRIBUTING.md`, `docs/STORAGE.md`, `.vercelignore`) están en la rama `axis/08-docs`, pendiente de integrar.
+- Ejecutado en esta actualización, en local (macOS, Node 22.23.5): `npm run typecheck`, `npm run lint`, `npm test` (330 pruebas en 15 archivos: las 85 originales, 41 de almacenamiento y 204 de DOM), `npm run build` y `npm run audit` (2026-12-13 05:29 UTC: 0 avisos altos o críticos, sin excepciones registradas).
+- **No ejecutado en esta actualización:** `npm run test:e2e`, `npm run test:e2e:headers` y `npm run perf`. Sus resultados se citan de los documentos de cada tarea, medidos en la rama de esa tarea, no en el árbol integrado.
+
+### Hallazgos
+
+| ID | Parte | Estado | Evidencia |
+| --- | --- | --- | --- |
+| H-01 | Almacenamiento sin validación | corregido | `4debefd` (merge `66d711b`): decodificadores en `src/app/store-decode.ts`. Aviso de guardado fallido en `bc7d593` (`src/app/notice.ts`). Pruebas: `tests/store.test.ts`, `tests/dom/notice.test.ts`. Documento: [STORAGE.md](STORAGE.md) |
+| H-02 | Datos variables interpolados en HTML | corregido | `bc7d593` (merge `b33d437`): plantilla `html` en `src/app/dom.ts`; queda un único `innerHTML`, con texto fijo. Pruebas: `tests/dom/dom.test.ts`, `tests/dom/views.test.ts` y la guardia de `tests/dom/notice.test.ts`, que falla si aparece otro destino HTML. Documento: [DOM_SINKS.md](DOM_SINKS.md) |
+| H-02 | Precondiciones de la inyección por nombre de mando | pendiente | Se reprodujo en Chromium solo con un mando **simulado** (`navigator.getGamepads` sustituido). No se probó con hardware real, así que no se sabe qué caracteres deja pasar cada navegador desde el dispositivo. No afecta a la corrección ([DOM_SINKS.md](DOM_SINKS.md), secciones 4 y 8) |
+| H-02 | Exposición remota | no aplicable | No se encontró vector remoto: la aplicación no lee la URL ni recibe datos de terceros ([DOM_SINKS.md](DOM_SINKS.md), «Local frente a remoto») |
+| H-03 | CSP y anti-framing declarados en `vercel.json` | corregido | `a39cf9f`, `420031f` (merge `ca101eb`); `ca3fb0b` (merge `d83a105`) retira `style-src-attr 'unsafe-inline'`: la política no tiene ningún `'unsafe-inline'` ni `'unsafe-eval'`. Verificado **solo** contra un servidor local que aplica `vercel.json` (`scripts/serve-with-headers.ts`). Documento: [SECURITY_HEADERS.md](SECURITY_HEADERS.md) |
+| H-03 | Encabezados efectivos en un despliegue real de Vercel | pendiente | **No comprobado.** Desplegar no estaba autorizado. No se ha hecho ningún preview; los pasos están en [SECURITY_HEADERS.md](SECURITY_HEADERS.md#pendiente-comprobar-en-un-preview-de-vercel-antes-de-producción). Hasta entonces la protección no debe darse por activa en producción |
+| H-03 | Suite de encabezados sobre el árbol integrado | pendiente | La última ejecución documentada (61 pasan, 2 omitidas) fue en `axis/03b-styles`, sin el recorte de fuentes de AXIS-07. En `d83a105` el CSS generado solo nombra archivos `.woff2`, y `tests/e2e/headers-response.spec.ts` exige encontrar también un `.woff` (`expect(woff2 && woff)`): por lectura del código y del CSS de `dist/`, esa prueba falla. No se ejecutó para confirmarlo. Hay que adaptar la prueba y volver a correr `npm run test:e2e:headers` |
+| H-04 | CI versionado, lint, auditoría con fallo en cerrado, acciones fijadas por commit | corregido | `37c1395`, `8b5872e` (merge `597d169`), más `64d985e` y `0c56b9d`, hechos directamente en la rama de integración: `.github/workflows/ci.yml`, `codeql.yml`, `dependabot.yml`, `scripts/audit-check.ts`, `.oxlintrc.json`, `.nvmrc`. Los pasos de typecheck, lint, pruebas, build y auditoría se comprobaron en local. Documento: [CI.md](CI.md) |
+| H-04 | Cobertura de almacenamiento, controles y DOM | corregido | `tests/store.test.ts` (`4debefd`), `tests/dom/*` (`bc7d593`, `cd4244c`, `402c88d`, `2c4a6d9`), `tests/e2e/*` (`cd4244c`, merge `7a5ad5a`). De 85 pruebas en 6 archivos a 330 en 15, más las suites de Playwright |
+| H-04 | Los workflows no se han ejecutado nunca en GitHub | pendiente | La rama no está subida; el repositorio tiene 0 ejecuciones de Actions (`gh api …/actions/runs`, 2026-12-13). Ni `ci.yml` ni `codeql.yml` (análisis estático) han corrido |
+| H-04 | Detección de secretos (gitleaks) | pendiente | El job existe, pero gitleaks **no se ha ejecutado nunca**, ni en local (no está instalado) ni en GitHub. No se sabe si el historial está limpio |
+| H-04 | Protección de `main` y checks obligatorios | pendiente | No existe: `gh api …/branches/main/protection` → `404 Branch not protected`; `…/rulesets` → `[]` (2026-12-13). Un PR con CI en rojo se puede fusionar y se puede empujar directo a `main`. Lo activa el propietario ([CI.md](CI.md#activación-externa)) |
+| H-05 | Orquestación concentrada en `game.ts` | corregido | `0756cb4`, `d22b46e`, `b9ddae2`, `fefabca`, `204e136` (merge `dd35728`): `src/app/game.ts` pasa de 1.483 a 151 líneas y solo arranca y detiene; el resto está en `state.ts`, `actions.ts`, `frame.ts`, `render-views.ts`, `ui/`, `nav/`, `modes/` y `rings/index.ts`. Caracterización previa: `cd4244c` |
+| H-06 | Fuentes con múltiples alfabetos | corregido | `c08e4c9`: la build publica 5 fuentes `woff2` latinas en vez de 48 archivos (comprobado en `dist/` el 2026-12-13). Los bytes que descarga el navegador casi no cambian ([PERFORMANCE.md](PERFORMANCE.md)) |
+| H-06 | Carga secuencial de modelos | corregido | `7f1d0ab`: dos peticiones a la vez; `tests/e2e/load.spec.ts`. Mediciones en [PERFORMANCE.md](PERFORMANCE.md) |
+| H-06 | Falta de medición | corregido | `49ee829`, `42e3a65`, `33825fd` (merge `e697b82`): `npm run perf` y `scripts/perf/`. Los tiempos de frame de la fase A **no son representativos** (máquina cargada); bytes y contadores sí |
+| H-06 | Bundle principal único | confirmado | Sigue siendo un solo archivo y ha crecido. Según el arnés, el JS hasta el menú pesa 235,87 kB gzip frente a 231,49 kB en v0.3.0 (+1,9 %), medido en `axis/07-perf` **antes** de integrar AXIS-06. En el árbol integrado, Vite informa 869,32 kB / 240,68 kB gzip (850,99 / 233,14 en v0.3.0). La meta de −20 % **no se cumple** y Vite sigue advirtiendo del tamaño |
+| H-06 | Separación de Rings y comparación de frames representativa | pendiente — fase B en curso | En otra rama. **Fila reservada: la actualiza el integrador con el resultado medido.** No hay resultado que registrar todavía |
+| H-07 | Sin interfaz de destrucción; listeners y capturas sin cancelación | corregido | `402c88d` (`Scope`, `controller.init/dispose`, capturas con `AbortSignal`), `fefabca` (`createApp().init/dispose`), `2c4a6d9`. Pruebas: `tests/dom/lifecycle.test.ts`, `tests/dom/app-lifecycle.test.ts`, `tests/e2e/lifecycle.spec.ts` |
+| H-07 | Recursos GPU al destruir la escena | corregido | `0b00d20`: se libera el render target de reflejos, y una escena nueva sobre un lienzo ya usado conserva su tamaño (antes se multiplicaba por el pixel ratio en cada reinicio; según el integrador se observó en WebKit, aunque el commit no nombra el motor). Cubierto de forma indirecta por `tests/e2e/lifecycle.spec.ts` (tras cinco reinicios la escena dibuja y el contexto no se pierde) |
+| H-07 | Fuga GPU al cambiar de mapa | no aplicable | No se encontró: veinte ciclos por los cuatro mapas sin crecimiento de geometrías, texturas ni programas ([PERFORMANCE.md](PERFORMANCE.md), «Ciclos de mapa»). Medido en la fase A, antes de integrar AXIS-06; conviene repetirlo en la fase B |
+| H-08 | Controles documentados distintos de los reales | corregido | Rama `axis/08-docs`, pendiente de integrar: `README.md` reescribe la tabla desde `defaultProfile()` y `controller.ts`. Diferencias encontradas: Boost era RB/R1 y F (el README decía RT/R2 y Espacio); faltaban Gas, Freno y Salto de Rings y las teclas fijas; no existe el ajuste «Boost» que el README describía |
+| H-08 | Versión raíz del lockfile `0.1.0` frente a `0.3.0` | corregido | `64d985e`: `package-lock.json` y `package.json` en `0.3.0` |
+| H-08 | Cuatro declaraciones sin uso | corregido | `37c1395`: retiradas en `src/app/cars.ts`, `src/app/rings/rings-props.ts`, `tests/boost.test.ts` y `tests/core.test.ts`; `noUnusedLocals` y `noUnusedParameters` activos en `tsconfig.json` |
+
+### Tareas
+
+| Tarea | Parte | Estado | Evidencia |
+| --- | --- | --- | --- |
+| AXIS-01 | Decodificadores, recuperación por campo, claves desconocidas descartadas, versión de perfil incompatible, formato histórico de Rings, topes | corregido | `4debefd` (merge `66d711b`), `ff8ec0a`. `tests/store.test.ts` (41 pruebas). [STORAGE.md](STORAGE.md) |
+| AXIS-01 | Aviso no bloqueante cuando guardar falla | corregido | `store.onSaveError` en `4debefd`; aviso en pantalla en `bc7d593` (`src/app/notice.ts`). `tests/dom/notice.test.ts` |
+| AXIS-01 | Comportamiento con el almacenamiento real de cada navegador (modo privado, cuota llena) | pendiente | Solo probado con un doble de `localStorage` |
+| AXIS-02 | Inventario, renderizado como texto, regresiones | corregido | `bc7d593`, `5188a61`, `4837def` (merge `b33d437`); `f7610ae` y `513e553` directos en la rama de integración; `c71059b` actualiza las referencias tras AXIS-06. [DOM_SINKS.md](DOM_SINKS.md) |
+| AXIS-02 | Reproducción con un mando real | pendiente | Solo mando simulado |
+| AXIS-03 | Política declarada; sin `'unsafe-inline'` tras el seguimiento; anti-framing | corregido | `a39cf9f`, `420031f` (merge `ca101eb`), `ca3fb0b` (merge `d83a105`). Cinco atributos `style` pasados a clases; `tests/dom/notice.test.ts` falla si reaparece uno. Verificación local documentada en [SECURITY_HEADERS.md](SECURITY_HEADERS.md): 61 pasan y 2 omitidas, en `axis/03b-styles` |
+| AXIS-03 | Comprobar encabezados reales en preview antes de producción | pendiente | No realizado (despliegue no autorizado) |
+| AXIS-03 | Suite de encabezados en el árbol integrado | pendiente | Ver H-03: incompatibilidad con las fuentes solo `woff2`; sin ejecutar |
+| AXIS-04 | CI, Node fijado, lockfile alineado, auditoría, lint, typecheck de scripts, permisos mínimos, acciones por commit, declaraciones sin uso | corregido | `37c1395`, `8b5872e` (merge `597d169`); `64d985e` y `0c56b9d` directos en la rama de integración. Comprobado en local; [CI.md](CI.md) |
+| AXIS-04 | «Un checkout limpio ejecuta los controles» en GitHub | pendiente | Los workflows no han corrido nunca |
+| AXIS-04 | Detección de secretos | pendiente | gitleaks nunca ejecutado, ni en local |
+| AXIS-04 | Análisis estático (CodeQL) | pendiente | `codeql.yml` existe; nunca ejecutado |
+| AXIS-04 | «Regresiones bloquean el PR» | pendiente | Sin protección de rama ni checks obligatorios. Requiere activación externa del propietario |
+| AXIS-05 | Pruebas DOM y Playwright en Chromium, Firefox y WebKit; mando simulado; foco, pestaña oculta, carga fallida y reintento | corregido | `cd4244c` (merge `7a5ad5a`); `2a6415c` directo en la rama de integración; `2c4a6d9` (AXIS-06). `tests/dom/`, `tests/e2e/`, `tests/helpers/`. Última ejecución documentada de `npm run test:e2e`: 213 pasan, 3 omitidas ([SECURITY_HEADERS.md](SECURITY_HEADERS.md), en `axis/03b-styles`); no repetida en el árbol integrado en esta actualización |
+| AXIS-05 | Resumen de Rings en navegador | pendiente | Sigue como `test.fixme` en `tests/e2e/rings.spec.ts`: exige volar los 20 niveles. El flujo está cubierto en happy-dom con una simulación inyectada (`tests/dom/app-lifecycle.test.ts`, «Rings from start to summary») |
+| AXIS-05 | Cambio real de ventana y mandos físicos | pendiente | Las pruebas usan eventos sintéticos de `blur` y `visibilitychange` y un mando simulado. El cambio real de ventana, los mandos físicos y las diferencias de WebGL quedan como comprobación manual, sin registro de que se haya hecho |
+| AXIS-06 | División de `game.ts`, `init`/`dispose` idempotentes, capturas cancelables, casts retirados | corregido | `402c88d`, `0756cb4`, `d22b46e`, `b9ddae2`, `fefabca`, `204e136`, `3e48401`, `2c4a6d9`, `c71059b` (merge `dd35728`) |
+| AXIS-06 | Cinco fallos de comportamiento corregidos, cada uno con su prueba | corregido | (1) `1f0b734`: una tecla en autorrepetición volvía tras una pausa — `tests/dom/controller.test.ts`, `tests/e2e/focus.spec.ts`. (2) `a1b0821`: en Rings, gas, freno, salto y boost mantenidos durante la pausa actuaban al continuar — `tests/e2e/focus.spec.ts`. (3) `2f3a6d3`: el reloj de la ronda corría mientras el HUD pedía soltar — `tests/e2e/focus.spec.ts`. (4) `330a3c7`: el título de la pestaña no seguía el cambio de idioma — `tests/e2e/language.spec.ts`. (5) `0fb912f`: la captura de un botón no avisaba si el mando desaparecía — `tests/dom/lifecycle.test.ts`, `tests/e2e/gamepad.spec.ts` |
+| AXIS-06 | Lienzo que crecía en cada reinicio y render target sin liberar | corregido | `0b00d20`; ver H-07 |
+| AXIS-06 | `core` sin DOM ni Three.js; física y puntuación sin cambios | corregido | `git diff 0982ef0..d83a105 -- src/core` está vacío: ningún commit de la rama toca `src/core/`. Tampoco importa `three` ni `src/app/` (comprobado con `grep` el 2026-12-13). Las 85 pruebas originales pasan. Ninguna prueba vigila esta regla de forma directa: es una convención ([CONTRIBUTING.md](../CONTRIBUTING.md)) |
+| AXIS-07 | Fase A: arnés de medición, fuentes latinas, modelos con concurrencia 2, ciclos de mapa sin crecimiento GPU | corregido | `c08e4c9`, `7f1d0ab`, `49ee829`, `42e3a65`, `9c32e12`, `33825fd`, `5ea8969` (merge `e697b82`). [PERFORMANCE.md](PERFORMANCE.md) |
+| AXIS-07 | Reducir al menos un 20 % el JS gzip hasta el menú | pendiente | **No cumplido.** Está por encima de la línea base: 235,87 kB frente a 231,49 kB de v0.3.0 según el arnés (meta: 185,19 kB). El experimento de [PERFORMANCE.md](PERFORMANCE.md) indica que separar Rings da cerca de un 9 %, no un 20 % |
+| AXIS-07 | Fase B: importación dinámica de Rings; comparación de frames representativa (p95 dentro del 5 %) | pendiente — fase B en curso | En otra rama. **Fila reservada para el integrador.** No se anticipa el resultado |
+| AXIS-07 | Cifras del árbol integrado | pendiente | Las cifras del arnés se tomaron sin AXIS-06 ni el seguimiento de AXIS-03. La build integrada es mayor según Vite (240,68 kB gzip); falta volver a medirla con `npm run perf` |
+| AXIS-08 | Controles, requisitos, límites conocidos y comandos de verificación | corregido | `README.md` (rama `axis/08-docs`, pendiente de integrar) |
+| AXIS-08 | Fronteras de confianza y recuperación del almacenamiento | corregido | [STORAGE.md](STORAGE.md) |
+| AXIS-08 | Instrucciones de contribución | corregido | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| AXIS-08 | Excluir `data/` del artefacto desplegado sin borrarlo ni versionarlo | corregido | `.gitignore` ya lo ignora (`554499f`); `.vercelignore` nuevo. `dist/` solo contiene `index.html`, `assets/` (1 JS, 1 CSS, 5 `woff2`) y lo que hay en `public/` (17 archivos, sin mapas de fuentes). Comprobado con una copia de `HEAD` a la que se añadió `data/probe.txt`: tras `npm run build`, `dist/` sigue teniendo los mismos 17 archivos y ni el archivo ni su contenido aparecen. Detalle abajo |
+| AXIS-08 | Efecto de `.vercelignore` en Vercel | pendiente | No se ha desplegado, así que no está comprobado que Vercel lo aplique. La documentación de Vercel consultada describe el archivo y la lista de exclusiones por defecto de la CLI, pero no aclara si se aplica también a los despliegues por integración con Git ni si `.gitignore` se sigue leyendo cuando existe; por eso el archivo repite las entradas de `.gitignore` |
+| AXIS-08 | Registro de estado | corregido | Esta sección |
+
+### Criterio de cierre global
+
+| Criterio | Estado | Evidencia |
+| --- | --- | --- |
+| Las 85 pruebas existentes siguen pasando y cada cambio incorpora regresiones | corregido | Los seis archivos originales siguen dando 85 pruebas; el total es 330 (2026-12-13) |
+| CI, TypeScript, lint, build, análisis estático y pruebas de navegador pasan | pendiente | En local pasan TypeScript, lint, pruebas unitarias y build. CI y CodeQL no han corrido nunca. Las suites de navegador no se han repetido sobre el árbol integrado, y se espera un fallo en `headers-response.spec.ts` |
+| Se verifican encabezados efectivos y flujos legítimos en preview | pendiente | Solo servidor local |
+| Se repite auditoría de dependencias y se documentan excepciones | corregido | `npm run audit`, 2026-12-13: 0 altos o críticos; `.github/audit-exceptions.json` vacío |
+| Se adjuntan comparaciones de rendimiento y recursos, con entorno reproducible | pendiente | Fase A en [PERFORMANCE.md](PERFORMANCE.md), con frames no representativos; fase B en curso |
+| Cada hallazgo tiene estado y evidencia; nada pendiente se presenta como protección implementada | corregido | Esta sección |
+| Revisión externa de cuentas de GitHub, Vercel y DNS (sección 5) | pendiente | **No realizada.** Permisos, MFA, tokens, integraciones y DNS siguen sin revisar. Lo único consultado es que `main` no tiene protección |
+
+### `data/` y el artefacto desplegado
+
+- `data/` (unos 313 MB, `LethIceRings.udk`) existe solo en la copia principal del repositorio, sin seguimiento. No se ha borrado, movido ni versionado.
+- Está en `.gitignore` desde `554499f`. Ese commit todavía no está en `main`: allí `git status` sigue mostrando `data/` como no rastreado hasta que se integre la rama.
+- Un despliegue por integración con Git solo recibe archivos versionados, así que `data/` nunca llega. El riesgo es un `vercel deploy` por CLI desde la copia principal, que sube el directorio de trabajo. Para ese caso `.vercelignore` excluye `data/` de forma explícita y repite las entradas de `.gitignore`.
+- El artefacto que se sirve es `dist/`, y Vite solo pone en él el grafo de importaciones de `index.html` y el contenido de `public/`. Comprobado: una build hecha con un `data/probe.txt` presente no lo incluye.
+- **Decisión sobre `tests/`:** se excluye. `npm run build` ejecuta `tsc --noEmit` con `tsconfig.json`, que incluye `tests`; un patrón de `include` sin archivos no es un error mientras `src` exista. Se comprobó extrayendo `HEAD` con `git archive` sin `tests/`, `docs/`, `scripts/`, `.github/`, los `*.md`, las configuraciones de Playwright y Vitest, `tsconfig.scripts.json` ni `.oxlintrc.json`: `npm run build` termina bien y produce el mismo `dist/`. Consecuencia: en Vercel el type-check cubre solo `src/`; las pruebas se comprueban con `npm run typecheck` en local y en CI.
+
+### Otras observaciones de esta actualización
+
+- [PERFORMANCE.md](PERFORMANCE.md) describe como «después» una build que no incluye AXIS-06; ver la fila «Cifras del árbol integrado».
+- `Plan-Trainer-Aereo-Web.md` es el plan original y contradice la aplicación actual en varios puntos (sin boost, sin conducción ni salto); lleva una nota fechada al inicio y no se ha reescrito.
+- En el teclado, W y S son a la vez pitch (fijo) y Gas y Freno de Rings (predeterminados). Es el comportamiento actual, documentado en el README; no se ha tratado como fallo ni se ha cambiado.
+- `THIRD_PARTY_NOTICES.md` no mencionaba el mapa Ice Rings de Lethamyr, que la aplicación sí acredita; se añadió.

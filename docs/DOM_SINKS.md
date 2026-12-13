@@ -45,7 +45,7 @@ Además, `t()` en `i18n.ts` inserta sus argumentos con una función, para que `$
 |---|---|
 | `src/app/dom.ts` | Nuevo. `html` y `mount`. |
 | `src/app/ui-views.ts` | Nuevo. Vistas con datos externos extraídas de `game.ts` sin cambios de contenido: menú, ajustes, chips, tabla de puntuaciones, y sus auxiliares (`deviceLine`, `rollsNote`, `navHint`, `menuGlyphs`, `livesTag`, `touchKind`). No importa three.js, así se puede probar sin WebGL. |
-| `src/app/notice.ts` | Nuevo. Aviso no bloqueante y `warnOnSaveError` (pendiente de AXIS-01). |
+| `src/app/notice.ts` | Nuevo. Aviso no bloqueante y `warnOnSaveError`, que completa el aviso de guardado de AXIS-01 ([STORAGE.md](STORAGE.md)). |
 | `src/app/game.ts` | Cada `innerHTML = \`…\`` pasa a `mount(el, html\`…\`)`. |
 | `src/app/rings/rings-ui.ts` | Igual. Las funciones devuelven un `DocumentFragment` y pierden el sufijo `Html`. |
 | `src/app/i18n.ts` | Textos `store.saveFailed` (en/es) y el cambio en `t()`. |
@@ -188,12 +188,12 @@ También se leyó en Chromium el estado vivo de los controles (propiedades `valu
 
 No se pudo volcar el resumen final de Rings (exige terminar los 20 niveles); está cubierto por pruebas unitarias y por lectura de la plantilla.
 
-## 7. Aviso de guardado (pendiente de AXIS-01)
+## 7. Aviso de guardado (completa AXIS-01)
 
 `warnOnSaveError(ui)` conecta `store.onSaveError` a un aviso en la parte inferior de la pantalla: una vez por visita, se oculta a los 8 segundos y no bloquea el juego. No muestra el error del navegador, solo el texto `store.saveFailed` (en/es). No había un patrón de aviso previo en la aplicación; se añadió `.notice` en `style.css`.
 
 ## 8. Pendiente
 
 - Probar con un mando real cuyo nombre contenga caracteres especiales, para saber qué deja pasar cada navegador. No cambia la corrección, solo afina la valoración del riesgo previo.
-- CSP y demás encabezados: AXIS-03. Quedan como segunda barrera.
-- La división de `game.ts` (AXIS-06) puede mover más vistas a `ui-views.ts`.
+- CSP y demás encabezados: declarados en AXIS-03 ([SECURITY_HEADERS.md](SECURITY_HEADERS.md)) como segunda barrera; su efecto en un despliegue real sigue sin comprobar.
+- La división de `game.ts` ya se hizo (AXIS-06): las vistas están en `src/app/ui/` y `ui-views.ts`, como indica la nota de la sección 3.

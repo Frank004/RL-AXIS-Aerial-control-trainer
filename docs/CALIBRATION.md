@@ -21,7 +21,11 @@ Axis mapping: RocketSim labels forward +X, right +Y, up +Z and applies torque ab
 −right, +up, −forward. This project uses nose +Z, roof +Y in a right-handed frame, where
 the same motion is about +right (body −X), −up (body −Y) and +forward (body +Z).
 
-## Verified automatically (`npm test`, 35 tests)
+## Verified automatically (`npm test`)
+
+The list below is the simulation part of the suite, `tests/core.test.ts` (41 tests on 2026-12-13;
+the whole `npm test` run is 330 tests in 15 files and also covers storage, Rings, ball touches
+and the interface).
 
 - Axis directions from four starting orientations; directional roll with both stick axes.
 - Speed cap on the full vector, damping on release, pitch reaching the cap in about 0.44 s.
@@ -59,7 +63,9 @@ level, no round fell back to the simple single-axis pose.
   have not been compared against the game. Sensitivity, deadzone shape and inversion are
   initial assumptions.
 - **Real hardware.** No physical Xbox, DualShock 4 or DualSense was used, only simulated pads.
-- **Safari and Windows.** Only Chrome on macOS was run.
+- **Safari and Windows.** This report was written from runs on Chrome on macOS. Since then the
+  end-to-end suite (`npm run test:e2e`) drives Playwright's Chromium, Firefox and WebKit builds,
+  also on macOS. Safari itself and any browser on Windows have still not been run.
 - **The reference video and the plugin DLL** were not available to inspect in this build.
 - **Thresholds, timings and score values** are the plan's starting numbers, not yet tuned with players.
 

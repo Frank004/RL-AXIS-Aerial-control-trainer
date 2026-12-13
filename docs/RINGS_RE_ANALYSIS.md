@@ -1,5 +1,7 @@
 # Reverse-Engineering Study: `LethIceRings.udk`
 
+> Note (2026-12-13): `data/` is a local research folder. It is git-ignored, excluded from deployments by `.vercelignore` and not present in a fresh clone, so the paths below only resolve on the machine where the study was done. Section 4 describes the first Rings implementation (one glacier course); the mode has since grown to four worlds (`RINGS_MAPS` in `src/core/rings/constants.ts`).
+
 Analysis of Lethamyr's **Ice Rings** workshop map (`data/LethIceRings.udk`) performed to extract its level architecture, trigger geometry, and Kismet state-machine logic for AXIS's browser Rings mode.
 
 ## 1. Tooling & Methodology

@@ -40,7 +40,7 @@ Controles automáticos del repositorio, cómo ejecutarlos en local y qué depend
 
 `oxlint` con `.oxlintrc.json` (ESLint no es opción: `typescript-eslint` no admite TypeScript 7). El script usa `--deny-warnings`, así que cualquier aviso rompe CI. Decisiones de configuración, comentadas también en el archivo:
 
-- Categoría `correctness` como error. `suspicious` queda apagada: hoy da 35 hallazgos (`no-shadow`, `consistent-function-scoping`, `no-array-sort`, `prefer-add-event-listener`), casi todos en `src/app/game.ts` y `src/core/**`. Activarla cuando esos archivos se limpien.
+- Categoría `correctness` como error. `suspicious` queda apagada: al preparar AXIS-04 daba 35 hallazgos (`no-shadow`, `consistent-function-scoping`, `no-array-sort`, `prefer-add-event-listener`), casi todos en `src/app/game.ts` y `src/core/**`. Desde entonces `game.ts` se dividió (AXIS-06) y se añadieron pruebas y scripts: el 2026-12-13, `npx oxlint -D suspicious src tests scripts` da 114, la mayoría en `tests/` y `scripts/perf/`. Hay que volver a contar y limpiar antes de activarla.
 - `vitest/no-conditional-expect` y `vitest/expect-expect` apagadas: las pruebas actuales afirman dentro de bucles y condiciones (17 hallazgos). `vitest/valid-expect` admite dos argumentos porque Vitest acepta `expect(valor, mensaje)`.
 
 ### Auditoría de dependencias
@@ -107,7 +107,7 @@ Nada de esto queda activo por añadir los archivos. Lo configura el propietario 
 
 | Qué | Dónde | Estado el 2026-12-12 |
 | --- | --- | --- |
-| Protección de `main`: exigir PR y exigir que pasen los checks | *Settings → Rules → Rulesets* (o *Branches*) | **No activo**: sin protección ni rulesets |
+| Protección de `main`: exigir PR y exigir que pasen los checks | *Settings → Rules → Rulesets* (o *Branches*) | **No activo**: sin protección ni rulesets (comprobado de nuevo el 2026-12-13: mismo `404` y `[]`; el repositorio tiene 0 ejecuciones de Actions y ningún PR) |
 | Checks obligatorios | En la misma regla, tras la primera ejecución de los workflows | **No activo** |
 | Alertas y PR de seguridad de Dependabot | *Settings → Advanced Security* | Sin comprobar; las actualizaciones de versión de `dependabot.yml` no lo requieren |
 | Secret scanning y push protection de GitHub | *Settings → Advanced Security* | Sin comprobar; gratis en repositorios públicos y complementa a gitleaks |
@@ -123,8 +123,8 @@ Checks que conviene marcar como obligatorios (los nombres aparecen para elegir d
 
 Pendientes conocidos antes de marcar checks como obligatorios:
 
-- `End-to-end (Playwright)` falla hasta que existan `playwright.config.ts` y `tests/e2e` (AXIS-05): sin configuración, Playwright intenta cargar las pruebas de Vitest y termina en `No tests found`. No marcarlo como obligatorio antes de eso. El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
-- `Secret scan (gitleaks)` no se pudo ejecutar en local al preparar este cambio. Su primera ejecución en GitHub dirá si el historial está limpio y si hay que ajustar algo.
+- `End-to-end (Playwright)`: `playwright.config.ts` y `tests/e2e` ya existen (AXIS-05) y el job corre también `npm run test:e2e:headers` (AXIS-03). Sigue sin haberse ejecutado en GitHub: la rama de integración no se ha subido. Antes de marcarlo como obligatorio hay que verlo pasar allí al menos una vez, y resolver la incompatibilidad anotada en el [registro de estado](AUDITORIA_Y_PLAN_DE_MEJORAS.md#6-registro-de-estado) (`tests/e2e/headers-response.spec.ts` espera una fuente `.woff` que la build ya no publica). El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
+- `Secret scan (gitleaks)` no se pudo ejecutar en local al preparar este cambio, y el 2026-12-13 sigue sin haberse ejecutado nunca, ni en local ni en GitHub. Su primera ejecución dirá si el historial está limpio y si hay que ajustar algo.
 
 Notas:
 

@@ -1,0 +1,35 @@
+# What Vercel must not upload. The build (`npm run build` = `tsc --noEmit && vite build`) needs only:
+#   src/  public/  index.html  package.json  package-lock.json  tsconfig.json  vercel.json
+# Everything below is left out. Nothing here deletes or tracks a file: it only affects the upload.
+# Decision and evidence: docs/AUDITORIA_Y_PLAN_DE_MEJORAS.md, section 6 (AXIS-08).
+
+# Local research data (about 313 MB, never committed). Must never reach a deployment.
+/data/
+
+# Tests. `tsc --noEmit` lists "tests" in tsconfig.json, but a missing folder is not an error:
+# the build was checked to pass without it. On Vercel the type-check covers src/ only; CI and
+# `npm run typecheck` cover the tests.
+/tests/
+/playwright.config.ts
+/playwright.headers.config.ts
+/vitest.config.ts
+
+# Docs, tooling scripts (car bake, audit gate, header server, perf harness), CI and lint config.
+/docs/
+/scripts/
+/.github/
+/*.md
+/tsconfig.scripts.json
+/.oxlintrc.json
+
+# Build and test output from a local checkout.
+/dist/
+/dist-perf/
+/test-results/
+/playwright-report/
+
+# Same entries as .gitignore, repeated so a CLI deploy does not depend on that file being read.
+node_modules
+.vercel
+.DS_Store
+*.local
