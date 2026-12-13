@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
  * The port is fixed and not the Vite default, and an already running server is never reused:
  * another checkout previewing on the same machine must not be tested by accident.
  */
-const PORT = 4317;
+const PORT = Number(process.env.AXIS_E2E_PORT) || 4317; // override when several checkouts run the suite at once
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const CI = !!process.env.CI;
 
