@@ -4,6 +4,7 @@ const en = {
   'app.title': 'AXIS', 'app.subtitle': 'Aerial control trainer',
   'load.title': 'Loading', 'load.cars': 'Cars', 'load.arena': 'Arena', 'load.failed': 'Something did not load. Check your connection and try again.',
   'load.retry': 'Retry',
+  'store.saveFailed': 'Could not save on this device. Your settings and records will last until you close the page.',
   'menu.endless': 'Endless run', 'sum.endless': 'Endless run summary', 'pause.endRun': 'End run and see summary',
   'hud.lives': 'Lives', 'hud.level': 'Level', 'hud.levelUp': 'Level up', 'sum.board': 'Top scores', 'sum.poses': 'Poses', 'sum.reached': 'Level reached',
   'sum.date': 'Date', 'sum.thisRun': 'This run', 'sum.offBoard': 'This run did not reach the top 10.', 'sum.emptyBoard': 'No scores yet. Match a pose to get on the board.',
@@ -149,6 +150,7 @@ const es: Record<Key, string> = {
   'app.title': 'AXIS', 'app.subtitle': 'Entrenador de control aéreo',
   'load.title': 'Cargando', 'load.cars': 'Carros', 'load.arena': 'Arena', 'load.failed': 'Algo no cargó. Revisa tu conexión e inténtalo de nuevo.',
   'load.retry': 'Reintentar',
+  'store.saveFailed': 'No se pudo guardar en este dispositivo. Tus ajustes y récords durarán hasta que cierres la página.',
   'menu.endless': 'Carrera sin fin', 'sum.endless': 'Resumen de la carrera sin fin', 'pause.endRun': 'Terminar y ver resumen',
   'hud.lives': 'Vidas', 'hud.level': 'Nivel', 'hud.levelUp': 'Sube el nivel', 'sum.board': 'Mejores puntuaciones', 'sum.poses': 'Poses', 'sum.reached': 'Nivel alcanzado',
   'sum.date': 'Fecha', 'sum.thisRun': 'Esta carrera', 'sum.offBoard': 'Esta carrera no entró en el top 10.', 'sum.emptyBoard': 'Aún no hay puntuaciones. Logra una pose para entrar en la tabla.',
@@ -295,11 +297,15 @@ const listeners = new Set<() => void>();
 export const getLang = () => lang;
 export function setLang(l: Lang) { lang = l; document.documentElement.lang = l; listeners.forEach((f) => f()); }
 export function onLang(f: () => void) { listeners.add(f); }
-export function t(key: Key, ...args: (string | number)[]): string {
-  let s: string = DICT[lang][key] ?? en[key] ?? key;
-  args.forEach((a, i) => (s = s.replace(`{${i}}`, String(a))));
+/** The text for `key` in a given language. Pure: it reads no state and touches no page, so tests can call it anywhere. */
+export function translate(l: Lang, key: Key, ...args: (string | number)[]): string {
+  let s: string = DICT[l][key] ?? en[key] ?? key;
+  // A function, so an argument is put in as it is: with a plain string, `$&` or `$'` in it would be expanded by `replace`.
+  args.forEach((a, i) => (s = s.replace(`{${i}}`, () => String(a))));
   return s;
 }
+/** The text for `key` in the current language. */
+export function t(key: Key, ...args: (string | number)[]): string { return translate(lang, key, ...args); }
 /** A match percentage, rounded down so a miss never reads as the pass mark. */
 export const fmtPct = (n: number, d: number) => fmt(Math.floor(n * 10 ** d + 1e-9) / 10 ** d, d);
 export const fmt = (n: number, d = 2) => n.toLocaleString(lang === 'es' ? 'es' : 'en', { minimumFractionDigits: d, maximumFractionDigits: d });

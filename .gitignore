@@ -3,3 +3,8 @@ dist
 .DS_Store
 .vercel
 *.local
+test-results/
+playwright-report/
+data/
+dist-perf
+tests/.artifacts/

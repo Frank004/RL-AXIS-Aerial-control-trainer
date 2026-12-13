@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
+import { installPerfProbe } from './perf-probe.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
@@ -21,6 +22,8 @@ const TYRE = /^wheel(_\d+)?$/;
 /** Fine mechanical details and internal wheel parts skip wireframe edge overlays and the silhouette hull. */
 const SKIP_EDGE = /^(wheel|detail_)/;
 const SKIP_GHOST_EDGE = /^(wheel_(?!\d+$)|detail_)/;
+/** Car models fetched and parsed at once (AXIS-07). */
+const MODEL_CONCURRENCY = 2;
 const SKIP_HULL = /^(wheel_(?!\d+$)|detail_)/;
 const EDGE_ANGLE = 36;
 /** A wider painted zone for the parts that may meet the ball off-centre. */
@@ -93,11 +96,17 @@ export class Scene3D {
   motion = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
+  private envTarget: THREE.WebGLRenderTarget;
+
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    // A renderer takes the canvas's pixel size as its CSS size. On a canvas an earlier scene already
+    // sized, that would multiply it by the pixel ratio again on every new scene; say the size instead.
+    if (canvas.clientWidth > 0 && canvas.clientHeight > 0) this.renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
+    if (import.meta.env.VITE_PERF) installPerfProbe(this.renderer, () => this.dynRes.scale); // measurement builds only, see perf-probe.ts
     this.scene.fog = new THREE.Fog(COLORS.bg, 40, 130);
     const mk = (fov: number, pos: Vec3, look: Vec3) => {
       const c = new THREE.PerspectiveCamera(fov, 1, 0.1, 400);
@@ -125,7 +134,8 @@ export class Scene3D {
     // Lightweight procedural environment map so glossy paint, glass and alloy rims catch crisp reflections.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+    this.envTarget = pmrem.fromScene(room, 0.04);
+    this.scene.environment = this.envTarget.texture;
     this.scene.environmentIntensity = 0.42;
     room.dispose();
     pmrem.dispose();
@@ -193,38 +203,62 @@ export class Scene3D {
     this.scene.add(this.arena, this.arrival);
   }
 
-  /** Load both car GLBs. Progress is reported per finished essential resource. */
+  /**
+   * Load both car GLBs, at most `MODEL_CONCURRENCY` at a time, requested in `CAR_KINDS` order.
+   * Progress is reported per finished essential resource. A model that arrives is kept even when
+   * another one fails, so a retry asks only for what is missing; after a failure no further model
+   * is started, the ones in flight are awaited, and the first error is thrown once.
+   */
   async load(onProgress: (done: number, total: number, label: 'cars' | 'arena') => void) {
     const loader = new GLTFLoader();
     const total = CAR_KINDS.length + 1;
     let done = 0;
+    const missing: CarKind[] = [];
     for (const kind of CAR_KINDS) {
-      if (this.playerModels[kind]) { onProgress(++done, total, 'cars'); continue; } // already loaded before a retry
-      const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${kind}.glb`);
-      gltf.scene.position.set(...MODEL_SHIFT); // turns about the same point as in Rocket League
-      const bb = new THREE.Box3().setFromObject(gltf.scene);
-      this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-      this.middle[kind] = bb.getCenter(new THREE.Vector3());
-      this.playerModels[kind] = this.makePlayer(gltf.scene);
-      this.ghostModels[kind] = this.makeGhost(gltf.scene);
-      // Back-face shell a little larger than the car: it shows only around the silhouette.
-      const hull = gltf.scene.clone(true);
-      hull.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        if (SKIP_HULL.test(o.name)) { o.visible = false; return; }
-        o.material = this.hullMat;
-      });
-      hull.scale.setScalar(1.028);
-      hull.visible = false;
-      this.hulls[kind] = hull;
-      this.player.add(this.playerModels[kind], hull);
-      this.ghostSolid[kind] = this.makeSolidGhost(gltf.scene);
-      this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
-      onProgress(++done, total, 'cars');
+      if (this.playerModels[kind]) onProgress(++done, total, 'cars'); // already loaded before a retry
+      else missing.push(kind);
     }
+    const failures: unknown[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < missing.length && !failures.length) {
+        const kind = missing[next++];
+        try {
+          const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${kind}.glb`);
+          this.installCar(kind, gltf.scene);
+          onProgress(++done, total, 'cars');
+        } catch (e) {
+          failures.push(e);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MODEL_CONCURRENCY, missing.length) }, worker));
+    if (failures.length) throw failures[0];
     if (!this.arena.children.length) this.buildArena();
     onProgress(++done, total, 'arena');
     this.setCar('rally');
+  }
+
+  private installCar(kind: CarKind, model: THREE.Group) {
+    model.position.set(...MODEL_SHIFT); // turns about the same point as in Rocket League
+    const bb = new THREE.Box3().setFromObject(model);
+    this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    this.middle[kind] = bb.getCenter(new THREE.Vector3());
+    this.playerModels[kind] = this.makePlayer(model);
+    this.ghostModels[kind] = this.makeGhost(model);
+    // Back-face shell a little larger than the car: it shows only around the silhouette.
+    const hull = model.clone(true);
+    hull.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (SKIP_HULL.test(o.name)) { o.visible = false; return; }
+      o.material = this.hullMat;
+    });
+    hull.scale.setScalar(1.028);
+    hull.visible = false;
+    this.hulls[kind] = hull;
+    this.player.add(this.playerModels[kind], hull);
+    this.ghostSolid[kind] = this.makeSolidGhost(model);
+    this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
   }
 
   /** Keep a model's tyres at hand so the ones that have to touch the ball can be lit. */
@@ -517,8 +551,6 @@ export class Scene3D {
     this.path.computeLineDistances();
   }
   setEnv(v: boolean) { this.arena.visible = v; this.arrival.visible = v; }
-  /** Exposes the player group so self-contained world modes (e.g. Ice Rings) can attach FX like boost flame. */
-  get playerGroup(): THREE.Group { return this.player; }
   /** Drive the dynamic Rings camera directly with no fixed-camera easing. */
   setRingsCamera(pos: Vec3, lookAt: Vec3, fov = 58) {
     const c = this.cams.rings;
@@ -632,6 +664,42 @@ export class Scene3D {
       cam.updateProjectionMatrix();
       r.render(this.scene, cam);
     }
+  }
+
+  private disposed = false;
+  /**
+   * Release what this scene owns on the GPU and stop using the canvas: geometries, materials and
+   * textures of everything in the scene graph and of the models kept aside, then the renderer.
+   * Left alone: whatever is marked `userData.shared` and the ball geometry, which are built once
+   * per session and shared with the next scene. The WebGL context is not thrown away, so a new
+   * `Scene3D` can be made on the same canvas. Idempotent; the scene must not be used afterwards.
+   */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const keep = (x: { userData: Record<string, unknown> }) => !!x.userData.shared || x === ballGeo?.geo || x === ballGeo?.seams;
+    const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>(), texs = new Set<THREE.Texture>();
+    const take = (o: THREE.Object3D) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points || o instanceof THREE.Sprite)) return;
+      geos.add(o.geometry);
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats.add(m);
+    };
+    this.scene.traverse(take);
+    // Materials that are swapped in and out, so they may not be on a mesh right now.
+    for (const m of [this.tyreLit, this.tyreLitGhost, this.hullMat, this.playerLine, this.ghostLine, this.ghostFill, this.ghostMark, this.noseMark, this.noseLine, this.zoneFill, this.zoneLine, ...this.solidMats]) mats.add(m);
+    for (const w of this.tyres) { mats.add(w.base); mats.add(w.lit); }
+    for (const t of Object.values(this.skinMaps)) if (t) texs.add(t);
+    if (this.scene.environment) texs.add(this.scene.environment);
+    for (const m of mats) for (const v of Object.values(m)) if (v instanceof THREE.Texture) texs.add(v);
+    for (const g of geos) if (!keep(g)) g.dispose();
+    for (const m of mats) if (!keep(m)) m.dispose();
+    for (const t of texs) if (!keep(t)) t.dispose();
+    this.envTarget.dispose(); // the reflections map: a render target, not freed by its texture alone
+    this.scene.environment = null;
+    this.scene.clear();
+    this.renderer.renderLists.dispose();
+    this.renderer.resetState(); // the next renderer on this canvas starts from the default GL state
+    this.renderer.dispose();
   }
 }
 

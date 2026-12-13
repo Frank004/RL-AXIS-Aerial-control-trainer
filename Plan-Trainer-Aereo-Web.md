@@ -1,5 +1,7 @@
 # Plan de implementación — Trainer aéreo 3D para navegador
 
+> **Nota (2026-12-13).** Este es el plan original y se conserva como referencia histórica; no describe la aplicación actual. Desde entonces AXIS añadió boost, carrera sin fin, toques de balón y el modo Rings (con conducción, salto y vuelo), de modo que frases como «sin balón, conducción, salto ni boost» ya no se cumplen, y los menús, controles y ajustes descritos aquí han cambiado. Para el estado real: [README.md](README.md) (controles, requisitos y límites), [docs/CALIBRATION.md](docs/CALIBRATION.md) (qué está verificado) y [docs/AUDITORIA_Y_PLAN_DE_MEJORAS.md](docs/AUDITORIA_Y_PLAN_DE_MEJORAS.md) (hallazgos y su estado).
+
 ## Objetivo
 
 Construir un ejercicio de control aéreo en el que el carro del jugador flota en un punto fijo, un carro fantasma señala la orientación objetivo y una guía de joystick enseña cómo corregir la orientación desde la pose y velocidad angular actuales. El jugador realiza la maniobra con su mando y recibe el error angular al contacto. El ejercicio se limita a rotación, sin balón, conducción, salto ni boost.

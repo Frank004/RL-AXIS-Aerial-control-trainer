@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Linter for AXIS (typescript-eslint does not support TypeScript 7 yet, so no ESLint).
+  // `npm run lint` adds --deny-warnings, so anything reported here fails CI.
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "categories": {
+    "correctness": "error"
+    // "suspicious" is deliberately off: on 2026-12 it reports 35 findings (no-shadow,
+    // consistent-function-scoping, no-array-sort, prefer-add-event-listener), almost all in
+    // src/app/game.ts and src/core/**. Enable it once those files are cleaned up. See docs/CI.md.
+  },
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "rules": {
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+    "no-debugger": "error",
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    // Vitest accepts expect(value, message); the rule's default of one argument is Jest's.
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    // The suites assert inside loops and guards over generated cases (tests/core, rings, touch).
+    // These two rules flag that pattern (17 findings), including a test whose only assertions
+    // are conditional. Off rather than rewriting tests owned by other tasks.
+    "vitest/no-conditional-expect": "off",
+    "vitest/expect-expect": "off"
+  },
+  "overrides": [
+    {
+      "files": ["scripts/**", "*.config.ts", "tests/e2e/**"],
+      "env": { "node": true }
+    }
+  ],
+  "ignorePatterns": ["dist", "node_modules", "public", "playwright-report", "test-results"]
+}

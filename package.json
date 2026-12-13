@@ -8,7 +8,16 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:headers": "playwright test --config playwright.headers.config.ts",
+    "perf": "playwright test -c scripts/perf/playwright.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.scripts.json",
+    "lint": "oxlint --deny-warnings src tests scripts",
+    "audit": "node scripts/audit-check.ts",
     "cars": "node scripts/export-cars.ts"
+  },
+  "engines": {
+    "node": "^22.18.0"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",
@@ -17,7 +26,11 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
     "@types/three": "^0.187.0",
+    "happy-dom": "^21.0.4",
+    "oxlint": "^1.97.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

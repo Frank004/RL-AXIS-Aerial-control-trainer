@@ -1,0 +1,195 @@
+/**
+ * The Rings mode, whole, behind one door.
+ *
+ * Everything the rest of the app needs from Rings goes through the `RingsRuntime` made here:
+ * the 3D world (rings-scene, rings-props, rings-themes), the views (rings-ui) and the run itself.
+ * No other file under src/app imports those modules, and the app takes this one through a single
+ * `import()` (rings/lazy.ts): everything here, and the simulation under core/rings, is fetched
+ * after the menu is up. Elsewhere in src/app this file may be imported for its types only; a
+ * value imported from it would put the whole mode back on the start-up path.
+ *
+ * The runtime does not navigate. It says when a run has finished and hands back views; the mode
+ * coordinator (modes/rings.ts) decides which screen is shown.
+ */
+import type * as THREE from 'three';
+import { RingsSim, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode } from '../../core/rings/index.ts';
+import type { Effective } from '../../core/input.ts';
+import type { Quat, Vec3 } from '../../core/math.ts';
+import { controller } from '../controller.ts';
+import { getLang, t } from '../i18n.ts';
+import { store } from '../store.ts';
+import { RingsWorld } from './rings-scene.ts';
+import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
+
+/** Sky and fog of a Rings map, for the scene that draws it. */
+export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
+/** A finished course, as the summary shows it. */
+export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; ranked: boolean; isNewBest: boolean }
+/** Where the car and the camera are this frame. */
+export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number }
+/** What the driving controls read this frame. */
+export interface RingsControls { gas: number; brake: number; jump: boolean; boost: number }
+
+/** The part of the 3D world the runtime uses. `RingsWorld` is the real one; tests pass a stand-in. */
+export interface RingsWorldLike {
+  setActive(on: boolean): void;
+  setLowDetail(low: boolean): void;
+  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number): RingsFrame;
+  dispose(): void;
+}
+
+/** Replaceable parts, for tests only. The app passes none. */
+export interface RingsRuntimeParts {
+  makeSim?: (cfg: RingsConfig) => RingsSim;
+  makeWorld?: (scene: THREE.Scene) => RingsWorldLike;
+}
+
+export interface RingsRuntime {
+  /** A run is in progress, or finished and not yet left. */
+  readonly running: boolean;
+  /** The last finished course of this run, if it was finished. */
+  readonly lastRun: RingsRunResult | null;
+  /** Begin a run with the map, mode and start level chosen in the setup. */
+  start(): void;
+  /** Leave the run. */
+  stop(): void;
+  /** Show or hide the world. Returns the sky to draw it under, or null for the arena's own. */
+  setActive(on: boolean): RingsTheme | null;
+  /** The setup overlay (map, mode, start level). */
+  setupView(o: { levelPickerOpen: boolean; backButton: Node }): DocumentFragment;
+  /** The HUD of the run in progress, to be mounted; null with no run. Call `refreshHud` once mounted. */
+  hudView(): DocumentFragment | null;
+  refreshHud(): void;
+  /** The completion card of the last finished course; null if there is none. */
+  summaryView(navHint: string): DocumentFragment | null;
+  /**
+   * One frame of the run: reads the camera and reset presses, advances the simulation with the
+   * stick and the driving controls, and updates the HUD. Returns the result on the frame the
+   * course is finished, otherwise null.
+   */
+  update(dt: number, stick: Effective, controls: RingsControls): RingsRunResult | null;
+  /** Put the car back on the current level's platform. */
+  reset(): void;
+  toggleCamera(): void;
+  /** Car and camera for this frame. `lowDetail` drops the decorative clutter. Null with no run. */
+  frame(timeSec: number, dtSec: number, lowDetail: boolean): RingsFrame | null;
+  /** The boost flame is on. */
+  boosting(): boolean;
+  /** Free the world's own GPU resources and take it out of the scene. Models cached for the session stay. Idempotent. */
+  dispose(): void;
+}
+
+interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null }
+
+export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts = {}): RingsRuntime {
+  const world: RingsWorldLike = parts.makeWorld ? parts.makeWorld(scene) : new RingsWorld(scene);
+  const makeSim = parts.makeSim ?? ((cfg: RingsConfig) => new RingsSim(cfg));
+  let ctx: RunCtx | null = null;
+  let disposed = false;
+
+  const refreshHud = () => { if (ctx) updateRingsHud(ctx.sim, store.prefs.ringsCamera, ctx.banner); };
+  const toggleCamera = () => {
+    store.prefs.ringsCamera = store.prefs.ringsCamera === 'chase' ? 'beacon' : 'chase';
+    store.savePrefs();
+  };
+
+  return {
+    get running() { return !!ctx; },
+    get lastRun() { return ctx?.lastRun ?? null; },
+
+    start() {
+      const p = store.prefs;
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, startLevel: p.ringsStartLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null };
+    },
+    stop() { ctx = null; },
+
+    setActive(on) {
+      world.setActive(on);
+      return on && ctx ? RingsWorld.themeFor(ctx.sim.mapId) : null;
+    },
+
+    setupView(o) {
+      const p = store.prefs;
+      return renderRingsSetup({
+        mapId: p.ringsMap,
+        mode: p.ringsMode,
+        startLevel: p.ringsStartLevel,
+        levelPickerOpen: o.levelPickerOpen,
+        best: store.ringsBest(p.ringsMode, p.ringsMap),
+        backButton: o.backButton,
+      });
+    },
+    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, store.prefs.ringsCamera) : null; },
+    refreshHud,
+    summaryView(navHint) {
+      const r = ctx?.lastRun;
+      return r ? renderRingsSummary({ ...r, best: store.ringsBest(r.mode, r.mapId), navHint }) : null;
+    },
+
+    update(dt, stick, controls) {
+      if (!ctx) return null;
+      const run = ctx;
+      if (controller.took('ringsCam')) toggleCamera();
+      if (controller.took('ringsReset')) run.sim.triggerReset('manual');
+      const dodgeDeadzone = store.profile.dodgeDeadzone;
+      run.alpha = run.sim.advance(dt, () => ({
+        pitch: stick.pitch,
+        yaw: stick.yaw,
+        roll: stick.roll,
+        steer: stick.ex,
+        stickY: stick.ey,
+        gas: controls.gas,
+        brake: controls.brake,
+        jump: controls.jump,
+        boost: controls.boost,
+        dodgeDeadzone,
+      }));
+
+      if (run.banner) {
+        run.bannerT -= dt;
+        if (run.bannerT <= 0) run.banner = null;
+      }
+
+      for (const ev of run.sim.drainEvents()) {
+        if (ev.type === 'level_clear') {
+          run.banner = { text: ev.title[getLang()], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
+          run.bannerT = 2.4;
+        } else if (ev.type === 'reset') {
+          const dropped = run.sim.mode !== 'normal' && ev.nextLevel < run.sim.level + 1 && ev.reason !== 'manual';
+          run.banner = {
+            text: resetReasonText(ev.reason, run.sim.mapId),
+            sub: t(dropped ? 'rings.resetSub.drop' : 'rings.resetSub.same', ev.nextLevel),
+            kind: 'fail',
+          };
+          run.bannerT = 1.4;
+        } else if (ev.type === 'finish') {
+          const isNewBest = store.finishRings(ev.mode, ev.elapsedSec, ev.deaths, ev.ranked, ev.mapId);
+          run.lastRun = {
+            mapId: ev.mapId, elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: run.sim.ringsPassed,
+            mode: ev.mode, ranked: ev.ranked, isNewBest,
+          };
+          return run.lastRun;
+        }
+      }
+      refreshHud();
+      return null;
+    },
+
+    reset() { ctx?.sim.triggerReset('manual'); },
+    toggleCamera() { toggleCamera(); refreshHud(); },
+
+    frame(timeSec, dtSec, lowDetail) {
+      if (!ctx) return null;
+      world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
+      return world.sync(ctx.sim, ctx.alpha, store.prefs.ringsCamera, timeSec, dtSec);
+    },
+    boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
+
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      ctx = null;
+      world.dispose();
+    },
+  };
+}
