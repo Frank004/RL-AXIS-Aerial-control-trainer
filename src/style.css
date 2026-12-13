@@ -117,6 +117,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .stat.boost.on label, .stat.boost.on b { color: var(--amber); }
 .stat.boost.on b { text-shadow: 0 0 10px var(--amber), 0 0 22px var(--amber); }
 .live .boostnum.on { color: var(--amber); text-shadow: 0 0 10px var(--amber); }
+/* A message that does not stop the game (a save that failed). Above the overlays; it takes no clicks and no focus. */
+.notice { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; max-width: min(92vw, 560px); padding: 9px 16px; border-radius: 6px; border: 1px solid var(--amber); background: rgba(10, 14, 28, .94); color: var(--amber); font-size: 13.5px; line-height: 1.4; text-align: center; pointer-events: none; }
 .balltag { position: absolute; left: 0; top: 0; padding: 3px 12px 2px; border-radius: 4px; background: var(--amber); color: #0a0e1c; font: 700 20px var(--display); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 2px 14px #000a; }
 .balltag::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--amber); }
 .balltag.ok { background: var(--pass); } .balltag.ok::after { border-top-color: var(--pass); }
