@@ -12,6 +12,7 @@ import type { SettingsTab } from './ui-views.ts';
 import type { RunKind } from './store.ts';
 import type { Key } from './i18n.ts';
 import type { RingsRuntime } from './rings/index.ts';
+import type { Scope } from './lifecycle.ts';
 import { NEUTRAL_RAW, type Effective, type RawInput } from '../core/input.ts';
 import { makeState, type RotState } from '../core/physics.ts';
 import { makeBoost, type BoostState } from '../core/boost.ts';
@@ -65,8 +66,13 @@ export interface GuideState {
   visible: boolean; hintUntil: number; bestErr: number; lastImprove: number; ms: number; plan: GuidePlan | null;
 }
 
+/** The scene as the app uses it: every public member of `Scene3D`, so a test can stand in for the renderer. */
+export type SceneApi = Pick<Scene3D, keyof Scene3D>;
+
 export interface AppState {
-  scene: Scene3D;
+  /** Lifetime of this run of the app: its listeners, frames and timers end with it. */
+  scope: Scope;
+  scene: SceneApi;
   /** The Rings mode: its world, its run and its views. See rings/index.ts. */
   rings: RingsRuntime;
   screen: Screen;
@@ -95,6 +101,8 @@ export interface AppState {
   prac: PracticeState;
   showcase: ShowcaseState;
   guide: GuideState;
+  /** Clears the entrance animation classes of the screen that just came in. */
+  enterTimer: ReturnType<typeof setTimeout> | undefined;
   /** Time of the previous frame and its length in seconds. */
   lastFrame: number;
   lastDt: number;
@@ -106,10 +114,10 @@ export function freshGuide(): GuideState {
   return { shown: null, phase: 'rotate', lastSwitch: -999, next: 0, visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0, ms: 0, plan: null };
 }
 
-function freshState(scene: Scene3D, rings: RingsRuntime): AppState {
+function freshState(scope: Scope, scene: SceneApi, rings: RingsRuntime): AppState {
   const pyr: [number, number, number] = [...POSE_LIBRARY[0].pyr];
   return {
-    scene, rings,
+    scope, scene, rings,
     screen: 'loading',
     overlays: [],
     settingsTab: 'gameplay',
@@ -132,6 +140,7 @@ function freshState(scene: Scene3D, rings: RingsRuntime): AppState {
     },
     showcase: { state: makeState(), target: qFromPYR(30, 20, 40), tick: 0, act: NEUTRAL_ACTION, until: 0, settled: 0, seed: 1 },
     guide: freshGuide(),
+    enterTimer: undefined,
     lastFrame: 0,
     lastDt: 1 / 60,
   };
@@ -143,8 +152,8 @@ function freshState(scene: Scene3D, rings: RingsRuntime): AppState {
  */
 export let S!: AppState;
 
-/** Start from nothing: called once per app start, with the scene and the Rings mode that start made. */
-export function initState(scene: Scene3D, rings: RingsRuntime): AppState {
-  S = freshState(scene, rings);
+/** Start from nothing: called once per app start, with the scope, the scene and the Rings mode that start made. */
+export function initState(scope: Scope, scene: SceneApi, rings: RingsRuntime): AppState {
+  S = freshState(scope, scene, rings);
   return S;
 }

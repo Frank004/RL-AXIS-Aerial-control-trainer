@@ -70,5 +70,9 @@ export function exportCalibration() {
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `axis-calibration-${c.started.replace(/[:.]/g, '-')}.json`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  // The download has started by then; if the app stops first, the address is released at once.
+  let live = true;
+  const revoke = () => { if (live) { live = false; URL.revokeObjectURL(a.href); } };
+  S.scope.timeout(revoke, 2000);
+  S.scope.onDispose(revoke);
 }

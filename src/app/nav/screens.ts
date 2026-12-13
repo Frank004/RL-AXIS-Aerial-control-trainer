@@ -36,7 +36,6 @@ export function setScreen(s: Screen) {
  */
 export const ENTER_SECTIONS: Record<Screen, string[]> = { loading: [], menu: ['menu'], summary: ['summary'], arcade: ['hud', 'padpanel'], practice: ['hud', 'padpanel', 'practice'], rings: ['hud'] };
 
-let enterTimer = 0;
 
 export function enterScreen(s: Screen, prev: Screen) {
   if (store.prefs.reducedMotion) return; // the camera cuts on its own when the view changes
@@ -44,11 +43,12 @@ export function enterScreen(s: Screen, prev: Screen) {
   if (intro) S.scene.flyTo('menu', true);
   clearEnter();
   for (const id of ENTER_SECTIONS[s]) $(id).classList.add('enter', ...(intro ? ['intro'] : []));
-  enterTimer = window.setTimeout(clearEnter, intro ? 1800 : 900);
+  S.enterTimer = S.scope.timeout(clearEnter, intro ? 1800 : 900);
 }
 
 export function clearEnter() {
-  clearTimeout(enterTimer);
+  S.scope.clearTimeout(S.enterTimer);
+  S.enterTimer = undefined;
   for (const id of ['menu', 'summary', 'hud', 'padpanel', 'practice']) $(id).classList.remove('enter', 'intro');
 }
 

@@ -1,0 +1,62 @@
+/**
+ * One frame: read the input, let the menus and the mode in play advance, then draw.
+ * The order of the steps is the order they have always run in.
+ */
+import { controller } from './controller.ts';
+import { updateRound } from './modes/arcade.ts';
+import { updatePractice } from './modes/practice.ts';
+import { closeReview, updateReview } from './modes/review.ts';
+import { updateRings } from './modes/rings.ts';
+import { updateShowcase } from './modes/showcase.ts';
+import { navigate } from './nav/pad-nav.ts';
+import { closeOverlay, pause } from './nav/screens.ts';
+import { buildViews } from './render-views.ts';
+import { S } from './state.ts';
+import { store } from './store.ts';
+import { $ } from './ui/dom-util.ts';
+import { placeBallTag } from './ui/hud.ts';
+import { updateSettingsDiag } from './ui/overlays.ts';
+import { NEUTRAL_RAW, isNeutral } from '../core/input.ts';
+
+function frame(now: number) {
+  const dt = Math.min(0.1, (now - S.lastFrame) / 1000 || 0);
+  S.lastFrame = now;
+  S.lastDt = dt || 1 / 60;
+  S.spin += dt;
+  const polled = controller.poll();
+  if (S.awaitNeutral && isNeutral(polled)) S.awaitNeutral = false;
+  S.raw = S.awaitNeutral ? { ...NEUTRAL_RAW } : polled;
+
+  if (controller.took('pause')) {
+    if (S.overlays.length) { if (!controller.capturing) closeOverlay(); }
+    else if (S.review) closeReview();
+    else if (S.screen === 'summary') $('summary').querySelector<HTMLElement>('[data-back]')?.click();
+    else pause();
+  }
+  navigate();
+
+  if (S.overlays.length) { S.raw = polled; updateSettingsDiag(); }
+  else if (S.review) updateReview(dt);
+  else if (S.screen === 'rings') updateRings(dt);
+  else if (S.round) updateRound(dt);
+  else if (S.screen === 'practice') updatePractice(dt);
+  if (S.screen === 'menu' || S.screen === 'summary') { if (!store.prefs.reducedMotion) updateShowcase(dt); }
+  controller.flushEdges();
+  S.scene.setBoost(
+    S.overlays.length || S.review
+      ? false
+      : S.screen === 'rings' && S.rings.running
+        ? S.rings.boosting()
+        : S.round
+          ? S.round.phase === 'active' && S.round.sim.boosting
+          : S.screen === 'practice' && S.prac.boosting,
+  ); // the review draws the same car twice (attempt and correction), so no flame there
+  S.scene.render(buildViews());
+  placeBallTag();
+  S.scope.frame(frame);
+}
+
+/** Start the frame loop of this run of the app. It ends when the app's scope is disposed. */
+export function startLoop() {
+  S.scope.frame((n) => { S.lastFrame = n; S.scope.frame(frame); });
+}
