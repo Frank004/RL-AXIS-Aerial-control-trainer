@@ -1,37 +1,33 @@
-import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneState } from './scene.ts';
-import { StickWidget } from './stick.ts';
+import type { CarKind } from './cars.ts';
 import { controller } from './controller.ts';
-import { S, IDENT, freshGuide, initState, type OverlayId, type ReviewCtx, type Screen } from './state.ts';
-import { createRingsRuntime } from './rings/index.ts';
-import { html, mount } from './dom.ts';
+import { mount } from './dom.ts';
+import { resetGuide, guideRolls, practicePct, updateGuide } from './hints.ts';
+import { t, setLang, getLang, type Key } from './i18n.ts';
 import { warnOnSaveError } from './notice.ts';
-import { boardTable, chips, deviceLine, menuGlyphs, menuView, navHint, rollsNote, settingsView, touchKind, type SettingsTab } from './ui-views.ts';
-import { store, BALL_SKINS, type ActionId, type GuidePos, type RunKind, type BallSkin } from './store.ts';
-import { t, fmt, fmtPct, setLang, getLang, type Key } from './i18n.ts';
-import { CAR_KINDS, type CarKind } from './cars.ts';
-import { NEUTRAL_RAW, isNeutral, processInput } from '../core/input.ts';
-import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat, type RotState } from '../core/physics.ts';
+import { createRingsRuntime } from './rings/index.ts';
+import { Scene3D, type View, type Tint, type CamId, type BallView, type ZoneState } from './scene.ts';
+import { S, IDENT, initState, type OverlayId, type ReviewCtx, type Screen } from './state.ts';
+import { store, type ActionId, type GuidePos, type RunKind, type BallSkin } from './store.ts';
+import { deviceLine, navHint, rollsNote, touchKind, type SettingsTab } from './ui-views.ts';
+import { renderResult, renderSummary } from './ui/cards.ts';
+import { $, show, menuItems, markNav, focusFirst } from './ui/dom-util.ts';
+import { placeGuide, renderPadPanel, drawPad, renderMenu, renderHud, updateHud, mountRingsHud, placeBallTag } from './ui/hud.ts';
+import { renderOverlay, updateSettingsDiag } from './ui/overlays.ts';
+import { estimate, renderPractice, drawPractice } from './ui/practice-panel.ts';
+import { renderReview, drawReview } from './ui/review-panel.ts';
 import { makeBoost, stepBoost } from '../core/boost.ts';
-import { angleBetweenDeg, qFromPYR, pyrFromQ, qRotate, qSlerp, DEG, type Quat, type Vec3 } from '../core/math.ts';
-import { LEVEL_CONFIG, ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level } from '../core/scoring.ts';
-import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition, REACTION_SEC } from '../core/rounds.ts';
-import { Rng } from '../core/rng.ts';
 import { endlessLevel, runOver } from '../core/endless.ts';
-import { nextTouch, TOUCH_PARTS } from '../core/touch.ts';
-import { RoundSim, poseErrorDeg, type RoundSetup } from '../core/roundsim.ts';
-import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, sameAction, NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidedRun, type RollSet } from '../core/guide.ts';
+import { recommend, simulateGuided, estimateTicksToReach, actionToRaw, NEUTRAL_ACTION, type GuidedRun, type RollSet } from '../core/guide.ts';
+import { NEUTRAL_RAW, isNeutral, processInput } from '../core/input.ts';
+import { angleBetweenDeg, qFromPYR, pyrFromQ, qSlerp, type Quat, type Vec3 } from '../core/math.ts';
+import { DT, SIM_VERSION, STATE_SIZE, TICK_RATE, makeState, stepRotation, stateQuat } from '../core/physics.ts';
 import type { RingsMapId, RingsMode } from '../core/rings/index.ts';
+import { Rng } from '../core/rng.ts';
+import { GENERATOR_VERSION, POSE_LIBRARY, generateSession, nextWave, ghostPosition } from '../core/rounds.ts';
+import { RoundSim, poseErrorDeg, type RoundSetup } from '../core/roundsim.ts';
+import { ROUNDS_PER_MATCH, Scorer, matchPercent, thresholdDeg, hintLimits, type GuideMode, type Level } from '../core/scoring.ts';
+import { nextTouch } from '../core/touch.ts';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const show = (id: string, v: boolean) => { $(id).hidden = !v; };
-
-function resetGuide() { Object.assign(S.guide, freshGuide(), { ms: S.guide.ms }); }
-
-/** Roll inputs the guide may suggest: the ones the player says they use, if the device in use has them bound. */
-function guideRolls(): RollSet {
-  const b = controller.boundRolls(), u = store.prefs.rolls;
-  return { left: b.left && u.left, right: b.right && u.right, mod: b.mod && u.mod };
-}
 /** The ticked air rolls changed: drop hints made with the old ones, and the rounds still to come in a match. */
 function applyRolls() {
   resetGuide(); S.prac.demo = null;
@@ -42,67 +38,8 @@ function applyRolls() {
   const { spec, idx } = S.match;
   if (!S.match.endless) spec.rounds = [...spec.rounds.slice(0, idx + 1), ...generateSession(spec.seed, spec.level, ROUNDS_PER_MATCH, S.match.rolls, spec.seconds).rounds.slice(idx + 1)];
 }
-/** Free practice uses the safe zone of the chosen difficulty. */
-const practicePct = () => LEVEL_CONFIG[store.prefs.level].thresholdPct;
-
-function updateGuide(tick: number, state: RotState, target: Quat, remaining: number | null, mode: GuideMode | 'off', thresholdPct: number) {
-  const err = angleBetweenDeg(stateQuat(state), target);
-  if (err < S.guide.bestErr - 1) { S.guide.bestErr = err; S.guide.lastImprove = tick; }
-  if (tick >= S.guide.next) {
-    const t0 = performance.now();
-    const r = recommend(state, target, { tuning: store.profile.tuning, rolls: guideRolls(), ...hintLimits(thresholdPct), remainingTicks: remaining, prev: S.guide.shown, plan: S.guide.plan });
-    S.guide.plan = r.plan;
-    S.guide.ms = S.guide.ms * 0.9 + (performance.now() - t0) * 0.1; // measured apart from rendering
-    S.guide.next = tick + 12; // about 10 times per second
-    const urgent = remaining !== null && remaining < 36;
-    const changed = !S.guide.shown || !sameAction(r.action, S.guide.shown);
-    // keep an instruction on screen for at least 150 ms unless time is nearly up
-    if (!changed || tick - S.guide.lastSwitch >= 18 || urgent || r.phase === 'hold') {
-      if (changed) S.guide.lastSwitch = tick;
-      S.guide.shown = r.action; S.guide.phase = r.phase;
-    }
-  }
-  S.guide.visible = mode === 'learn' || (mode === 'brief' && (tick < S.guide.hintUntil || tick - S.guide.lastImprove > store.prefs.briefDelaySec * TICK_RATE));
-}
 
 // ---------- pad panel ----------
-const ARROWS = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];
-function instruction(a: GuideAction, phase: GuidePhase, holdingRoll: boolean): string {
-  if (phase === 'hold') return `${t('guide.center')} · ${t('guide.release')}`;
-  const mag = Math.hypot(a.sx, a.sy);
-  const parts: string[] = [];
-  if (mag < 0.05) parts.push(t('guide.center'));
-  else parts.push(`${t('guide.push')} ${ARROWS[(Math.round(Math.atan2(a.sy, a.sx) / (Math.PI / 4)) + 8) % 8]}${mag < 0.75 ? ' ½' : ''}`);
-  if (a.roll === 'left') parts.push(t('act.rollLeft'));
-  else if (a.roll === 'right') parts.push(t('act.rollRight'));
-  else if (a.roll === 'mod') parts.push(t('act.airRoll'));
-  else if (holdingRoll) parts.push(t('guide.release'));
-  return parts.join(' + ');
-}
-/** The stylesheet moves the guide, and whatever it would cover, from this attribute. */
-function placeGuide() { document.documentElement.dataset.guide = store.prefs.guidePos; }
-function renderPadPanel() {
-  mount($('padpanel'), html`<div class="pad"><canvas id="stick" width="150" height="150"></canvas><div class="info">
-    <div class="phase" id="g-phase"></div><div class="text" id="g-text"></div><div class="chips" id="g-chips"></div>
-    <div class="legend"><span class="you"><i></i>${t('guide.you')}</span><span class="sug"><i></i>${t('guide.suggested')}</span>
-    <button class="link" data-act="hint" id="g-hint" hidden>${t('hud.hint')}</button></div></div></div>`);
-  S.padStick = new StickWidget($<HTMLCanvasElement>('stick'));
-  S.padKey = '';
-}
-function drawPad(hintButton: boolean) {
-  const rec = S.guide.visible ? S.guide.shown : null;
-  S.padStick?.draw({ x: S.eff.ex, y: S.eff.ey }, rec ? { x: rec.sx, y: rec.sy } : null, { center: true });
-  const on = { l: S.raw.rollLeft > 0.05, m: S.raw.airRoll, r: S.raw.rollRight > 0.05 };
-  const rolls = guideRolls();
-  const text = rec ? instruction(rec, S.guide.phase, on.l || on.m || on.r) : '';
-  const key = `${text}|${rec ? S.guide.phase : ''}|${on.l}${on.m}${on.r}|${rec?.roll}|${rolls.left}${rolls.mod}${rolls.right}|${controller.lastDevice}|${hintButton}`;
-  if (key === S.padKey) return;
-  S.padKey = key;
-  $('g-phase').textContent = rec ? t(`guide.${S.guide.phase}` as Key) : '';
-  $('g-text').textContent = text;
-  mount($('g-chips'), chips(on, rec, rolls));
-  $('g-hint').hidden = !hintButton;
-}
 
 // ---------- screens ----------
 function setScreen(s: Screen) {
@@ -141,69 +78,6 @@ function clearEnter() {
   clearTimeout(enterTimer);
   for (const id of ['menu', 'summary', 'hud', 'padpanel', 'practice']) $(id).classList.remove('enter', 'intro');
 }
-
-function renderMenu() {
-  mount($('menu'), menuView());
-  focusFirst($('menu'));
-}
-
-function renderHud() {
-  const arcade = S.round?.kind === 'arcade';
-  mount($('hud'), html`<div class="hud-top">
-    ${arcade ? html`<div class="stat"><label>${t('hud.round')}</label><b id="h-round"></b></div>
-    <div class="stat"><label>${t('hud.score')}</label><b id="h-score"></b></div>
-    <div class="stat"><label>${t('hud.streak')}</label><b id="h-streak"></b></div>
-    <div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>
-    ${S.match?.endless ? html`<div class="stat"><label>${t('hud.level')}</label><b id="h-level"></b></div>
-    <div class="stat"><label>${t('hud.lives')}</label><b id="h-lives" class="lives"></b></div>` : ''}
-    ${S.match?.endless?.touch ? html`<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
-    <div class="clock" id="h-clockbox"><div class="stat"><label>${t('hud.contact')}</label></div><b id="h-clock" class="num"></b><div class="bar"><i id="h-bar"></i></div></div>
-    <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
-    <div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>
-    <button class="btn small" data-act="pause">${t('hud.pause')}</button>
-  </div><div class="banner" id="h-banner"></div><div class="balltag" id="h-balltag" hidden></div>`);
-}
-
-function updateHud() {
-  if (!S.round) return;
-  const set = (id: string, v: string) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
-  if (S.match && S.round.kind === 'arcade') {
-    set('h-round', S.match.endless ? String(S.match.idx + 1) : `${S.match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-score', String(S.match.scorer.score));
-    set('h-streak', String(S.match.scorer.streak)); set('h-record', String(Math.max(S.match.record, S.match.endless && S.match.endless.lives > 0 ? S.match.scorer.score : 0))); // an infinite run never sets the record
-    if (S.match.endless) {
-      const lives = S.match.endless.lives, left = Math.max(0, lives - S.match.endless.misses);
-      set('h-level', t(`level.${S.match.spec.level}` as Key)); set('h-lives', lives > 0 ? '●'.repeat(left) + '○'.repeat(lives - left) : '∞');
-      if (S.round.setup.ball) set('h-touch', t(`touch.${S.round.setup.ball.part}` as Key));
-    }
-  }
-  const rem = Math.max(0, S.round.sim.remainingTicks() - (S.round.phase === 'active' ? S.round.alpha : 0)) / TICK_RATE;
-  set('h-clock', fmt(rem, 2));
-  $('h-bar').style.width = `${(100 * rem * TICK_RATE) / S.round.setup.durationTicks}%`;
-  $('h-clockbox').classList.toggle('urgent', rem < 1 && S.round.phase === 'active');
-  const bb = document.getElementById('h-boostbox');
-  if (bb) { const on = S.round.phase === 'active' && S.round.sim.boosting; set('h-boost', on ? '●' : '○'); bb.classList.toggle('on', on); }
-  const mode = S.round.kind === 'arcade' ? S.match!.mode : 'learn';
-  const live = mode !== 'eval' || S.round.phase === 'result';
-  $('h-matchbox').style.visibility = live ? 'visible' : 'hidden';
-  if (live) set('h-match', `${fmtPct(matchPercent(S.round.phase === 'result' ? S.round.sim.finalErrorDeg : S.round.sim.errorDeg()), 1)}%`);
-  const fl = S.match?.endless?.flash ?? null;
-  const up = (S.match?.endless?.levelUp ?? 0) > 0;
-  // The banner is rebuilt only when what it says changes: `shown` holds every value that goes into it.
-  const prep = S.round.phase === 'prep', neutral = !prep && S.awaitNeutral && S.round.phase === 'active';
-  const title = prep ? (S.round.kind === 'arcade' ? `${t('hud.round')} ${S.match!.idx + 1}` : t('prac.timed')) : '';
-  const wave = !prep && !neutral && fl ? `${fl.hit ? '✓' : '✕'} ${fmtPct(fl.pct, 0)}%` : '';
-  const levelUp = !prep && !neutral && up ? `${t('hud.levelUp')} · ${t(`level.${S.match!.spec.level}` as Key)}` : '';
-  const shown = JSON.stringify([prep, neutral, title, wave, !!fl?.hit, levelUp, getLang()]);
-  const b = $('h-banner');
-  b.classList.toggle('side', !!S.round.setup.ball); // out of the way of the label on the ball
-  if (bannerShown.get(b) === shown) return;
-  bannerShown.set(b, shown);
-  if (prep) mount(b, html`${title}<small>${t('hud.ready')}</small>`);
-  else if (neutral) mount(b, html`<small>${t('pause.neutral')}</small>`);
-  else mount(b, html`${wave ? html`<span class="wave ${fl!.hit ? 'hit' : 'miss'}">${wave}</span>` : ''}${levelUp ? html`<small class="up">${levelUp}</small>` : ''}`);
-}
-/** What each HUD banner shows now. Kept here, not on the element, so nothing is added to the page. */
-const bannerShown = new WeakMap<Element, string>();
 
 // ---------- arcade ----------
 function startMatch(seed?: number, seconds = store.prefs.timerSec) {
@@ -272,34 +146,6 @@ function finishRound() {
   renderResult();
 }
 
-function renderResult() {
-  const r = S.round!, res = r.result!;
-  const qp = stateQuat(r.sim.state), qt = r.setup.target;
-  const vecAngle = (v: Vec3) => { const a = qRotate(qp, v), b = qRotate(qt, v); return Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * DEG; };
-  const last = r.kind === 'arcade' && S.match!.idx >= ROUNDS_PER_MATCH - 1;
-  mount($('result'), html`<div class="card${res.hit ? ' hit' : ''}" role="status">
-    <div class="verdict">${t(res.hit ? 'res.hit' : 'res.miss')}</div>
-    <div class="bigpct">${fmtPct(res.pct, 2)}%</div>
-    <div class="kv"><span>${t('hud.error')}</span><b>${fmt(res.errorDeg, 2)}°</b></div>
-    <div class="kv"><span>${t('res.threshold')}</span><b>${r.thresholdPct}% (${fmt(thresholdDeg(r.thresholdPct), 1)}°)</b></div>
-    <div class="kv"><span>${t('res.nose')}</span><b>${fmt(vecAngle([0, 0, 1]), 1)}°</b></div>
-    <div class="kv"><span>${t('res.roof')}</span><b>${fmt(vecAngle([0, 1, 0]), 1)}°</b></div>
-    ${r.kind === 'arcade' ? html`<div class="kv"><span>${t('res.points')}</span><b>+${res.points}${res.bonus ? ` +${res.bonus} ${t('res.bonus')}` : ''}</b></div>` : ''}
-    <div class="thumbs"><figure><div class="vp" id="th-you"></div><figcaption>${t('res.you')}</figcaption></figure>
-      <figure><div class="vp" id="th-target"></div><figcaption>${t('res.target')}</figcaption></figure></div>
-    <div class="stack">
-      ${r.kind === 'arcade'
-        ? html`<button class="btn primary" data-act="next" data-focus>${t(last ? 'res.finish' : 'res.next')}</button>`
-        : html`<button class="btn primary" data-act="retry" data-focus>${t('res.retry')}</button>`}
-      <button class="btn" data-act="review">${t('res.review')}</button>
-      ${r.kind === 'arcade' ? html`<button class="btn" data-act="retry">${t('res.retry')}</button>` : ''}
-      ${r.kind === 'timed' ? html`<button class="btn" data-act="timed-exit" data-back>${t('common.back')}</button>` : ''}
-    </div>
-    <p class="msg navhint">${t('res.switch', ...menuGlyphs())}</p></div>`);
-  show('result', true);
-  focusFirst($('result'));
-}
-
 function nextRound() {
   if (!S.match || !S.round || S.round.phase !== 'result' || S.round.t < 0.8) return;
   if (S.match.idx >= ROUNDS_PER_MATCH - 1) return showSummary();
@@ -330,28 +176,7 @@ function showSummary() {
   const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];
   S.round = null;
   setScreen('summary');
-  const tile = (label: string, v: string, cls = '') => html`<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
-  mount($('summary'), html`<div class="card wide">
-    <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}${ranked ? '' : ` · ${t('lives.inf')}`}</span></header>
-    <div class="tiles">
-      ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
-      ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
-      ${m.endless
-        ? tile(t('sum.reached'), t(`level.${m.spec.level}` as Key))
-        : tile(m.isNewRecord ? t('sum.newRecord') : t('sum.record'), String(store.getRecord(m.spec.level, m.mode)), m.isNewRecord ? 'new' : '')}
-    </div>
-    ${m.endless ? html`<h3>${t('sum.board')}${m.isNewRecord ? html` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
-    ${board.length === 0 ? html`<p class="msg">${t('sum.emptyBoard')}</p>` : boardTable(board, m.endless.rank)}
-    ${!ranked ? html`<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? html`<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
-    <div class="rounds">${m.scorer.results.slice(-40).map((r) => html`<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`)}</div>
-    <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
-    <div class="row">
-      <button class="btn primary" data-act="again" data-focus>${t('sum.again')}</button>
-      ${m.endless ? '' : html`<button class="btn" data-act="repeat">${t('sum.repeat')}</button>`}
-      <button class="btn" data-act="menu" data-back>${t('sum.menu')}</button>
-    </div>
-    <p class="msg navhint">${navHint()}</p></div>`);
-  focusFirst($('summary'));
+  renderSummary(m, sum, board, ranked);
 }
 
 function updateRound(dt: number) {
@@ -388,13 +213,6 @@ function startRings() {
   controller.flushEdges();
 }
 
-function mountRingsHud() {
-  const hud = S.rings.hudView();
-  if (!hud) return;
-  mount($('hud'), hud);
-  S.rings.refreshHud();
-}
-
 function showRingsSummary() {
   if (!S.rings.lastRun) return;
   setScreen('summary');
@@ -422,44 +240,6 @@ function setTarget(pyr: [number, number, number]) {
   resetGuide(); S.prac.demo = null;
   estimate();
 }
-function estimate() {
-  S.prac.estTicks = estimateTicksToReach(makeState(stateQuat(S.prac.state)), S.prac.target, 3, { tuning: store.profile.tuning, rolls: guideRolls() });
-  const el = document.getElementById('p-est');
-  if (!el) return;
-  const need = S.prac.estTicks / TICK_RATE + REACTION_SEC;
-  const short = need > store.prefs.practiceArrivalSec;
-  el.className = `msg${short ? ' warn' : ''}`;
-  el.textContent = t(short ? 'prac.needs' : 'prac.fits', fmt(need, 1));
-}
-function renderPractice() {
-  const s = (i: number, key: Key) => html`<div class="slider"><label for="p-s${i}">${t(key)}</label><input id="p-s${i}" type="range" min="-180" max="180" step="1" value="${Math.round(S.prac.pyr[i])}" data-in="pyr" data-i="${i}"><span class="num" id="p-v${i}">${Math.round(S.prac.pyr[i])}°</span></div>`;
-  mount($('practice'), html`<div class="panel${S.prac.collapsed ? ' collapsed' : ''}">
-    <div class="phead"><h2>${t('prac.title')}</h2><button class="btn small" data-act="p-toggle" aria-label="${t('prac.toggle')}" aria-expanded="${!S.prac.collapsed}">${S.prac.collapsed ? '▾' : '▴'}</button></div>
-    <h3>${t('prac.library')}</h3>
-    <select id="p-lib" data-in="lib" style="width:100%" data-focus>${POSE_LIBRARY.map((p, i) => html`<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`)}</select>
-    <h3>${t('prac.editor')}</h3>
-    ${s(0, 'prac.pitch')}${s(1, 'prac.yaw')}${s(2, 'prac.roll')}
-    <p id="p-est" class="msg"></p>
-    <button class="btn small" data-act="p-capture">${t('prac.capture')}</button>
-    <button class="btn small" data-act="p-reset">${t('prac.reset')}</button>
-    <h3>${t('prac.guide')}</h3>
-    <label class="row"><input type="checkbox" data-in="p-guide" ?checked="${S.prac.guideOn}">${t('prac.guide')}</label>
-    <label class="row"><input type="checkbox" data-in="p-side" ?checked="${S.prac.side}">${t('prac.side')}</label>
-    <div class="row"><button class="btn small" data-act="p-demo" id="p-demo">${t(S.prac.demo ? 'prac.demoStop' : 'prac.demo')}</button>
-      <select data-in="p-speed" aria-label="${t('prac.speed')}">${[1, 0.5, 0.25].map((v) => html`<option value="${v}" ?selected="${v === S.prac.demoSpeed}">${v}×</option>`)}</select></div>
-    <h3>${t('prac.timed')}</h3>
-    <div class="row"><input type="number" min="1" max="10" step="0.5" value="${store.prefs.practiceArrivalSec}" data-in="p-arrival" aria-label="${t('set.practiceArrival')}"><span class="msg">s</span>
-      <button class="btn small primary" data-act="p-timed">${t('prac.timed')}</button></div>
-    <h3>${t('set.diag')}</h3>
-    <button class="btn small" data-act="p-cal" id="p-cal">${t(S.prac.cal ? 'prac.recStop' : 'prac.rec')}</button>
-    <button class="btn small" data-act="pause">${t('hud.pause')}</button>
-    <button class="btn small" data-act="menu">${t('prac.exit')}</button>
-  </div>
-  <div class="live"><div class="stat"><label>${t('hud.error')}</label></div><b id="p-err"></b><div class="num dim" id="p-pct"></div><div class="num dim boostnum" id="p-boost"></div></div>
-  <div class="demo" id="p-demobox" hidden><div class="vp" id="p-demoview"></div>
-    <div class="drow"><canvas id="p-demostick" width="70" height="70"></canvas><div><b>${t('prac.demoLabel')}</b><div id="p-demotext"></div></div></div></div>`);
-  S.demoStick = new StickWidget($<HTMLCanvasElement>('p-demostick'));
-}
 
 function startDemo() {
   const snap = makeState(stateQuat(S.prac.state), [S.prac.state[4], S.prac.state[5], S.prac.state[6]]);
@@ -486,23 +266,13 @@ function updatePractice(dt: number) {
     }
   }
   updateGuide(S.prac.tick, S.prac.state, S.prac.target, null, S.prac.guideOn ? 'learn' : 'off', practicePct());
-  const err = angleBetweenDeg(stateQuat(S.prac.state), S.prac.target);
-  $('p-err').textContent = `${fmt(err, 1)}°`;
-  $('p-pct').textContent = `${fmtPct(matchPercent(err), 2)}%`;
-  const pb = document.getElementById('p-boost');
-  if (pb) { pb.textContent = `${t('hud.boost')} ${S.prac.boosting ? '●' : '○'}`; pb.classList.toggle('on', S.prac.boosting); }
   const d = S.prac.demo;
-  $('p-demobox').hidden = !d;
+  let ended = false;
   if (d) {
     d.t += dt * TICK_RATE * S.prac.demoSpeed;
-    if (d.t >= d.run.ticks + TICK_RATE * S.prac.demoSpeed) { S.prac.demo = null; $('p-demo').textContent = t('prac.demo'); }
-    else {
-      const a = d.run.actions[Math.min(d.run.ticks - 1, Math.floor(d.t))];
-      const e = processInput(actionToRaw(a), tuning);
-      S.demoStick?.draw({ x: e.ex, y: e.ey }, null);
-      $('p-demotext').textContent = instruction(a, 'rotate', false);
-    }
+    if (d.t >= d.run.ticks + TICK_RATE * S.prac.demoSpeed) { S.prac.demo = null; ended = true; }
   }
+  drawPractice(d, ended);
   drawPad(false);
 }
 
@@ -521,29 +291,22 @@ function exportCalibration() {
 function openReview() {
   const r = S.round!;
   // The correction uses the roll inputs the round was built for, not whatever device was touched last.
-  S.review = { rec: r.sim.rec, setup: r.setup, thresholdPct: r.thresholdPct, rolls: r.kind === 'arcade' && S.match ? S.match.rolls : guideRolls(), branchStart: 0, branch: null as unknown as GuidedRun, t: 0, playing: false, speed: 0.5 };
-  computeBranch();
-  show('result', false); show('hud', false); show('padpanel', false);
-  const col = (id: string, title: string, cls = '') => html`<div class="rev-col ${cls}"><div class="row"><b>${title}</b><span class="msg" id="rv-note-${id}"></span></div><div class="vp" id="rv-view-${id}"></div>
-    <div class="foot"><canvas id="rv-stick-${id}" width="92" height="92"></canvas><div class="data"><div class="chips" id="rv-chips-${id}"></div>
-    <div>${t('hud.error')} <b class="num" id="rv-err-${id}"></b> · ${t('rev.atContact')} <b class="num" id="rv-final-${id}"></b></div></div></div></div>`;
-  mount($('review'), html`<header><h2>${t('rev.title')}</h2><button class="btn small" data-act="rev-done" data-back>${t('rev.done')}</button></header>
-    <div class="rev-views">${col('a', t('rev.attempt'))}${col('b', t('rev.correction'), 'corr')}</div>
-    <div class="rev-bar"><input type="range" id="rv-time" min="0" max="${S.review.rec.length}" step="1" value="0" data-in="rv-time" aria-label="${t('rev.tick')}">
-      <div class="row"><button class="btn small primary" data-act="rev-play" id="rv-play" data-focus>${t('rev.play')}</button>
-        <button class="btn small" data-act="rev-prev">−1 ${t('rev.step')}</button><button class="btn small" data-act="rev-next">+1 ${t('rev.step')}</button>
-        <label class="row">${t('rev.speed')} <select data-in="rv-speed">${[1, 0.5, 0.25, 0.1].map((v) => html`<option value="${v}" ?selected="${v === 0.5}">${v}×</option>`)}</select></label>
-        <span class="num" id="rv-tick"></span>
-        <button class="btn small" data-act="rev-from">${t('rev.from')}</button><span class="msg" id="rv-from"></span></div></div>`);
-  show('review', true);
-  S.revSticks = [new StickWidget($<HTMLCanvasElement>('rv-stick-a')), new StickWidget($<HTMLCanvasElement>('rv-stick-b'))];
-  focusFirst($('review'));
+  const rolls = r.kind === 'arcade' && S.match ? S.match.rolls : guideRolls();
+  const v = { rec: r.sim.rec, setup: r.setup, thresholdPct: r.thresholdPct, rolls, branchStart: 0 };
+  S.review = { ...v, branch: branchFrom(v), t: 0, playing: false, speed: 0.5 };
+  renderReview(S.review);
 }
-function computeBranch() {
-  const v = S.review!;
+
+/** The guide's own run from `branchStart` to contact: the same core simulator, starting from the recorded orientation and angular velocity at that tick. */
+function branchFrom(v: Pick<ReviewCtx, 'rec' | 'setup' | 'thresholdPct' | 'rolls' | 'branchStart'>): GuidedRun {
   const left = v.rec.length - v.branchStart;
-  // Same core simulator, starting from the recorded orientation and angular velocity at that tick.
-  v.branch = simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: v.rolls, clocked: true, ...hintLimits(v.thresholdPct) });
+  return simulateGuided(v.rec.stateAt(v.branchStart), v.setup.target, left, { tuning: v.rec.meta.tuning, rolls: v.rolls, clocked: true, ...hintLimits(v.thresholdPct) });
+}
+/** Start the correction from the tick on screen. */
+function branchFromHere() {
+  const v = S.review!;
+  v.branchStart = Math.min(v.rec.length - 1, Math.floor(v.t));
+  v.branch = branchFrom(v);
 }
 function closeReview() {
   S.review = null;
@@ -561,45 +324,15 @@ function reviewQuats(v: ReviewCtx): { a: Quat; b: Quat } {
   const b = v.t <= v.branchStart ? a : qSlerp(branchQuat(v, t0), branchQuat(v, t1), f);
   return { a, b };
 }
-/** Review chips (no key names, language included) are rebuilt only when they change: the review redraws every frame. */
-const chipsShown = new WeakMap<Element, string>();
-function setChips(el: HTMLElement, on: { l: boolean; m: boolean; r: boolean }, rolls: RollSet) {
-  const shown = `${on.l}${on.m}${on.r}|${rolls.left}${rolls.mod}${rolls.right}|${getLang()}`;
-  if (chipsShown.get(el) === shown) return;
-  chipsShown.set(el, shown);
-  mount(el, chips(on, null, rolls, false));
-}
+
 function updateReview(dt: number) {
   const v = S.review!;
+  const moved = v.playing;
   if (v.playing) {
     v.t += dt * TICK_RATE * v.speed;
-    if (v.t >= v.rec.length) { v.t = v.rec.length; v.playing = false; $('rv-play').textContent = t('rev.play'); }
-    $<HTMLInputElement>('rv-time').value = String(Math.floor(v.t));
+    if (v.t >= v.rec.length) { v.t = v.rec.length; v.playing = false; }
   }
-  const tick = Math.floor(v.t);
-  const q = reviewQuats(v);
-  const ea = v.rec.effAt(tick), ra = v.rec.rawAt(tick);
-  const [stickA, stickB] = S.revSticks ?? [];
-  stickA?.draw({ x: ea.ex, y: ea.ey }, null);
-  // What the player pressed is always shown, even a roll that is not ticked in Settings.
-  const on = { l: ra.rollLeft > 0.05, m: ra.airRoll, r: ra.rollRight > 0.05 };
-  const pressedRolls = { left: v.rolls.left || on.l, mod: v.rolls.mod || on.m, right: v.rolls.right || on.r };
-  setChips($('rv-chips-a'), on, pressedRolls);
-  // At the contact tick the last action of the correction stays up, not what the player pressed.
-  const inBranch = tick >= v.branchStart && v.branch.ticks > 0;
-  const act = inBranch ? v.branch.actions[Math.min(v.branch.ticks - 1, tick - v.branchStart)] : null;
-  if (act) {
-    // The suggestion is drawn as in the HUD: hollow ring and arrow, with the centre mark when the stick should rest.
-    stickB?.draw(null, { x: act.sx, y: act.sy }, { center: true });
-    setChips($('rv-chips-b'), { l: act.roll === 'left', m: act.roll === 'mod', r: act.roll === 'right' }, v.rolls);
-  } else { stickB?.draw({ x: ea.ex, y: ea.ey }, null); setChips($('rv-chips-b'), on, pressedRolls); }
-  $('rv-err-a').textContent = `${fmt(angleBetweenDeg(q.a, v.setup.target), 1)}°`;
-  $('rv-err-b').textContent = `${fmt(angleBetweenDeg(q.b, v.setup.target), 1)}°`;
-  $('rv-final-a').textContent = `${fmt(v.rec.errorAt(v.rec.length), 2)}°`;
-  $('rv-final-b').textContent = `${fmt(v.branch.finalErrDeg, 2)}°`;
-  $('rv-tick').textContent = `${t('rev.tick')} ${tick}/${v.rec.length}`;
-  $('rv-from').textContent = t('rev.fromTick', v.branchStart);
-  $('rv-note-b').textContent = v.branch.finalErrDeg > thresholdDeg(v.thresholdPct) ? t('rev.partial') : tick < v.branchStart ? t('rev.same') : '';
+  drawReview(v, reviewQuats(v), moved);
 }
 
 // ---------- overlays ----------
@@ -627,83 +360,6 @@ function pause(reason: Key | null = null) {
   if (S.overlays.length || S.review || (S.screen !== 'arcade' && S.screen !== 'practice' && S.screen !== 'rings')) return;
   S.pauseReason = reason;
   openOverlay('pause');
-}
-
-function renderOverlay() {
-  const top = S.overlays[S.overlays.length - 1];
-  show('overlay', !!top);
-  const el = $('overlay');
-  if (!top) { mount(el); S.overlayShown = ''; S.ringsLevelOpen = false; return; }
-  // Re-rendering the same overlay (an option was picked) keeps the focus and scroll where they were.
-  const key = `${S.overlays.length}:${top}${top === 'settings' ? `:${S.settingsTab}` : ''}${top === 'rings' ? `:${S.ringsLevelOpen ? 'lvl' : 'main'}` : ''}`; // a tab switch or level-list toggle moves focus intentionally
-  const same = S.overlayShown === key;
-  const keepCardScroll = same || (top === 'rings' && S.overlayShown.startsWith(`${S.overlays.length}:rings:`));
-  S.overlayShown = key;
-  const NAV = 'button, input, select, a';
-  const keepIdx = same ? [...el.querySelectorAll(NAV)].indexOf(document.activeElement as Element) : -1;
-  const keepScroll = keepCardScroll ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
-  const back = html`<button class="btn small" data-act="close" data-back>${t(S.overlays.length > 1 || top !== 'pause' ? 'common.back' : 'pause.continue')}</button>`;
-  const p = store.prefs;
-  if (top === 'pause') {
-    const arcade = S.screen === 'arcade';
-    const inRings = S.screen === 'rings';
-    mount(el, html`<div class="card"><header><h2>${t('pause.title')}</h2></header>
-      ${S.pauseReason ? html`<p class="msg warn">${t(S.pauseReason)}</p>` : ''}
-      <div class="stack">
-        <button class="btn primary" data-act="close" data-back data-focus>${t('pause.continue')}</button>
-        <button class="btn" data-act="cars">${t('pause.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
-        ${arcade ? html`<button class="btn" data-act="difficulty">${t('pause.difficulty')}<span class="val">${t(`level.${p.level}` as Key)}</span></button>` : ''}
-        ${inRings ? html`<button class="btn" data-act="rings-setup">${t('rings.pause.setup')}</button>` : ''}
-        <button class="btn" data-act="settings">${t('pause.settings')}</button>
-        ${arcade && S.match?.endless ? html`<button class="btn" data-act="end-run">${t('pause.endRun')}</button>` : ''}
-        ${arcade || inRings ? html`<button class="btn" data-act="restart">${t('pause.restart')}</button>` : ''}
-        <button class="btn" data-act="menu">${t('pause.menu')}</button>
-      </div></div>`);
-  } else if (top === 'rings') {
-    mount(el, S.rings.setupView({ levelPickerOpen: S.ringsLevelOpen, backButton: back }));
-  } else if (top === 'touch') {
-    // Difficulty and timer are set once in Settings › Gameplay; here they are only shown.
-    const now = `${t(`level.${p.level}` as Key)} · ${TOUCH_PARTS[p.level].map((x) => t(`touch.${x}` as Key)).join(' / ')} · ${fmt(p.timerSec || LEVEL_CONFIG[p.level].arrivalSec, 1)} s · ${p.endlessLives ? t('lives.n', String(p.endlessLives)) : t('lives.inf')}`;
-    const pick = (act: string, v: string, on: boolean, title: string, sub: string) => html`<button class="btn${on ? ' sel' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}"><span class="opt">${title}<small>${sub}</small></span></button>`;
-    mount(el, html`<div class="card wide"><header><h2>${t('menu.touch')}</h2>${back}</header>
-      <p class="msg">${t('touch.intro')}</p>
-      <h3>${t('touch.ghost')}</h3>
-      <div class="grid2">${pick('touch-ghost', 'on', p.touchGhost, t('touch.ghost.on'), t('touch.ghost.on.d'))}${pick('touch-ghost', 'off', !p.touchGhost, t('touch.ghost.off'), t('touch.ghost.off.d'))}</div>
-      <h3>${t('skin.title')}</h3>
-      <div class="grid3">${BALL_SKINS.map((k) => html`<button class="vp skinpick${p.ballSkin === k ? ' sel' : ''}" data-act="set-skin" data-v="${k}" data-skin="${k}" aria-pressed="${p.ballSkin === k}" aria-label="${t(`skin.${k}` as Key)}" title="${t(`skin.${k}` as Key)}"></button>`)}</div>
-      <p class="msg" style="margin-top:14px">${t('touch.using', now)}</p>
-      <div class="row"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`);
-  } else if (top === 'cars') {
-    mount(el, html`<div class="card wide"><header><h2>${t('menu.car')}</h2>${back}</header>
-      <div class="grid2">${CAR_KINDS.map((k) => html`<div class="carpick"><div class="vp" data-car="${k}"></div>
-        <button class="btn${p.car === k ? ' sel' : ''}" data-act="set-car" data-v="${k}" ?data-focus="${p.car === k}"><span class="opt">${t(`car.${k}` as Key)}<small>${t(`car.${k}.d` as Key)}</small></span>
-        <span class="val">${t(p.car === k ? 'car.selected' : 'car.select')}</span></button></div>`)}</div></div>`);
-  } else if (top === 'credits') {
-    mount(el, html`<div class="card credits"><header><h2>${t('credits.title')}</h2>${back}</header>
-      <p><strong>${t('credits.xl')}</strong></p>
-      <ul>
-        <li>${t('credits.rocketsim')} <a class="link" href="https://github.com/ZealanL/RocketSim" target="_blank" rel="noopener">github.com/ZealanL/RocketSim</a></li>
-        <li>${t('credits.netick')} <a class="link" href="https://github.com/NetickNetworking/NetickRocketCars" target="_blank" rel="noopener">github.com/NetickNetworking/NetickRocketCars</a></li>
-        <li>${t('credits.tko')} <a class="link" href="https://bakkesplugins.com/plugin/924" target="_blank" rel="noopener">bakkesplugins.com/plugin/924</a></li>
-        <li>${t('credits.rings')} <a class="link" href="https://bakkesplugins.com/maps/138" target="_blank" rel="noopener">bakkesplugins.com/maps/138</a></li>
-        <li>${t('credits.three')}</li>
-      </ul>
-      <p class="msg">${t('credits.disclaimer')}</p></div>`);
-  } else mount(el, settingsView({ back, tab: S.settingsTab, inRun: S.screen === 'arcade' && !!S.match }));
-  S.diagStick = top === 'settings' && document.getElementById('diag-stick') ? new StickWidget($<HTMLCanvasElement>('diag-stick')) : null; // only the Controls tab has the canvas
-  const kept = keepIdx >= 0 ? el.querySelectorAll<HTMLElement>(NAV)[keepIdx] : null;
-  if (keepScroll) { el.scrollTop = keepScroll[0]; if (el.firstElementChild) el.firstElementChild.scrollTop = keepScroll[1]; }
-  if (kept) kept.focus({ preventScroll: true }); else focusFirst(el);
-}
-
-function updateSettingsDiag() {
-  if (!S.diagStick || !document.getElementById('d-raw')) return;
-  const e = processInput(S.raw, store.profile.tuning);
-  S.diagStick.draw({ x: e.ex, y: e.ey }, { x: controller.diag.rawX, y: controller.diag.rawY }, { recColor: '#4fe3ff' });
-  $('d-raw').textContent = `${fmt(controller.diag.rawX, 2)}, ${fmt(controller.diag.rawY, 2)}`;
-  $('d-eff').textContent = `${fmt(e.ex, 2)}, ${fmt(e.ey, 2)}`;
-  $('d-out').textContent = `${fmt(e.pitch, 2)} / ${fmt(e.yaw, 2)} / ${fmt(e.roll, 2)}`;
-  $('d-ms').textContent = `${fmt(S.guide.ms, 2)} ms`;
 }
 
 // ---------- actions ----------
@@ -774,7 +430,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rev-done': () => closeReview(),
   'rev-play': (el) => { const v = S.review!; if (v.t >= v.rec.length) v.t = 0; v.playing = !v.playing; el.textContent = t(v.playing ? 'rev.pause' : 'rev.play'); },
   'rev-prev': () => stepReview(-1), 'rev-next': () => stepReview(1),
-  'rev-from': () => { const v = S.review!; v.branchStart = Math.min(v.rec.length - 1, Math.floor(v.t)); computeBranch(); },
+  'rev-from': () => branchFromHere(),
   'p-capture': () => { const e = pyrFromQ(stateQuat(S.prac.state)); setTarget([e.pitch, e.yaw, e.roll]); renderPractice(); estimate(); },
   'p-toggle': (el) => { S.prac.collapsed = !S.prac.collapsed; el.closest('.panel')!.classList.toggle('collapsed', S.prac.collapsed); el.textContent = S.prac.collapsed ? '▾' : '▴'; el.setAttribute('aria-expanded', String(!S.prac.collapsed)); },
   'p-reset': () => { S.prac.state = makeState(); S.prac.prev = makeState(); resetGuide(); estimate(); },
@@ -863,13 +519,6 @@ function uiRoot(): HTMLElement | null {
   return null;
 }
 
-function menuItems(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>('button, input, select, a')].filter((e) => {
-    if ((e as HTMLButtonElement).disabled) return false;
-    return e.getClientRects().length > 0;
-  });
-}
-
 /**
  * The result card and the free-practice panel ignore the analog stick. The D-pad, arrows and T
  * still move. After an aerial the stick is often still pushed, and in practice it flies the car.
@@ -880,14 +529,6 @@ function stickLocked(): boolean {
   return S.screen === 'practice' && !S.round;
 }
 
-function markNav(el: HTMLElement) {
-  el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: 'nearest' });
-}
-function focusFirst(root: HTMLElement) {
-  const el = root.querySelector<HTMLElement>('[data-focus]') ?? menuItems(root)[0];
-  if (el) markNav(el);
-}
 function nudge(el: HTMLElement, h: number): boolean {
   if (el instanceof HTMLInputElement && (el.type === 'range' || el.type === 'number')) {
     el.value = String(+el.value + h * (+el.step || 1));
@@ -1140,21 +781,6 @@ function updateShowcase(dt: number) {
     stepRotation(sc.state, e.pitch * 0.55, e.yaw * 0.55, e.roll * 0.3, DT);
     sc.tick++;
   }
-}
-
-/** A label rides above the ball naming the part of the car to hit it with. */
-function placeBallTag() {
-  const el = document.getElementById('h-balltag');
-  if (!el) return;
-  const b = S.round?.setup.ball;
-  const at = b && !S.review && !$('hud').hidden ? S.scene.ballAnchor() : null;
-  el.hidden = !at;
-  if (!at || !b) return;
-  const text = t(`touch.${b.part}` as Key);
-  if (el.textContent !== text) el.textContent = text;
-  const hudBottom = ($('hud').firstElementChild?.getBoundingClientRect().bottom ?? 60) + 36; // label height and its arrow
-  el.style.transform = `translate(-50%, -100%) translate(${Math.round(at.x)}px, ${Math.round(Math.max(hudBottom, at.y))}px)`;
-  el.classList.toggle('ok', S.round!.phase === 'active' && S.round!.sim.errorDeg() <= thresholdDeg(S.round!.thresholdPct));
 }
 
 function frame(now: number) {
