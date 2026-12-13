@@ -235,17 +235,18 @@ test.describe('gamepad: binding assignment in Settings › Controls', () => {
     await expect(page.locator('#overlay h2')).toHaveText(en('set.title'));
   });
 
-  test('a disconnect during a capture leaves it pending; it completes after reconnecting', async ({ page, pad }) => {
+  test('a disconnect during a capture says the controller is gone and leaves it pending; it completes after reconnecting', async ({ page, pad }) => {
     await act(page, 'overlay', 'bind-pad', 'boost').click();
     await expect(page.locator(status)).toHaveText(en('set.capture.press'));
     await pad.disconnect();
     await frames(page, 10);
-    // Current behaviour: nothing tells the player the controller is gone; the prompt stays as it was.
-    await expect(page.locator(status)).toHaveText(en('set.capture.press'));
+    // Fixed in AXIS-06: the prompt used to stay as it was, with nothing telling the player the controller was gone.
+    await expect(page.locator(status)).toHaveText(`${en('dev.none')} (Esc)`);
     await expect(page.locator('#overlay h2')).toHaveText(en('set.title'));
     await act(page, 'overlay', 'set-tab', 'interface').click(); // still capturing: ignored
     await expect(act(page, 'overlay', 'set-tab', 'controls')).toHaveAttribute('aria-selected', 'true');
     await pad.connect();
+    await expect(page.locator(status)).toHaveText(en('set.capture.press')); // back: the prompt asks for the press again
     await pad.tap(BTN.LS);
     await expect(padBindingLabel(page, 'boost')).toHaveText('LS');
     await expect(page.locator(status)).toHaveText(en('set.keys'));

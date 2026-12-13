@@ -111,6 +111,9 @@ export async function startRings(page: Page, map?: string): Promise<void> {
   await act(page, 'overlay', 'rings-go').click();
   await expect(page.locator('#overlay')).toBeHidden();
   await expect(page.locator('#hud .rings-hud-top')).toBeVisible();
+  // A run starts by waiting until nothing is held, and that is checked once per frame: a control
+  // pressed before the first frame would count as "still held from the menu" and be ignored.
+  await frames(page, 3);
 }
 
 /**

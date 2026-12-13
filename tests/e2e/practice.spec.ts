@@ -23,6 +23,7 @@ test.describe('free practice', () => {
   test('the keyboard flies the car: roll keys light their chip, the stick changes the error', async ({ page }) => {
     const chipsOn = page.locator('#g-chips .chip.on');
     await expect(chipsOn).toHaveCount(0);
+    await expect(page.locator('#p-err')).toHaveText(/°$/); // filled by the first frame after the panel appears
     const start = await page.locator('#p-err').innerText();
     await page.keyboard.down('KeyQ');
     await expect(chipsOn).toHaveCount(1);

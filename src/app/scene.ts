@@ -93,8 +93,13 @@ export class Scene3D {
   motion = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
+  private envTarget: THREE.WebGLRenderTarget;
+
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    // A renderer takes the canvas's pixel size as its CSS size. On a canvas an earlier scene already
+    // sized, that would multiply it by the pixel ratio again on every new scene; say the size instead.
+    if (canvas.clientWidth > 0 && canvas.clientHeight > 0) this.renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
@@ -125,7 +130,8 @@ export class Scene3D {
     // Lightweight procedural environment map so glossy paint, glass and alloy rims catch crisp reflections.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+    this.envTarget = pmrem.fromScene(room, 0.04);
+    this.scene.environment = this.envTarget.texture;
     this.scene.environmentIntensity = 0.42;
     room.dispose();
     pmrem.dispose();
@@ -517,8 +523,6 @@ export class Scene3D {
     this.path.computeLineDistances();
   }
   setEnv(v: boolean) { this.arena.visible = v; this.arrival.visible = v; }
-  /** Exposes the player group so self-contained world modes (e.g. Ice Rings) can attach FX like boost flame. */
-  get playerGroup(): THREE.Group { return this.player; }
   /** Drive the dynamic Rings camera directly with no fixed-camera easing. */
   setRingsCamera(pos: Vec3, lookAt: Vec3, fov = 58) {
     const c = this.cams.rings;
@@ -632,6 +636,42 @@ export class Scene3D {
       cam.updateProjectionMatrix();
       r.render(this.scene, cam);
     }
+  }
+
+  private disposed = false;
+  /**
+   * Release what this scene owns on the GPU and stop using the canvas: geometries, materials and
+   * textures of everything in the scene graph and of the models kept aside, then the renderer.
+   * Left alone: whatever is marked `userData.shared` and the ball geometry, which are built once
+   * per session and shared with the next scene. The WebGL context is not thrown away, so a new
+   * `Scene3D` can be made on the same canvas. Idempotent; the scene must not be used afterwards.
+   */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const keep = (x: { userData: Record<string, unknown> }) => !!x.userData.shared || x === ballGeo?.geo || x === ballGeo?.seams;
+    const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>(), texs = new Set<THREE.Texture>();
+    const take = (o: THREE.Object3D) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points || o instanceof THREE.Sprite)) return;
+      geos.add(o.geometry);
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats.add(m);
+    };
+    this.scene.traverse(take);
+    // Materials that are swapped in and out, so they may not be on a mesh right now.
+    for (const m of [this.tyreLit, this.tyreLitGhost, this.hullMat, this.playerLine, this.ghostLine, this.ghostFill, this.ghostMark, this.noseMark, this.noseLine, this.zoneFill, this.zoneLine, ...this.solidMats]) mats.add(m);
+    for (const w of this.tyres) { mats.add(w.base); mats.add(w.lit); }
+    for (const t of Object.values(this.skinMaps)) if (t) texs.add(t);
+    if (this.scene.environment) texs.add(this.scene.environment);
+    for (const m of mats) for (const v of Object.values(m)) if (v instanceof THREE.Texture) texs.add(v);
+    for (const g of geos) if (!keep(g)) g.dispose();
+    for (const m of mats) if (!keep(m)) m.dispose();
+    for (const t of texs) if (!keep(t)) t.dispose();
+    this.envTarget.dispose(); // the reflections map: a render target, not freed by its texture alone
+    this.scene.environment = null;
+    this.scene.clear();
+    this.renderer.renderLists.dispose();
+    this.renderer.resetState(); // the next renderer on this canvas starts from the default GL state
+    this.renderer.dispose();
   }
 }
 

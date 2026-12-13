@@ -29,6 +29,13 @@ export function showNotice(root: HTMLElement, text: string, ms = 8000): HTMLElem
   return el;
 }
 
+/** Take the message off the page and forget its timer. For when the app stops. */
+export function clearNotice(root: HTMLElement): void {
+  clearTimeout(hideTimer);
+  hideTimer = undefined;
+  root.querySelector(`#${NOTICE_ID}`)?.remove();
+}
+
 /**
  * Tells the player, once per visit, that a save could not be written (storage blocked, missing or full).
  * The game goes on with what it has in memory. Later failures stay silent: with a full quota every save fails,

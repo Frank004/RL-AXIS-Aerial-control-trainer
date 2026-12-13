@@ -63,6 +63,8 @@ Las líneas son las de `ff8ec0a`. «Origen» usa estas categorías:
 
 «Precondición» es lo que un atacante necesita para controlar el dato: **almacenamiento** (escribir en `localStorage` de este origen), **dispositivo** (conectar un mando con nombre manipulado) o **ninguna** (no es controlable).
 
+Las referencias `game.ts:línea` son las del archivo antes de la corrección. Desde AXIS-06 esas funciones viven, con el mismo nombre, en `src/app/ui/` (vistas), `src/app/modes/` (modos) y `src/app/nav/screens.ts` (`setScreen`); `game.ts` solo compone y arranca la aplicación.
+
 | # | Destino (base) | Datos interpolados | Origen | Precondición | Resolución |
 |---|---|---|---|---|---|
 | 1 | `game.ts:141` `renderPadPanel` → `#padpanel` | Textos i18n | D | ninguna | `mount` + `html` |

@@ -54,15 +54,15 @@ test.describe('language', () => {
     await expect(page.locator('#p-pct')).toHaveText(/^\d+,\d\d%$/);
   });
 
-  // Known gap in current behaviour: the tab title is written once at boot and is not updated by the switch.
+  // Fixed in AXIS-06: the tab title used to be written once at boot and not updated by the switch.
   test('the document title follows a language switch without a reload', async ({ page }) => {
     await openApp(page);
     await act(page, 'menu', 'settings').click();
     await selectSettingsTab(page, 'interface');
     await act(page, 'overlay', 'lang').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'es');
-    // Everything above must pass. Only this last expectation is the known gap.
-    test.fail(true, 'document.title is only set in boot(); the language action does not update it');
     await expect(page).toHaveTitle(`AXIS — ${es('app.subtitle')}`, { timeout: 2000 });
+    await act(page, 'overlay', 'lang').click();
+    await expect(page).toHaveTitle(`AXIS — ${en('app.subtitle')}`, { timeout: 2000 });
   });
 });

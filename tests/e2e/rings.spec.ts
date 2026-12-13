@@ -119,8 +119,9 @@ test.describe('rings', () => {
     await expect(page.locator('#hud .rings-clock label')).toContainText(en('rings.map.ice'));
   });
 
-  // Needs a src change: the summary only appears after all 20 levels are flown, which no scripted
-  // input can do reliably. A test hook is required (a way to start at the last ring of level 20, or
-  // an injectable RingsSim / exported showRingsSummary) before this can run.
+  // Stays a fixme in the browser: the summary only appears after all 20 levels are flown, which no
+  // scripted input can do reliably, and the built app offers no way to skip ahead (that would be a
+  // cheat shipped to players). The flow itself is covered in tests/dom/app-lifecycle.test.ts, where
+  // createApp() takes a Rings simulation that reports the finish (an internal parameter, AXIS-06).
   test.fixme('finishing level 20 shows the Rings summary with time, deaths and best', async () => {});
 });
