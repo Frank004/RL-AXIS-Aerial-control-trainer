@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:headers": "playwright test --config playwright.headers.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.scripts.json",
     "lint": "oxlint --deny-warnings src tests scripts",
     "audit": "node scripts/audit-check.ts",
