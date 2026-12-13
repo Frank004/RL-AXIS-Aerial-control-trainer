@@ -17,7 +17,7 @@ Hallazgo H-02 de `AUDITORIA_Y_PLAN_DE_MEJORAS.md`. Este documento lista cada pun
 Resultado de la reproducción (detalle en la sección 4):
 
 - **Reproducible en la base `ff8ec0a`:** el nombre del mando (`Gamepad.id`) se interpretaba como HTML en Ajustes › Controles y ejecutaba un manejador. Precondición: un dispositivo, real o virtual, conectado al equipo de la víctima.
-- **No reproducible en `ff8ec0a`, sí en `0982ef0`:** todo lo que viene de `localStorage`. Los decodificadores de AXIS-01 lo rechazan antes de llegar a la interfaz. Antes de AXIS-01, 14 de los 16 campos de almacenamiento probados ejecutaban el marcador.
+- **No reproducible en `ff8ec0a`, sí en `0982ef0`:** todo lo que viene de `localStorage`. Los decodificadores de AXIS-01 lo rechazan antes de llegar a la interfaz. Antes de AXIS-01, 14 de los 17 campos de almacenamiento probados ejecutaban el marcador.
 - **Exposición remota:** ninguna encontrada. La aplicación no lee la URL, no tiene servidor ni cuentas y no recibe datos de otros usuarios.
 
 ## 2. Cómo se corrigió
@@ -133,11 +133,12 @@ Valores de la categoría D que se asignan por propiedad y no por plantilla: el c
 | `prefs.practiceArrivalSec` (atributo `value`) | **Ejecuta** | Rechazado | Ajustes › Juego; práctica libre |
 | `stats.records[…].score` | **Ejecuta** | Rechazado | Menú |
 | `stats.endless[…][0].score` | **Ejecuta** | Rechazado | Menú |
-| `stats.rings[…].deaths` / `timeSec` | **Ejecuta** | Rechazado | Ajustes de Rings |
+| `stats.rings[…].deaths` | **Ejecuta** | Rechazado | Ajustes de Rings |
+| `stats.rings[…].timeSec` | No se reprodujo | Rechazado | — (`formatRingsTime` lo convierte en número antes de mostrarlo) |
 | `prefs.ballSkin` | No se reprodujo | Rechazado | — |
 | `prefs.guidePos` | No se reprodujo | Rechazado | — |
 
-«Rechazado» significa que el decodificador de AXIS-01 sustituyó el valor por el predeterminado y la página no mostró ni ejecutó nada. `ballSkin` y `guidePos` solo se usan para comparar con una lista fija, de ahí que no llegaran al HTML.
+«Rechazado» significa que el decodificador de AXIS-01 sustituyó el valor por el predeterminado y la página no mostró ni ejecutó nada. `ballSkin` y `guidePos` solo se usan para comparar con una lista fija, de ahí que no llegaran al HTML. `deaths` y `timeSec` se sembraron juntos en un mismo caso; el marcador que se ejecutó fue el de `deaths`.
 
 Una primera pasada sobre `ff8ec0a` usó `version: 3` en el perfil y el perfil entero se descartaba por la versión; los casos de perfil se repitieron con `version: 1` y el resultado fue el mismo (rechazados por validación).
 
@@ -177,6 +178,10 @@ Se volcó `#ui` en 34 estados (menú, Ajustes con sus tres pestañas y variantes
 3. **Nuevo elemento `#notice`** (`div.notice[role=status]`), hijo de `#ui`. Solo existe después del primer fallo de guardado; sin controles enfocables y con `pointer-events: none`.
 4. **Nodos de texto:** donde había un único nodo de texto con varios valores ahora puede haber varios contiguos. `textContent` e `innerText` son iguales.
 5. Los chips del repaso y los dos rótulos (`#h-banner`, `#r-banner`) ya no se reescriben en cada fotograma, solo cuando cambian.
+
+Ruido que no es una diferencia: la clase `enter` de las secciones (dura 0,9 s tras cambiar de pantalla), el texto de `#p-demotext` y los números del reloj cambian también entre dos ejecuciones de la misma compilación. La comparación de referencia fue compilación anterior contra compilación posterior; en modo desarrollo las sugerencias de la guía varían respecto a la compilación, antes y después por igual.
+
+También se leyó en Chromium el estado vivo de los controles (propiedades `value` y `checked` de los `input` y `select` de Ajustes, práctica y repaso, con valores no predeterminados sembrados en el almacenamiento) en la compilación anterior y en la posterior: idéntico.
 
 No se pudo volcar el resumen final de Rings (exige terminar los 20 niveles); está cubierto por pruebas unitarias y por lectura de la plantilla.
 
