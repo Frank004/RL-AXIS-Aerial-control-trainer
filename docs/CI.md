@@ -15,7 +15,7 @@ Controles automáticos del repositorio, cómo ejecutarlos en local y qué depend
 | Build de producción | `ci.yml` | `Typecheck, lint, test, build` | `npm run build` |
 | Auditoría de dependencias | `ci.yml` | `Dependency audit` | `npm run audit` |
 | Detección de secretos (gitleaks) | `ci.yml` | `Secret scan (gitleaks)` | `gitleaks git --redact --verbose .` |
-| Pruebas end-to-end (Playwright) | `ci.yml` | `End-to-end (Playwright)` | `npx playwright install` y `npm run test:e2e` |
+| Pruebas end-to-end (Playwright) | `ci.yml` | `End-to-end (Playwright, chromium)`, `(…, firefox)`, `(…, webkit)` | `npx playwright install` y `npm run test:e2e` |
 | Análisis estático (CodeQL) | `codeql.yml` | `CodeQL (javascript-typescript)` | No aplica; ver resultados en *Security → Code scanning* |
 | Actualización de dependencias y acciones | `dependabot.yml` | — | — |
 
@@ -118,12 +118,14 @@ Checks que conviene marcar como obligatorios (los nombres aparecen para elegir d
 - `Typecheck, lint, test, build`
 - `Dependency audit`
 - `Secret scan (gitleaks)`
-- `End-to-end (Playwright)`
+- `End-to-end (Playwright, chromium)`
+- `End-to-end (Playwright, firefox)`
+- `End-to-end (Playwright, webkit)`
 - `CodeQL (javascript-typescript)`
 
 Pendientes conocidos antes de marcar checks como obligatorios:
 
-- `End-to-end (Playwright)`: `playwright.config.ts` y `tests/e2e` ya existen (AXIS-05) y el job corre también `npm run test:e2e:headers` (AXIS-03). Sigue sin haberse ejecutado en GitHub: la rama de integración no se ha subido. Antes de marcarlo como obligatorio hay que verlo pasar allí al menos una vez; en local ambas suites pasan sobre el árbol integrado (ver el [registro de estado](AUDITORIA_Y_PLAN_DE_MEJORAS.md#6-registro-de-estado)). El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
+- `End-to-end (Playwright, <navegador>)`: un job por navegador, bajo `xvfb-run`, porque el runner no tiene GPU y WebGL se dibuja por software (los tres en un solo job agotaban el límite de tiempo). Corre `npm run test:e2e` y después `npm run test:e2e:headers`. Firefox y WebKit pasan. **No marcar todavía el de Chromium como obligatorio:** queda una prueba inestable en Chromium sobre el runner sin GPU: `tests/e2e/lifecycle.spec.ts`, «stopped and started five times» (tras cinco reinicios, una pulsación del mando simulado no mueve el foco). Falló en cuatro de cinco ejecuciones y pasó en una; pasa en local en los tres navegadores y en Firefox y WebKit en CI. Sin causa confirmada; el reinicio solo lo usan las pruebas. El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
 - `Secret scan (gitleaks)` no se pudo ejecutar en local al preparar este cambio, y el 2026-12-13 sigue sin haberse ejecutado nunca, ni en local ni en GitHub. Su primera ejecución dirá si el historial está limpio y si hay que ajustar algo.
 
 Notas:

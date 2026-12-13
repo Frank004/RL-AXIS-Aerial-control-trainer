@@ -23,7 +23,7 @@ npm run build
 npm run audit              # necesita red; un fallo de red es un fallo, no un resultado limpio
 ```
 
-Además, según lo que toques, conviene correr la suite que lo cubre (CI corre las dos de navegador en el job `End-to-end (Playwright)`):
+Además, según lo que toques, conviene correr la suite que lo cubre (CI corre las dos de navegador en los jobs `End-to-end (Playwright, <navegador>)`):
 
 | Si cambias… | Suite que lo cubre |
 |---|---|
