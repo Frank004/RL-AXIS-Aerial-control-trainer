@@ -3,9 +3,10 @@
  *
  * Everything the rest of the app needs from Rings goes through the `RingsRuntime` made here:
  * the 3D world (rings-scene, rings-props, rings-themes), the views (rings-ui) and the run itself.
- * No other file under src/app imports those modules, so this file is the one place where Rings
- * could be loaded on demand: `createRingsRuntime` is the only value the app takes from it, and the
- * rest are types.
+ * No other file under src/app imports those modules, and the app takes this one through a single
+ * `import()` (rings/lazy.ts): everything here, and the simulation under core/rings, is fetched
+ * after the menu is up. Elsewhere in src/app this file may be imported for its types only; a
+ * value imported from it would put the whole mode back on the start-up path.
  *
  * The runtime does not navigate. It says when a run has finished and hands back views; the mode
  * coordinator (modes/rings.ts) decides which screen is shown.

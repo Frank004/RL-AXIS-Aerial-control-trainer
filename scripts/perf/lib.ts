@@ -24,6 +24,7 @@ export const OUT_DIR = path.join(ROOT, 'tests/.artifacts/perf', LABEL);
 export const WARMUP_S = num('AXIS_PERF_WARMUP_S', 10);
 export const MEASURE_S = num('AXIS_PERF_MEASURE_S', 30);
 export const CYCLES = num('AXIS_PERF_CYCLES', 20);
+export const RESTARTS = num('AXIS_PERF_RESTARTS', 10);
 export const LOAD_RUNS = num('AXIS_PERF_LOAD_RUNS', 10);
 /**
  * WebGL backend. `gpu` (default) asks headless Chromium for the machine's graphics hardware, `swiftshader`

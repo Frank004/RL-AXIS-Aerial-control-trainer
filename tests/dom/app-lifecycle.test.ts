@@ -5,6 +5,7 @@ import { manualFrames, trackListeners, type Frames } from './lifecycle-helpers.t
 import { createApp, type App } from '../../src/app/game.ts';
 import { controller } from '../../src/app/controller.ts';
 import { createRingsRuntime, type RingsFrame, type RingsWorldLike } from '../../src/app/rings/index.ts';
+import type { RingsFactory } from '../../src/app/rings/lazy.ts';
 import { S, type SceneApi } from '../../src/app/state.ts';
 import { store } from '../../src/app/store.ts';
 import { startMatch } from '../../src/app/modes/arcade.ts';
@@ -66,26 +67,39 @@ let world: ReturnType<typeof fakeWorld>;
 /** Events the next Rings frame hands to the app, in place of the simulation's own. */
 let ringsEvents: RingsEvent[] = [];
 let app: App;
+/** Stands in for the `import()` of the Rings mode. By default the code is there at once. */
+let ringsLoad: () => Promise<RingsFactory>;
+/** How many times the Rings mode was made. */
+let ringsMade = 0;
+/** What the app left for an idle moment. Nothing is idle until the test says so. */
+let idle: Map<number, () => void>;
+const runIdle = () => { const due = [...idle.values()]; idle.clear(); for (const fn of due) fn(); };
 
-function makeApp(): App {
-  return createApp({
-    makeScene: scene.make,
-    makeRings: (s) => createRingsRuntime(s.scene, {
-      makeWorld: () => world.world,
-      makeSim: (cfg: RingsConfig) => {
-        const sim = new RingsSim(cfg);
-        const drain = sim.drainEvents.bind(sim);
-        sim.drainEvents = () => (ringsEvents.length ? ringsEvents.splice(0) : drain());
-        return sim;
-      },
-    }),
+/** The Rings mode the app gets when its code "arrives": the real runtime over a stand-in world. */
+const ringsFactory: RingsFactory = (s) => {
+  ringsMade++;
+  return createRingsRuntime(s, {
+    makeWorld: () => world.world,
+    makeSim: (cfg: RingsConfig) => {
+      const sim = new RingsSim(cfg);
+      const drain = sim.drainEvents.bind(sim);
+      sim.drainEvents = () => (ringsEvents.length ? ringsEvents.splice(0) : drain());
+      return sim;
+    },
   });
+};
+function makeApp(): App {
+  return createApp({ makeScene: scene.make, loadRings: () => ringsLoad() });
 }
-/** Start the app and let its models "load": it lands on the main menu. */
-async function start() {
+/**
+ * Start the app and let its models "load": it lands on the main menu. With `rings`, the idle
+ * moment the app waits for comes too, and the Rings mode is in.
+ */
+async function start(rings = true) {
   app.init();
   scene.loads[scene.loads.length - 1].finish();
   await settle();
+  if (rings) { runIdle(); await settle(); }
   frames.step(2);
 }
 
@@ -101,6 +115,12 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
   if (!('scrollIntoView' in Element.prototype)) Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => {} });
   frames = manualFrames();
+  idle = new Map();
+  let nextIdle = 1;
+  vi.stubGlobal('requestIdleCallback', (fn: () => void) => { idle.set(nextIdle, fn); return nextIdle++; });
+  vi.stubGlobal('cancelIdleCallback', (id: number) => { idle.delete(id); });
+  ringsLoad = () => Promise.resolve(ringsFactory);
+  ringsMade = 0;
   scene = fakeScene();
   world = fakeWorld();
   ringsEvents = [];
@@ -451,5 +471,188 @@ describe('Rings from start to summary', () => {
     act('summary', 'menu').click();
     expect($('ui').dataset.screen).toBe('menu');
     expect(S.rings.running).toBe(false);
+  });
+});
+
+describe('Rings arrives after the menu', () => {
+  /** A fetch of the Rings mode that ends when the test says so. */
+  function heldLoad() {
+    const calls: { arrive(): void; fail(): void }[] = [];
+    ringsLoad = () => new Promise<RingsFactory>((resolve, reject) => {
+      calls.push({ arrive: () => resolve(ringsFactory), fail: () => reject(new Error('rings unavailable')) });
+    });
+    return calls;
+  }
+  const loadCard = () => $('overlay').querySelector<HTMLElement>('.rings-load');
+
+  it('the menu is up without Rings: it is fetched at the first idle moment, once, and made once', async () => {
+    const calls = heldLoad();
+    await start(false);
+    expect($('ui').dataset.screen).toBe('menu');
+    expect(calls.length).toBe(0); // nothing asked for it on the way to the menu
+    expect(S.rings.state).toBe('idle');
+    expect(idle.size).toBe(1);
+    frames.step(20); // every per-frame reader runs with the mode absent
+    expect(S.rings.running).toBe(false);
+
+    runIdle();
+    expect(S.rings.state).toBe('loading');
+    void S.rings.load(); void S.rings.load(true); // joining the fetch in flight is not a second one
+    expect(calls.length).toBe(1);
+    calls[0].arrive();
+    await settle();
+    expect(S.rings.state).toBe('ready');
+    expect(ringsMade).toBe(1);
+    await S.rings.load();
+    expect(calls.length).toBe(1);
+    expect(ringsMade).toBe(1);
+
+    act('menu', 'rings').click();
+    expect(loadCard()).toBeNull();
+    expect(act('overlay', 'rings-go')).not.toBeNull();
+  });
+
+  it('opened before it is in: the overlay says it is loading, then becomes the setup with the focus on it', async () => {
+    const calls = heldLoad();
+    await start(false);
+    act('menu', 'rings').click();
+    expect(calls.length).toBe(1); // opening asks for it without waiting for the idle moment
+    expect(loadCard()!.dataset.state).toBe('loading');
+    expect(loadCard()!.querySelector('[role="status"]')!.textContent).toContain(t('load.title'));
+    expect(act('overlay', 'rings-go')).toBeNull();
+    expect(document.activeElement).toBe(act('overlay', 'close'));
+    frames.step(5);
+    runIdle(); // the idle moment comes while it is loading: still one fetch
+    expect(calls.length).toBe(1);
+
+    calls[0].arrive();
+    await settle();
+    expect(loadCard()).toBeNull();
+    expect(act('overlay', 'rings-go')).not.toBeNull();
+    expect($('overlay').contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe($('overlay').querySelector('[data-focus]'));
+    act('overlay', 'rings-go').click();
+    frames.step(3);
+    expect($('ui').dataset.screen).toBe('rings');
+    expect(S.rings.running).toBe(true);
+  });
+
+  it('closed while loading: the mode arriving later opens nothing', async () => {
+    const calls = heldLoad();
+    await start(false);
+    act('menu', 'rings').click();
+    act('overlay', 'close').click();
+    expect($('overlay').hidden).toBe(true);
+    act('menu', 'settings').click();
+    const settings = $('overlay').firstElementChild;
+    calls[0].arrive();
+    await settle();
+    expect(S.rings.state).toBe('ready');
+    expect($('overlay').firstElementChild).toBe(settings); // the overlay that is up was not redrawn
+    expect(loadCard()).toBeNull();
+  });
+
+  it('a fetch that fails offers Retry, and Retry works; the failure is reported once', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls = heldLoad();
+    await start(false);
+    act('menu', 'rings').click();
+    calls[0].fail();
+    await settle();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(S.rings.state).toBe('failed');
+    expect(loadCard()!.dataset.state).toBe('failed');
+    expect(loadCard()!.querySelector('[role="alert"]')!.textContent).toBe(t('load.failed'));
+    expect(act('overlay', 'rings-retry').textContent).toBe(t('load.retry'));
+    expect(document.activeElement).toBe(act('overlay', 'rings-retry'));
+    expect(act('overlay', 'close')).not.toBeNull(); // the way back is still there
+    frames.step(5);
+
+    act('overlay', 'rings-retry').click();
+    expect(calls.length).toBe(2);
+    expect(loadCard()!.dataset.state).toBe('loading');
+    calls[1].arrive();
+    await settle();
+    expect(act('overlay', 'rings-go')).not.toBeNull();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(ringsMade).toBe(1);
+  });
+
+  it('a background fetch that fails says nothing, and opening Rings tries again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls = heldLoad();
+    await start(false);
+    runIdle();
+    calls[0].fail();
+    await settle();
+    expect(error).not.toHaveBeenCalled();
+    expect(S.rings.state).toBe('failed');
+    expect($('overlay').hidden).toBe(true);
+    expect($('ui').dataset.screen).toBe('menu');
+
+    act('menu', 'rings').click();
+    expect(calls.length).toBe(2);
+    expect(loadCard()!.dataset.state).toBe('loading'); // not the stale failure
+    calls[1].arrive();
+    await settle();
+    expect(act('overlay', 'rings-go')).not.toBeNull();
+  });
+
+  it('a stop before the idle moment cancels it; a stop during the fetch makes no mode, then or later', async () => {
+    const calls = heldLoad();
+    await start(false);
+    expect(idle.size).toBe(1);
+    app.dispose();
+    expect(idle.size).toBe(0);
+    expect(calls.length).toBe(0);
+
+    await start(false);
+    act('menu', 'rings').click();
+    expect(calls.length).toBe(1);
+    const stopped = S.rings;
+    app.dispose();
+    calls[0].arrive();
+    await settle();
+    expect(ringsMade).toBe(0);
+    expect(world.calls.dispose).toBe(0);
+    expect(stopped.state).toBe('loading'); // it never became ready
+    expect(stopped.running).toBe(false);
+    expect($('overlay').hidden).toBe(true);
+    expect($('overlay').childNodes.length).toBe(0);
+
+    // ...and neither does a fetch that fails after the stop: no report, no card.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await start(false);
+    act('menu', 'rings').click();
+    app.dispose();
+    calls[1].fail();
+    await settle();
+    expect(error).not.toHaveBeenCalled();
+    expect($('overlay').childNodes.length).toBe(0);
+
+    // The next start is a whole app with its own Rings; the late arrival of the old fetch did not touch it.
+    await start(false);
+    act('menu', 'rings').click();
+    expect(loadCard()!.dataset.state).toBe('loading');
+    calls[2].arrive();
+    await settle();
+    expect(ringsMade).toBe(1);
+    act('overlay', 'rings-go').click();
+    frames.step(3);
+    expect(S.rings.running).toBe(true);
+    app.dispose();
+    expect(world.calls.dispose).toBe(1);
+  });
+
+  it('started and stopped five times with Rings in: one mode per start, each one disposed', async () => {
+    for (let i = 0; i < 5; i++) {
+      await start();
+      expect(S.rings.state).toBe('ready');
+      expect(idle.size).toBe(0);
+      app.dispose();
+      app.dispose();
+    }
+    expect(ringsMade).toBe(5);
+    expect(world.calls.dispose).toBe(5);
   });
 });

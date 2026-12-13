@@ -7,6 +7,8 @@ import { BROWSER_ARGS, EXTERNAL_DIST, LOAD_URL, PORT, PROBE_DIST, PROBE_PORT, PR
  *
  *  - load.perf.ts   bytes and requests needed to reach the menu, and the model load time, on the
  *                   normal production build (or on the build named by AXIS_PERF_DIST).
+ *  - rings-open.perf.ts  when the Rings chunk is fetched after the menu, and how long the first
+ *                   opening of Rings waits for it. Same build.
  *  - frames.perf.ts frame times, long tasks and renderer counters per scenario, plus the map
  *                   cycling check, on a second build made with VITE_PERF=1 (it carries the probe).
  */
@@ -33,7 +35,8 @@ export default defineConfig({
     launchOptions: { args: BROWSER_ARGS },
   },
   projects: [
-    { name: 'load', testMatch: 'load.perf.ts', use: { baseURL: LOAD_URL } },
+    // rings-open needs the Rings chunk, which a build named by AXIS_PERF_DIST may not have.
+    { name: 'load', testMatch: EXTERNAL_DIST ? 'load.perf.ts' : ['load.perf.ts', 'rings-open.perf.ts'], use: { baseURL: LOAD_URL } },
     ...(EXTERNAL_DIST ? [] : [{ name: 'frames', testMatch: 'frames.perf.ts', use: { baseURL: PROBE_URL } }]),
   ],
   webServer: EXTERNAL_DIST

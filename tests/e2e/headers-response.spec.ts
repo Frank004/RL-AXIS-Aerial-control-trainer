@@ -63,8 +63,8 @@ test.describe('response headers', () => {
     expect(html, 'no inline style in the built page').not.toMatch(/<style|\sstyle=/);
     const css = await (await request.get(sheet!)).text();
     const woff2 = /url\(([^)]+\.woff2)\)/.exec(css)?.[1];
-    const woff = /url\(([^)]+\.woff)\)/.exec(css)?.[1];
-    expect(woff2 && woff, 'the stylesheet names its fonts').toBeTruthy();
+    expect(woff2, 'the stylesheet names its fonts').toBeTruthy();
+    expect(css, 'woff2 only since AXIS-07: no .woff is shipped').not.toMatch(/\.woff\)/);
 
     const expected: [path: string, status: number, type: RegExp][] = [
       ['/', 200, /^text\/html/],
@@ -74,7 +74,6 @@ test.describe('response headers', () => {
       ['/models/rally.glb', 200, /^model\/gltf-binary/],
       ['/models/box.glb', 200, /^model\/gltf-binary/],
       [woff2!, 200, /^font\/woff2/],
-      [woff!, 200, /^font\/woff$/],
       ['/rings/beach.jpg', 200, /^image\/jpeg/],
       ['/flags/pr.svg', 200, /^image\/svg\+xml/],
       ['/favicon.svg', 200, /^image\/svg\+xml/],

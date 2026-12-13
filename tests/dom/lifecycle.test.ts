@@ -95,6 +95,44 @@ describe('Scope', () => {
     expect([scope.pendingFrames, scope.pendingTimers]).toEqual([0, 0]);
   });
 
+  it('idle work runs once when the browser is idle, is cancelled by dispose, and falls back to a timer without requestIdleCallback', () => {
+    vi.useFakeTimers();
+    const waiting = new Map<number, { fn: () => void; timeout: number | undefined }>();
+    let next = 1;
+    vi.stubGlobal('requestIdleCallback', (fn: () => void, o?: { timeout?: number }) => { waiting.set(next, { fn, timeout: o?.timeout }); return next++; });
+    vi.stubGlobal('cancelIdleCallback', (id: number) => { waiting.delete(id); });
+    const ran = vi.fn<() => void>();
+
+    const scope = new Scope();
+    scope.idle(ran, 1500);
+    expect(scope.pendingIdles).toBe(1);
+    expect([...waiting.values()][0].timeout).toBe(1500); // it will not wait for ever on a busy page
+    [...waiting.values()][0].fn();
+    expect(ran).toHaveBeenCalledTimes(1);
+    expect(scope.pendingIdles).toBe(0);
+
+    waiting.clear();
+    scope.idle(ran);
+    scope.dispose();
+    expect(waiting.size).toBe(0);
+    expect(scope.pendingIdles).toBe(0);
+    scope.idle(ran); // disposed: nothing is scheduled
+    expect(waiting.size).toBe(0);
+    expect(ran).toHaveBeenCalledTimes(1);
+
+    // Safari has no requestIdleCallback: a short timer of the scope does the job, and ends with it.
+    vi.stubGlobal('requestIdleCallback', undefined);
+    const safari = new Scope();
+    safari.idle(ran);
+    expect(safari.pendingTimers).toBe(1);
+    vi.advanceTimersByTime(250);
+    expect(ran).toHaveBeenCalledTimes(2);
+    safari.idle(ran);
+    safari.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(ran).toHaveBeenCalledTimes(2);
+  });
+
   it('runs clean-ups once, last first, and at once when registered after dispose', () => {
     const scope = new Scope();
     const order: string[] = [];

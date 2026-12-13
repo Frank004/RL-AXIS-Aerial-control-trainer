@@ -14,7 +14,7 @@ import { t, fmt, getLang, type Key } from './i18n.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG } from '../core/scoring.ts';
 import { ENDLESS_LIVES_OPTIONS, type BoardEntry } from '../core/endless.ts';
 import { TOUCH_SECONDS } from '../core/touch.ts';
-import { formatRingsTime } from '../core/rings/index.ts';
+import { formatRingsTime } from '../core/rings/format.ts';
 import type { GuideAction, RollSet } from '../core/guide.ts';
 
 /** Settings are grouped the way Rocket League does it: how the game plays, how it is controlled, how it looks. */

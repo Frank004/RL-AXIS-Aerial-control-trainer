@@ -8,7 +8,7 @@
  *   nav/screens.ts      which screen and overlays are up
  *   nav/pad-nav.ts      moving through menus with a controller or the keyboard
  *   modes/*             matches and endless runs, free practice, review, Rings
- *   rings/index.ts      the Rings mode itself (world, run, views)
+ *   rings/lazy.ts       the Rings mode, fetched when first needed (rings/index.ts is the mode itself)
  *   actions.ts          what every button and field does
  *   render-views.ts     what the 3D scene shows this frame
  *   frame.ts            the frame loop
@@ -24,7 +24,7 @@ import { t } from './i18n.ts';
 import { Scope } from './lifecycle.ts';
 import { setScreen, pause } from './nav/screens.ts';
 import { clearNotice, warnOnSaveError } from './notice.ts';
-import { createRingsRuntime, type RingsRuntime } from './rings/index.ts';
+import { createLazyRings, importRings, type RingsLoader } from './rings/lazy.ts';
 import { Scene3D } from './scene.ts';
 import { S, initState, type SceneApi } from './state.ts';
 import { store } from './store.ts';
@@ -48,7 +48,8 @@ export interface App {
 /** Replaceable parts, for tests only (no WebGL in a DOM test). The app passes none. */
 export interface AppParts {
   makeScene?: (canvas: HTMLCanvasElement) => SceneApi;
-  makeRings?: (scene: SceneApi) => RingsRuntime;
+  /** Stands in for the `import()` of the Rings mode. */
+  loadRings?: RingsLoader;
 }
 
 /** Sections the app fills and empties; `#loading` and `#overlay` are handled apart. */
@@ -70,6 +71,9 @@ async function loadAll() {
     if (scope.disposed) return; // stopped while loading: this run has no menu to show
     S.scene.setCar(store.prefs.car);
     setScreen('menu');
+    // Rings is not needed to show the menu. Fetch it once the menu is up and the browser is idle,
+    // so opening it does not wait. A failure here says nothing: opening Rings tries again.
+    scope.idle(() => { void S.rings.load(); });
   } catch (e) {
     if (scope.disposed) return;
     console.error(e);
@@ -106,7 +110,13 @@ export function createApp(parts: AppParts = {}): App {
       const canvas = $<HTMLCanvasElement>('scene');
       const scene = parts.makeScene ? parts.makeScene(canvas) : new Scene3D(canvas);
       scene.motion = !store.prefs.reducedMotion;
-      initState(run, scene, parts.makeRings ? parts.makeRings(scene) : createRingsRuntime(scene.scene));
+      // When Rings arrives, or fails to, the setup overlay that is waiting for it is drawn again.
+      const rings = createLazyRings(scene.scene, parts.loadRings ?? importRings, () => {
+        if (S.rings !== rings || S.overlays[S.overlays.length - 1] !== 'rings') return;
+        S.overlayShown = ''; // another card: focus goes to its first control
+        renderOverlay();
+      });
+      initState(run, scene, rings);
       run.listen($('load-retry'), 'click', loadAll);
 
       const ui = $('ui');

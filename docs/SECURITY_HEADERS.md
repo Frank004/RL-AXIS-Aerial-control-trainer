@@ -38,7 +38,7 @@ Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GL
 
 | Recurso | Cómo se carga | Evidencia | Directiva |
 |---|---|---|---|
-| 1 script (`/assets/index-*.js`) | `<script type="module" src>` | `dist/index.html`. Sin scripts inline, sin `import()` dinámico, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
+| 2 scripts (`/assets/index-*.js` y, desde AXIS-07, `/assets/rings-*.js`) | `<script type="module" src>` el primero; el segundo con un único `import()` dinámico del mismo origen (`src/app/rings/lazy.ts`), que Vite envuelve con su ayudante de precarga; la lista de dependencias del chunk está vacía, así que el ayudante no crea ningún `<link rel="modulepreload">` y solo llama a `import()` | `dist/index.html`. Sin scripts inline, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
 | 1 hoja de estilos (`/assets/index-*.css`) | `<link rel="stylesheet">` | `dist/index.html`. No hay elementos `<style>` en el HTML ni creados por código | `style-src 'self'` |
 | Atributos `style="…"` en plantillas o en `index.html` | No hay ninguno. Los cinco que había son clases de `src/style.css` (`.mt-8`, `.mt-14`, `.w-full`, `.span-all`) | `tests/dom/notice.test.ts` falla si reaparece uno en `src/` o en `index.html` | Ninguna: no hay `style-src-attr`; un atributo `style` caería bajo `style-src 'self'` y se rechazaría |
 | Estilos puestos desde código (`el.style.width`, `style.setProperty('--map-accent', …)`, etc.) | CSSOM | `game.ts` (barra de carga), `ui/hud.ts`, `rings/rings-ui.ts` | Ninguna: CSP no restringe el CSSOM |
