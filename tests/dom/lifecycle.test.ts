@@ -251,6 +251,28 @@ describe('cancelling a capture', () => {
     expect(controller.took('confirm')).toBe(false);
   });
 
+  it('controller capture: the prompt is told when the controller goes away and when it comes back', async () => {
+    const frames = manualFrames();
+    controller.init();
+    plug();
+    const seen: string[] = [];
+    const result = controller.capturePad((ph) => seen.push(`${ph}:${controller.pad() ? 'pad' : 'none'}`));
+    frames.step();
+    expect(seen).toEqual(['neutral:pad', 'press:pad']);
+    slots[0] = null;
+    window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: { index: 0, connected: false } }));
+    frames.step(); frames.step();
+    expect(seen).toEqual(['neutral:pad', 'press:pad', 'press:none']); // once, not every frame
+    expect(controller.capturing).toBe(true); // still waiting: reconnecting completes it
+    const p = plug();
+    frames.step();
+    expect(seen[seen.length - 1]).toBe('press:pad');
+    p.buttons[3] = 1; frames.step();
+    p.buttons[3] = 0; frames.step();
+    await expect(result).resolves.toEqual({ kind: 'button', index: 3 });
+    expect(frames.queue.size).toBe(0);
+  });
+
   it('key capture: abort removes its listener and resolves undefined', async () => {
     controller.init();
     const win = trackListeners(window);

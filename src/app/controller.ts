@@ -271,7 +271,9 @@ class Controller {
 
   /**
    * Capture a controller binding: wait for neutral, take the first new button or the
-   * first axis crossing the threshold, then wait for release. Escape cancels, and so does
+   * first axis crossing the threshold, then wait for release. `onPhase` is called on every change
+   * of phase, and again when the controller goes away or comes back, so the prompt can say so
+   * (ask `pad()`). Escape cancels, and so does
    * aborting `signal`: either way the promise resolves `undefined`, the key listener is removed
    * and the polling loop ends.
    */
@@ -291,6 +293,7 @@ class Controller {
         resolve(v);
       };
       this.cancelCapture = () => finish(undefined);
+      let present = !!this.pad();
       onPhase(phase);
       scope.listen(window, 'keydown', (e) => { if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(undefined); } }, { capture: true });
       signal?.addEventListener('abort', () => finish(undefined), { once: true, signal: scope.signal });
@@ -298,6 +301,7 @@ class Controller {
       const tick = () => {
         if (scope.disposed) return;
         const p = this.pad();
+        if (!!p !== present) { present = !!p; onPhase(phase); }
         if (p) {
           const anyBtn = p.buttons.some((b) => b.value > 0.5);
           if (phase === 'neutral') {
