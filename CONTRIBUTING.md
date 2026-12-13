@@ -23,13 +23,13 @@ npm run build
 npm run audit              # necesita red; un fallo de red es un fallo, no un resultado limpio
 ```
 
-Además, según lo que toques:
+Además, según lo que toques, conviene correr la suite que lo cubre (CI corre las dos de navegador en el job `End-to-end (Playwright)`):
 
-| Si cambias… | Corre también |
+| Si cambias… | Suite que lo cubre |
 |---|---|
 | Algo que se ve o se pulsa en el navegador (`src/app/**`, `src/style.css`, `index.html`) | `npm run test:e2e` |
 | `vercel.json`, recursos que carga la página, estilos o plantillas HTML | `npm run test:e2e:headers` |
-| Carga de recursos, el bundle, la escena o Rings | `npm run perf`, y actualiza [docs/PERFORMANCE.md](docs/PERFORMANCE.md) si cambian las cifras |
+| Carga de recursos, el bundle, la escena o Rings | `npm run perf` mide; no es una prueba de aceptación. Método y cifras en [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
 Las tres reconstruyen `dist/`: no las corras a la vez en la misma copia. Un mando real conectado al equipo llega también a los navegadores sin interfaz; las suites lo sustituyen por uno simulado, pero desconéctalo si haces comprobaciones a mano con Playwright.
 

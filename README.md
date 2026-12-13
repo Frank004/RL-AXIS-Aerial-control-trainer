@@ -61,9 +61,10 @@ own origin, no framing, `nosniff`, no referrer and a Permissions-Policy that onl
 gamepad. They have been checked against a local server that applies the same file, not yet on a
 real Vercel deployment; the steps for that check are in `docs/SECURITY_HEADERS.md`.
 
-`.vercelignore` keeps what the build does not need out of the upload: tests, docs, scripts and
-the local research folder `data/`, which is never committed. The build output only ever contains
-`index.html`, the bundled assets and the contents of `public/`.
+`.vercelignore` lists what the build does not need, so that it is left out of an upload: tests,
+docs, scripts and the local research folder `data/`, which is never committed. Its effect has
+not been checked on a real deployment. Either way the build output only contains `index.html`,
+the bundled assets and the contents of `public/`.
 
 ## Controls
 
