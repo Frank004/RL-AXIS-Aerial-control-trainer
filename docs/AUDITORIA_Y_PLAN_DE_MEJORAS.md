@@ -195,7 +195,7 @@ Las reglas de reserva de tareas de ReciboListo no aplican a AXIS. Este documento
 
 ## 6. Registro de estado
 
-Actualizado el 13 de diciembre de 2026 por AXIS-08, sobre la rama de integración `feat/audit-hardening` en `d83a105`.
+Actualizado el 13 de diciembre de 2026 por AXIS-08, sobre la rama de integración `feat/audit-hardening` en `d83a105`. El integrador actualizó después, sobre `14471ec`, las filas que dependían de la fase B de AXIS-07 y de la verificación final.
 
 **Cómo leerlo**
 
@@ -210,7 +210,7 @@ Cuando un hallazgo o una tarea tiene partes en estados distintos, cada parte lle
 
 - Los commits son de la rama local `feat/audit-hardening`. **No hay PR**: la rama no se ha subido a GitHub (`git ls-remote` no la lista; `gh pr list --state all` no devuelve ninguno), así que no hay enlaces de PR que dar. Las ramas de tarea (`axis/01-storage` … `axis/08-docs`) se integraron con commits de merge.
 - Los cambios de AXIS-08 (este registro, `README.md`, `CONTRIBUTING.md`, `docs/STORAGE.md`, `.vercelignore`) están en la rama `axis/08-docs`, pendiente de integrar.
-- Ejecutado en esta actualización, en local (macOS, Node 22.23.5): `npm run typecheck`, `npm run lint`, `npm test` (330 pruebas en 15 archivos: las 85 originales, 41 de almacenamiento y 204 de DOM), `npm run build` y `npm run audit` (2026-12-13 05:29 UTC: 0 avisos altos o críticos, sin excepciones registradas).
+- Ejecutado en esta actualización, en local (macOS, Node 22.23.5): `npm run typecheck`, `npm run lint`, `npm test` (330 pruebas en 15 archivos en `d83a105`: las 85 originales, 41 de almacenamiento y 204 de DOM; 338 en `14471ec`, tras la fase B), `npm run build` y `npm run audit` (2026-12-13 05:29 UTC: 0 avisos altos o críticos, sin excepciones registradas).
 - **No ejecutado en esta actualización:** `npm run test:e2e`, `npm run test:e2e:headers` y `npm run perf`. Sus resultados se citan de los documentos de cada tarea, medidos en la rama de esa tarea, no en el árbol integrado.
 
 ### Hallazgos
@@ -266,7 +266,7 @@ Cuando un hallazgo o una tarea tiene partes en estados distintos, cada parte lle
 | AXIS-06 | División de `game.ts`, `init`/`dispose` idempotentes, capturas cancelables, casts retirados | corregido | `402c88d`, `0756cb4`, `d22b46e`, `b9ddae2`, `fefabca`, `204e136`, `3e48401`, `2c4a6d9`, `c71059b` (merge `dd35728`) |
 | AXIS-06 | Cinco fallos de comportamiento corregidos, cada uno con su prueba | corregido | (1) `1f0b734`: una tecla en autorrepetición volvía tras una pausa — `tests/dom/controller.test.ts`, `tests/e2e/focus.spec.ts`. (2) `a1b0821`: en Rings, gas, freno, salto y boost mantenidos durante la pausa actuaban al continuar — `tests/e2e/focus.spec.ts`. (3) `2f3a6d3`: el reloj de la ronda corría mientras el HUD pedía soltar — `tests/e2e/focus.spec.ts`. (4) `330a3c7`: el título de la pestaña no seguía el cambio de idioma — `tests/e2e/language.spec.ts`. (5) `0fb912f`: la captura de un botón no avisaba si el mando desaparecía — `tests/dom/lifecycle.test.ts`, `tests/e2e/gamepad.spec.ts` |
 | AXIS-06 | Lienzo que crecía en cada reinicio y render target sin liberar | corregido | `0b00d20`; ver H-07 |
-| AXIS-06 | `core` sin DOM ni Three.js; física y puntuación sin cambios | corregido | `git diff 0982ef0..d83a105 -- src/core` está vacío: ningún commit de la rama toca `src/core/`. Tampoco importa `three` ni `src/app/` (comprobado con `grep` el 2026-12-13). Las 85 pruebas originales pasan. Ninguna prueba vigila esta regla de forma directa: es una convención ([CONTRIBUTING.md](../CONTRIBUTING.md)) |
+| AXIS-06 | `core` sin DOM ni Three.js; física y puntuación sin cambios | corregido | Hasta `d83a105` ningún commit tocaba `src/core/`. La fase B de AXIS-07 (`03de0b5`) hizo el único cambio: mover el formateador puro `formatRingsTime` de `src/core/rings/sim.ts` a `src/core/rings/format.ts`, reexportado desde `sim.ts`, sin tocar simulación, física ni puntuación. Tampoco importa `three` ni `src/app/` (comprobado con `grep` el 2026-12-13). Las 85 pruebas originales pasan. Ninguna prueba vigila esta regla de forma directa: es una convención ([CONTRIBUTING.md](../CONTRIBUTING.md)) |
 | AXIS-07 | Fase A: arnés de medición, fuentes latinas, modelos con concurrencia 2, ciclos de mapa sin crecimiento GPU | corregido | `c08e4c9`, `7f1d0ab`, `49ee829`, `42e3a65`, `9c32e12`, `33825fd`, `5ea8969` (merge `e697b82`). [PERFORMANCE.md](PERFORMANCE.md) |
 | AXIS-07 | Reducir al menos un 20 % el JS gzip hasta el menú | pendiente | **No cumplido.** 213,96 kB frente a 231,49 kB de v0.3.0 según el arnés: −7,6 %, a 28,77 kB de la meta (185,19 kB). Palancas restantes, no aplicadas, en [PERFORMANCE.md](PERFORMANCE.md): lector GLB propio en lugar de `GLTFLoader` (hasta 19,1 kB, riesgo medio, decisión del propietario), segundo idioma diferido (4,48 kB), textos de Rings en su chunk (2,17 kB) y pantallas de juego diferidas (unos 12 kB, solo estimado, riesgo alto) |
 | AXIS-07 | Fase B: importación dinámica de Rings; comparación de frames (p95 dentro del 5 %) | corregido (importación); pendiente (frames) | Importación dinámica integrada, con estado de carga y reintento si el chunk falla. Comparación de frames: demostrada en menú y práctica, inconclusa en revisión y Rings por el ruido entre corridas (ver H-06) |
@@ -282,7 +282,7 @@ Cuando un hallazgo o una tarea tiene partes en estados distintos, cada parte lle
 
 | Criterio | Estado | Evidencia |
 | --- | --- | --- |
-| Las 85 pruebas existentes siguen pasando y cada cambio incorpora regresiones | corregido | Los seis archivos originales siguen dando 85 pruebas; el total es 330 (2026-12-13) |
+| Las 85 pruebas existentes siguen pasando y cada cambio incorpora regresiones | corregido | Los seis archivos originales siguen dando 85 pruebas; el total es 338 (2026-12-13, `14471ec`) |
 | CI, TypeScript, lint, build, análisis estático y pruebas de navegador pasan | pendiente | En local, sobre el árbol integrado (`14471ec`, 2026-12-13), pasan TypeScript, lint, 338 pruebas unitarias y DOM, build, auditoría de dependencias, la suite Playwright general (231 pasan, 3 omitidas: el resumen de Rings, `test.fixme`) y la de encabezados (61 pasan, 2 omitidas por diseño). **Pendiente:** CI, CodeQL y gitleaks no han corrido nunca en GitHub |
 | Se verifican encabezados efectivos y flujos legítimos en preview | pendiente | Solo servidor local |
 | Se repite auditoría de dependencias y se documentan excepciones | corregido | `npm run audit`, 2026-12-13: 0 altos o críticos; `.github/audit-exceptions.json` vacío |
