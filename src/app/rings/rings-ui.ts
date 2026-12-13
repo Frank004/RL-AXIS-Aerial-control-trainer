@@ -12,6 +12,7 @@ import {
   type RingsSim,
 } from '../../core/rings/index.ts';
 import { controller } from '../controller.ts';
+import { html, mount } from '../dom.ts';
 import { getLang, t, type Key } from '../i18n.ts';
 import type { RingsBest } from '../store.ts';
 
@@ -21,13 +22,14 @@ export interface RingsSetupOpts {
   startLevel: number;
   levelPickerOpen?: boolean;
   best: RingsBest | undefined;
-  backButtonHtml: string;
+  /** The overlay's back button, already built. */
+  backButton: Node;
 }
 
 const HUD_ICONS = {
-  cam: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 4.75h7.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="m10.75 7.2 3.5-2v5.6l-3.5-2"/></svg>',
-  reset: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 7.5a4.8 4.8 0 1 1 1.2 3.7"/><path d="M2.2 4.3v3.3h3.3"/></svg>',
-  pause: '<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6M10.5 3.2v9.6"/></svg>',
+  cam: () => html`<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 4.75h7.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="m10.75 7.2 3.5-2v5.6l-3.5-2"/></svg>`,
+  reset: () => html`<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 7.5a4.8 4.8 0 1 1 1.2 3.7"/><path d="M2.2 4.3v3.3h3.3"/></svg>`,
+  pause: () => html`<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6M10.5 3.2v9.6"/></svg>`,
 } as const;
 
 /** In-engine screenshots of each world, shown on the map cards (`public/rings/`). */
@@ -50,20 +52,21 @@ const mapRingsRange = (mapId: RingsMapId): string => {
   return min === max ? String(min) : `${min}–${max}`;
 };
 
-function controlsSummaryHtml(): string {
+/** The names of the bound keys and buttons come from the profile and the controller: they go in as text. */
+function controlsSummary(): DocumentFragment {
   const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost') => controller.actionLabel(a) ?? '—';
   const hasPad = !!controller.deviceKind();
   if (isTouchOnly() && !hasPad) {
-    return `<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
+    return html`<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
   }
   const key = isTouchOnly() || (hasPad && controller.lastDevice === 'pad')
     ? 'rings.controlsPad'
     : 'rings.controlsDyn';
-  return `<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'))}</p>`;
+  return html`<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'))}</p>`;
 }
 
-/** Renders the Rings setup modal with the 4 escalating maps, checkpoint mode, and start level. */
-export function renderRingsSetupHtml(o: RingsSetupOpts): string {
+/** Builds the Rings setup modal with the 4 escalating maps, checkpoint mode, and start level. */
+export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
   const lang = getLang();
   const course = getRingsCourse(o.mapId);
   const currentLvl = course[Math.max(0, Math.min(course.length - 1, o.startLevel - 1))];
@@ -72,19 +75,19 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
     ? t('rings.bestVal', formatRingsTime(o.best.timeSec), o.best.deaths)
     : t('rings.noBest');
 
-  const check = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.6"/></svg>';
+  const check = () => html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.6"/></svg>`;
 
-  return `<div class="card wide rings-setup">
-    <header><h2>${t('rings.title')}</h2>${o.backButtonHtml}</header>
+  const view = html`<div class="card wide rings-setup">
+    <header><h2>${t('rings.title')}</h2>${o.backButton}</header>
 
     <div class="rings-maps" role="group" aria-label="${t('rings.map.title')}">
       ${RINGS_MAPS.map((m) => {
         const meta = RINGS_MAP_META[m];
         const selected = o.mapId === m;
-        return `<button class="btn rings-map-btn${selected ? ' sel' : ''}" data-act="rings-map" data-v="${m}" aria-pressed="${selected}" style="--map-accent:${meta.accent}">
+        const card = html`<button class="btn rings-map-btn${selected ? ' sel' : ''}" data-act="rings-map" data-v="${m}" aria-pressed="${selected}">
           <span class="rings-map-shot">
-            <img src="${MAP_SHOT[m]}" alt="" width="720" height="405" decoding="async">
-            <span class="rings-map-check">${check}</span>
+            <img alt="" width="720" height="405" decoding="async">
+            <span class="rings-map-check">${check()}</span>
             <span class="rings-stars" aria-label="${meta.tier}/4">${stars(meta.tier)}</span>
           </span>
           <span class="rings-map-info">
@@ -92,9 +95,13 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
             <span class="rings-map-count num">${t('rings.map.ringsPerLvl', mapRingsRange(m))}</span>
           </span>
         </button>`;
-      }).join('')}
+        // The accent colour and the picture are set as properties, never written into markup.
+        card.querySelector<HTMLElement>('button')!.style.setProperty('--map-accent', meta.accent);
+        card.querySelector('img')!.src = MAP_SHOT[m];
+        return card;
+      })}
     </div>
-    <p class="rings-map-blurb" style="--map-accent:${RINGS_MAP_META[o.mapId].accent}">${t(`rings.map.${o.mapId}.d` as Key)}</p>
+    <p class="rings-map-blurb">${t(`rings.map.${o.mapId}.d` as Key)}</p>
 
     <div class="rings-options">
       <section class="rings-opt">
@@ -102,8 +109,8 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
         <div class="rings-modes" role="group" aria-label="${t('rings.mode.title')}">
           ${RINGS_MODES.map((m) => {
             const selected = o.mode === m;
-            return `<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
-          }).join('')}
+            return html`<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
+          })}
         </div>
         <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
       </section>
@@ -117,20 +124,20 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
         <p class="msg rings-lvl-note${o.startLevel > 1 ? ' warn' : ''}">${o.startLevel > 1 ? t('rings.practiceNote') : `${t('rings.best')}: ${bestLine}`}</p>
       </section>
     </div>
-    ${pickerOpen ? `<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
+    ${pickerOpen ? html`<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
       ${course.map((lvl) => {
         const sel = lvl.number === o.startLevel;
-        return `<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}"${sel ? ' data-focus' : ''}>
+        return html`<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}" ?data-focus="${sel}">
           <span class="rings-lvl-num num">${lvl.number}</span>
           <span class="rings-lvl-name">${lvl.title[lang]}</span>
         </button>`;
-      }).join('')}
+      })}
     </div>` : ''}
 
-    ${controlsSummaryHtml()}
+    ${controlsSummary()}
 
     <footer class="rings-setup-foot">
-      <button class="btn primary rings-launch-btn" data-act="rings-go"${pickerOpen ? '' : ' data-focus'}>
+      <button class="btn primary rings-launch-btn" data-act="rings-go" ?data-focus="${!pickerOpen}">
         <span>${t('rings.launch')}</span>
         <span class="val">${t(`rings.map.${o.mapId}` as Key)} · ${t(`rings.mode.${o.mode}` as Key)}${o.startLevel > 1 ? ` · ${currentLvl.number}` : ''}</span>
       </button>
@@ -140,19 +147,21 @@ export function renderRingsSetupHtml(o: RingsSetupOpts): string {
       </button>
     </footer>
   </div>`;
+  view.querySelector<HTMLElement>('.rings-map-blurb')!.style.setProperty('--map-accent', RINGS_MAP_META[o.mapId].accent);
+  return view;
 }
 
-/** Static shell HTML for the in-game Rings HUD. */
-export function renderRingsHudHtml(mapId: RingsMapId, mode: RingsMode, cam: RingsCamera): string {
+/** Static shell for the in-game Rings HUD. */
+export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCamera): DocumentFragment {
   const accent = RINGS_MAP_META[mapId].accent;
   const camFull = t(`rings.cam.${cam}` as Key);
   const camShort = t(`rings.cam.${cam}.short` as Key);
   const resetLbl = t('rings.hud.reset');
   const pauseLbl = t('hud.pause');
 
-  return `<div class="rings-hud-chrome">
+  const view = html`<div class="rings-hud-chrome">
     <div class="hud-top rings-hud-top">
-      <div class="stat rings-stat rings-stat-level"><label>${t('hud.level')}</label><b id="r-level" class="rings-lvl" style="color:${accent}"></b></div>
+      <div class="stat rings-stat rings-stat-level"><label>${t('hud.level')}</label><b id="r-level" class="rings-lvl"></b></div>
       <div class="stat rings-stat rings-stat-ring"><label>${t('rings.hud.ring')}</label><b id="r-ring"></b></div>
       <div class="clock rings-clock">
         <div class="stat"><label>${t(`rings.map.${mapId}` as Key)} · ${t(`rings.mode.${mode}` as Key)}</label></div>
@@ -162,22 +171,25 @@ export function renderRingsHudHtml(mapId: RingsMapId, mode: RingsMode, cam: Ring
       <div class="stat rings-stat rings-stat-deaths"><label>${t('rings.hud.deaths')}</label><b id="r-deaths" class="lives">0</b></div>
       <div class="rings-hud-actions">
         <button class="btn small rings-act-btn rings-cam-btn" data-act="rings-cam" id="r-cam" aria-label="${camFull}" title="${camFull}">
-          ${HUD_ICONS.cam}<span id="r-cam-full" class="rings-btn-full">${camFull}</span><span id="r-cam-short" class="rings-btn-short">${camShort}</span>
+          ${HUD_ICONS.cam()}<span id="r-cam-full" class="rings-btn-full">${camFull}</span><span id="r-cam-short" class="rings-btn-short">${camShort}</span>
         </button>
         <button class="btn small rings-act-btn rings-icon-btn" data-act="rings-reset" aria-label="${resetLbl}" title="${resetLbl}">
-          ${HUD_ICONS.reset}<span class="rings-btn-full">${resetLbl}</span>
+          ${HUD_ICONS.reset()}<span class="rings-btn-full">${resetLbl}</span>
         </button>
         <button class="btn small rings-act-btn rings-icon-btn" data-act="pause" aria-label="${pauseLbl}" title="${pauseLbl}">
-          ${HUD_ICONS.pause}<span class="rings-btn-full">${pauseLbl}</span>
+          ${HUD_ICONS.pause()}<span class="rings-btn-full">${pauseLbl}</span>
         </button>
       </div>
     </div>
     <div class="rings-submeta">
-      <span id="r-title" class="rings-title-pill" style="border-color:${accent}66"></span>
+      <span id="r-title" class="rings-title-pill"></span>
       <span id="r-flip" class="rings-flip-pill"></span>
     </div>
   </div>
   <div class="banner rings-banner" id="r-banner" hidden></div>`;
+  view.querySelector<HTMLElement>('#r-level')!.style.color = accent;
+  view.querySelector<HTMLElement>('#r-title')!.style.borderColor = `${accent}66`;
+  return view;
 }
 
 export interface RingsBannerState {
@@ -185,6 +197,9 @@ export interface RingsBannerState {
   sub: string;
   kind: 'info' | 'pass' | 'fail';
 }
+
+/** What each banner shows now, so it is rebuilt only when that changes. Kept here, not on the element, so nothing is added to the page. */
+const bannerShown = new WeakMap<Element, string>();
 
 /** Updates live Rings HUD fields without rebuilding DOM nodes. */
 export function updateRingsHud(
@@ -247,20 +262,28 @@ export function updateRingsHud(
 
   const bEl = document.getElementById('r-banner');
   if (!bEl) return;
-  let html = '';
   let kind = '';
+  let cls = '';
+  let text = '';
+  let sub = '';
   if (banner) {
     kind = banner.kind;
-    const cls = banner.kind === 'fail' ? 'wave miss' : banner.kind === 'pass' ? 'wave hit' : '';
-    html = `<span class="${cls}">${banner.text}</span>${banner.sub ? `<small>${banner.sub}</small>` : ''}`;
+    cls = banner.kind === 'fail' ? 'wave miss' : banner.kind === 'pass' ? 'wave hit' : '';
+    text = banner.text;
+    sub = banner.sub;
   } else if (sim.phase === 'ready') {
     kind = 'ready';
-    const promptKey = isTouchOnly() && !controller.deviceKind() ? 'rings.readyPromptTouch' : 'rings.readyPrompt';
-    html = `<span class="rings-ready-title">${lvl.title[lang]}</span><small>${t(promptKey)}</small>`;
+    cls = 'rings-ready-title';
+    text = lvl.title[lang];
+    sub = t(isTouchOnly() && !controller.deviceKind() ? 'rings.readyPromptTouch' : 'rings.readyPrompt');
   }
-  bEl.hidden = !html;
+  bEl.hidden = !kind;
   if (bEl.dataset.kind !== kind) bEl.dataset.kind = kind;
-  if (bEl.innerHTML !== html) bEl.innerHTML = html;
+  const shown = JSON.stringify([kind, cls, text, sub]);
+  if (bannerShown.get(bEl) === shown) return;
+  bannerShown.set(bEl, shown);
+  if (!kind) mount(bEl);
+  else mount(bEl, html`<span class="${cls}">${text}</span>${sub ? html`<small>${sub}</small>` : ''}`);
 }
 
 export function resetReasonText(reason: ResetReason, mapId: RingsMapId = 'ice'): string {
@@ -269,8 +292,8 @@ export function resetReasonText(reason: ResetReason, mapId: RingsMapId = 'ice'):
   return t(`rings.reason.${reason}` as Key);
 }
 
-/** Renders the completion summary card when finishing Level 20. */
-export function renderRingsSummaryHtml(o: {
+/** Builds the completion summary card when finishing Level 20. */
+export function renderRingsSummary(o: {
   mapId: RingsMapId;
   elapsedSec: number;
   deaths: number;
@@ -280,11 +303,11 @@ export function renderRingsSummaryHtml(o: {
   isNewBest: boolean;
   best: RingsBest | undefined;
   navHint: string;
-}): string {
+}): DocumentFragment {
   const tile = (label: string, v: string, cls = '') =>
-    `<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
+    html`<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   const bestLabel = o.best ? formatRingsTime(o.best.timeSec) : '—';
-  return `<div class="card wide rings-summary">
+  return html`<div class="card wide rings-summary">
     <header>
       <h2>${t('rings.sum.title')} · ${t(`rings.map.${o.mapId}` as Key)}</h2>
       <span class="dim">${t(`rings.mode.${o.mode}` as Key)}${o.ranked ? '' : ` · ${t('rings.unrankedTag')}`}</span>
@@ -295,7 +318,7 @@ export function renderRingsSummaryHtml(o: {
       ${tile(o.isNewBest ? t('sum.newRecord') : t('rings.best'), bestLabel, o.isNewBest ? 'new' : '')}
     </div>
     <p class="msg">${t('rings.sum.congrats', `${t(`rings.map.${o.mapId}` as Key)} (${t(`rings.mode.${o.mode}` as Key)})`, formatRingsTime(o.elapsedSec), o.ringsPassed)}</p>
-    ${!o.ranked ? `<p class="msg warn">${t('rings.practiceNote')}</p>` : ''}
+    ${!o.ranked ? html`<p class="msg warn">${t('rings.practiceNote')}</p>` : ''}
     <div class="row rings-summary-actions">
       <button class="btn primary rings-again-btn" data-act="rings-again" data-focus>${t('rings.sum.again')}</button>
       <button class="btn" data-act="rings-setup">${t('rings.sum.setup')}</button>
