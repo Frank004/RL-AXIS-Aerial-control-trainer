@@ -1,6 +1,7 @@
 /**
  * Menus driven by a controller or the keyboard: D-pad, stick, arrows and T move the focus,
- * X / A confirms, Esc / B goes back. Settings move by rows; everything else moves in order.
+ * X / A confirms, Esc / B goes back. Settings and the Rings setup move by rows; everything
+ * else moves in order.
  */
 import { controller } from '../controller.ts';
 import { uiRoot, stickLocked } from './screens.ts';
@@ -104,6 +105,112 @@ export function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert
   return cur;
 }
 
+/** The Rings control a button belongs to. Anything else is its own stop. */
+function ringsBand(el: HTMLElement): HTMLElement {
+  return el.closest<HTMLElement>('.rings-maps, .rings-modes, .rings-lvl-list, .rings-setup-foot') ?? el;
+}
+
+/** Column count of a grid, from the used style (`120px 120px 120px`) or from `repeat(N, …)`. */
+function gridColumns(container: HTMLElement, fallback: number): number {
+  const raw = getComputedStyle(container).gridTemplateColumns;
+  if (!raw || raw === 'none') return fallback;
+  const lengths = raw.match(/[\d.]+px/g);
+  if (lengths?.length) return lengths.length;
+  const repeat = raw.match(/repeat\(\s*(\d+)/);
+  return repeat ? Number(repeat[1]) : fallback;
+}
+
+/**
+ * One visual line of a Rings band. Laid-out buttons share a line when their tops match, so a
+ * 3-column map grid and a 2-column phone grid both come out right. With no layout yet, maps
+ * fall back to 3 per line and the level list to 4.
+ */
+function splitBand(items: HTMLElement[]): HTMLElement[][] {
+  if (items.length <= 1) return [items];
+  const rects = items.map((el) => el.getBoundingClientRect());
+  if (rects.some((r) => r.width > 0 && r.height > 0)) {
+    const rows: HTMLElement[][] = [];
+    for (let i = 0; i < items.length; i++) {
+      const last = rows[rows.length - 1];
+      const sameLine = last && Math.abs(rects[i].top - last[0].getBoundingClientRect().top) < 8;
+      if (sameLine) last.push(items[i]);
+      else rows.push([items[i]]);
+    }
+    return rows;
+  }
+  const parent = items[0].parentElement;
+  const cols = parent?.classList.contains('rings-maps') ? gridColumns(parent, 3)
+    : parent?.classList.contains('rings-lvl-list') ? gridColumns(parent, 4)
+      : 0;
+  if (!cols) return [items];
+  const rows: HTMLElement[][] = [];
+  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
+  return rows;
+}
+
+/** Map grid, route, mode, level list and the footer, each broken into the lines they actually occupy. */
+export function ringsGroups(items: HTMLElement[]): HTMLElement[][] {
+  const groups: HTMLElement[][] = [];
+  let i = 0;
+  while (i < items.length) {
+    const band = ringsBand(items[i]);
+    let j = i + 1;
+    while (j < items.length && ringsBand(items[j]) === band) j++;
+    groups.push(...splitBand(items.slice(i, j)));
+    i = j;
+  }
+  return groups;
+}
+
+/** Same column when moving inside a grid; the chosen option when entering a section. */
+function ringsLand(group: HTMLElement[], from: HTMLElement | null, fromGroup: HTMLElement[] | null, entered: boolean): HTMLElement {
+  if (!entered && from && fromGroup && fromGroup.length > 1 && group.length > 1 && ringsBand(from) === ringsBand(group[0])) {
+    const col = Math.max(0, fromGroup.indexOf(from));
+    return group[Math.min(col, group.length - 1)];
+  }
+  return groupFocus(group);
+}
+
+/**
+ * Same idea as settings: up and down jump a whole line, left and right stay on it.
+ * A line of maps or levels is one press, so holding down crosses the menu a row at a time.
+ * Entering a section lands on the option already chosen there.
+ */
+export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: number, horiz: number): HTMLElement | null {
+  const groups = ringsGroups(items);
+  if (!groups.length) return cur;
+  let gi = cur ? groups.findIndex((g) => g.includes(cur)) : -1;
+  if (vert) {
+    if (gi < 0) gi = vert > 0 ? -1 : 0;
+    const from = cur;
+    const fromGroup = gi >= 0 ? groups[gi] : null;
+    let next = (gi + vert + groups.length) % groups.length;
+    const fromBand = from ? ringsBand(from) : null;
+    const destBand = ringsBand(groups[next][0]);
+    if (fromBand !== destBand) {
+      const inBand = groups.map((g, i) => ({ g, i })).filter((x) => ringsBand(x.g[0]) === destBand);
+      const chosen = inBand.find((x) => x.g.some((e) => e.classList.contains('sel') || e.getAttribute('aria-pressed') === 'true'));
+      next = (chosen ?? (vert > 0 ? inBand[0] : inBand[inBand.length - 1])).i;
+    }
+    cur = ringsLand(groups[next], from, fromGroup, fromBand !== destBand);
+    gi = next;
+    markNav(cur);
+  } else if (!cur) {
+    gi = 0;
+    cur = groupFocus(groups[0]);
+    markNav(cur);
+  }
+  if (!cur || !horiz) return cur;
+  if (nudge(cur, horiz)) return cur;
+  const g = (gi >= 0 ? groups[gi] : null) ?? [cur];
+  if (g.length > 1) {
+    const i = Math.max(0, g.indexOf(cur));
+    cur = g[(i + horiz + g.length) % g.length];
+    markNav(cur);
+  }
+  return cur;
+}
+
 export function navigate() {
   const cycle = controller.took('cycle');
   const confirm = controller.took('confirm');
@@ -125,7 +232,8 @@ export function navigate() {
   const vert = (dirs.down ? 1 : 0) - (dirs.up ? 1 : 0);
   const horiz = (dirs.right ? 1 : 0) - (dirs.left ? 1 : 0);
   if (vert || horiz || cycle || confirm) document.documentElement.classList.remove('touching'); // the pad or keyboard is in hand again: the ring comes back
-  if (S.overlays[S.overlays.length - 1] === 'settings' && (vert || horiz)) cur = moveSettings(items, cur, vert, horiz);
+  const top = S.overlays[S.overlays.length - 1];
+  if ((top === 'settings' || top === 'rings') && (vert || horiz)) cur = top === 'settings' ? moveSettings(items, cur, vert, horiz) : moveRings(items, cur, vert, horiz);
   else {
     if (vert) step(vert);
     if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }

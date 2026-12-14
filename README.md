@@ -1,5 +1,7 @@
 # AXIS — Aerial control trainer
 
+Version 0.4.0.
+
 A browser exercise for aerial car control. Your car floats at a fixed point, a ghost car
 flies in showing the orientation to match, and a stick guide shows which way to push and
 which roll button to hold from your current pose and spin. The main exercise is rotation only:
@@ -7,7 +9,7 @@ the car never moves. The boost button behaves as in the game: it never changes t
 
 Besides the ten-round match there are an endless run, ball touches (meet an incoming ball with
 the named part of the car), free practice with a pose library and a review of each attempt, and
-Rings, the one mode with driving, jump and flight: four worlds of 20 ring stages each, level by level or joined into one Endless run with a checkpoint on every pad.
+Rings, the one mode with driving, jump and flight: six worlds of 20 levels each, level by level or joined into one Endless run with a checkpoint on every pad.
 
 Made by **XL Studio**. English by default; switch to Spanish in Settings.
 
@@ -104,6 +106,8 @@ Things to know about the defaults:
 - With Air Roll bound to the left Shift, the right Shift works too.
 - Y / △ is Hint during a round, next option in a menu and the camera switch in Rings. A / ✕ and
   B / ○ confirm and go back in menus whatever is bound to them for play.
+- In Settings and in the Rings setup, up and down jump a whole row and land on the option already
+  chosen there. Left and right stay on that row, so a grid of maps or levels is crossed a row at a time.
 - Controllers are recognised through the Gamepad API by their id; unknown pads work with generic
   button names (`Button 5`). The game uses one controller at a time, the first one that reports.
 - Losing focus, hiding the tab or unplugging the controller pauses the game and drops every held

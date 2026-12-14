@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { moveRings } from '../../src/app/nav/pad-nav.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, updateRingsHud } from '../../src/app/rings/rings-ui.ts';
 import { setLang, t } from '../../src/app/i18n.ts';
 import { RINGS_MAPS, RINGS_MODES, RingsSim, TOTAL_RINGS_LEVELS, formatRingsTime } from '../../src/core/rings/index.ts';
@@ -141,6 +142,57 @@ describe('Rings HUD', () => {
     expect(text('r-level')).toBe(`1/${TOTAL_RINGS_LEVELS}`);
     expect(text('r-ring')).toBe(`1/${sim.currentLevel.rings.length}`);
     expect(text('r-title')).toBe(sim.currentLevel.title.en);
+  });
+});
+
+describe('Rings setup navigation', () => {
+  const buttons = () => [...document.body.querySelectorAll<HTMLElement>('button')];
+  const focused = () => document.activeElement as HTMLElement;
+
+  it('moves down a row at a time and lands on the choice already selected', () => {
+    setup();
+    const items = buttons();
+    const beach = items.find((b) => b.dataset.v === 'beach')!;
+    const ice = items.find((b) => b.dataset.v === 'ice')!;
+    const fire = items.find((b) => b.dataset.v === 'fire')!;
+    const course = items.find((b) => b.dataset.act === 'rings-route' && b.dataset.v === 'course')!;
+    moveRings(items, beach, 1, 0);
+    expect(focused()).toBe(fire);
+    moveRings(items, ice, 0, 1);
+    expect(focused()).toBe(items.find((b) => b.dataset.v === 'forest'));
+    moveRings(items, fire, 1, 0);
+    expect(focused()).toBe(course);
+    // Coming back up skips the rest of the map grid and returns to the selected map.
+    moveRings(items, course, -1, 0);
+    expect(focused()).toBe(beach);
+  });
+
+  it('crosses the level list by row, and enters it on the chosen level', () => {
+    setup({ levelPickerOpen: true, startLevel: 6 });
+    const items = buttons();
+    const level = (n: number) => items.find((b) => b.dataset.act === 'rings-lvl-pick' && b.dataset.v === String(n))!;
+    const trigger = document.getElementById('rings-lvl-btn')!;
+    moveRings(items, trigger, 1, 0);
+    expect(focused()).toBe(level(6));
+    moveRings(items, level(6), 1, 0);
+    expect(focused()).toBe(level(10));
+    moveRings(items, level(6), 0, 1);
+    expect(focused()).toBe(level(7));
+  });
+
+  it('follows the lines on screen when the grid is two columns wide', () => {
+    setup();
+    const items = buttons();
+    const maps = items.filter((b) => b.dataset.act === 'rings-map');
+    maps.forEach((el, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      el.getBoundingClientRect = () => ({ top: row * 40, left: col * 80, width: 70, height: 30, right: col * 80 + 70, bottom: row * 40 + 30, x: col * 80, y: row * 40, toJSON() { return {}; } }) as DOMRect;
+    });
+    moveRings(items, maps[0], 1, 0);
+    expect(focused()).toBe(maps[2]);
+    moveRings(items, maps[1], 1, 0);
+    expect(focused()).toBe(maps[3]);
   });
 });
 
