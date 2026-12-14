@@ -1,7 +1,7 @@
 import { makeBoost, stepBoost, type BoostState } from '../boost.ts';
 import { DEG, RAD, pyrFromQ, qConj, qFromPYR, qMul, qNormalize, qRotate, type Quat, type Vec3 } from '../math.ts';
-import { DT, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
-import { FLIGHT } from './constants.ts';
+import { DT, MAX_ANG_SPEED, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
+import { FLIGHT, curveAt } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 
 /** Instantaneous jump/flip action triggered on a physics tick (for HUD/FX/tests). */
@@ -16,17 +16,25 @@ export interface FlightState {
   grounded: boolean;
   /** True if the current airborne phase began with a 1st jump (false if drove off ledge = unlimited flip). */
   jumped: boolean;
-  /** True while still holding 1st jump within `jumpHoldMaxSec`. */
+  /** True while the 1st jump is still pushing: always for its first 0.025 s, then while held up to 0.2 s. */
   jumpHolding: boolean;
+  /** Seconds since the 1st jump began. */
   jumpHoldTime: number;
   /** True while a 2nd jump or directional flip is still available in mid-air. */
   hasFlip: boolean;
   /** Seconds left to use 2nd jump/flip (`Infinity` after driving off a ledge without jumping). */
   flipTimer: number;
-  /** Remaining duration of an active flip animation (> 0 while flipping). */
+  /** Remaining time of the flip's torque (> 0 while the flip turns the car). */
   flipActiveTime: number;
-  /** Body-frame flip direction `(pitchSign, rollSign)` during an active flip. */
+  /**
+   * Direction of the flip in the car's frame, `(forward, right)` as RocketSim's `dodgeDir`
+   * `(-pitch, yaw + roll)`, unit length; both zero on a stalled flip.
+   */
   flipDir: [number, number];
+  /** Seconds the pitch input stays off after the flip's torque ends. */
+  flipPitchLock: number;
+  /** Handbrake, analog: rises at 5/s while held and falls at 2/s when let go. */
+  handbrakeVal: number;
   /** Previous tick's jump button state for clean rising-edge detection. */
   prevJumpDown: boolean;
   /** Shared RocketSim boost timer (`BOOST_MIN_TIME = 0.1 s` minimum burn from `core/boost.ts`). */
@@ -51,9 +59,9 @@ export interface FlightState {
 
 /** Processed driving + aerial controls for one fixed simulation tick. */
 export interface FlightInput extends Controls {
-  /** Stick X in [-1, 1] (right = +1), used for ground steering and flip direction. */
+  /** Stick X in [-1, 1] (right = +1), used for ground steering. */
   steer: number;
-  /** Stick Y in [-1, 1] (up/forward = +1), used for front/back flip direction. */
+  /** Stick Y in [-1, 1] (up/forward = +1); kept for the HUD, the flip reads `pitch`, `yaw` and `roll`. */
   stickY: number;
   /** Gas / throttle pressure in [0, 1]. */
   gas: number;
@@ -63,6 +71,8 @@ export interface FlightInput extends Controls {
   jump: boolean;
   /** Boost pressure in [0, 1]. */
   boost: number;
+  /** Handbrake (powerslide / drift) pressure in [0, 1]. */
+  handbrake?: number;
   /** Dodge deadzone threshold in [0.1, 0.95]. */
   dodgeDeadzone?: number;
 }
@@ -96,6 +106,8 @@ export function makeFlightState(
     flipTimer: Infinity,
     flipActiveTime: 0,
     flipDir: [0, 0],
+    flipPitchLock: 0,
+    handbrakeVal: 0,
     prevJumpDown: false,
     boostState: makeBoost(),
     boosting: false,
@@ -122,6 +134,8 @@ export function cloneFlightState(s: FlightState): FlightState {
     flipTimer: s.flipTimer,
     flipActiveTime: s.flipActiveTime,
     flipDir: [s.flipDir[0], s.flipDir[1]],
+    flipPitchLock: s.flipPitchLock,
+    handbrakeVal: s.handbrakeVal,
     prevJumpDown: s.prevJumpDown,
     boostState: { boosting: s.boostState.boosting, boostingTime: s.boostState.boostingTime },
     boosting: s.boosting,
@@ -157,14 +171,43 @@ export function platformUnder(x: number, z: number, platforms: readonly RingPlat
 }
 
 /**
- * Rocket League ground + jump/double-jump/flip + aerial flight model.
+ * The direction of a flip from the controls, as RocketSim's `dodgeDir`: `(-pitch, yaw + roll)`
+ * normalised, components under 0.1 dropped; `null` when there is no direction (a stall).
+ */
+export function flipDirection(pitch: number, yaw: number, roll: number): [number, number] | null {
+  const side = clamp1(yaw) + clamp1(roll);
+  const fwd = -clamp1(pitch);
+  if (Math.abs(side) < FLIGHT.flipDirMin && Math.abs(fwd) < FLIGHT.flipDirMin) return null;
+  const len = Math.hypot(fwd, side) || 1;
+  let x = fwd / len, y = side / len;
+  if (Math.abs(x) < FLIGHT.flipDirMin) x = 0;
+  if (Math.abs(y) < FLIGHT.flipDirMin) y = 0;
+  return [x, y];
+}
+
+/** Adds `dv` along the car's up to the velocity (RocketSim pushes jumps along `GetUpDir()`). */
+function pushAlongUp(state: FlightState, dv: number): void {
+  const up = qRotate(stateQuat(state.rot), [0, 1, 0]);
+  state.vel[0] += up[0] * dv;
+  state.vel[1] += up[1] * dv;
+  state.vel[2] += up[2] * dv;
+}
+
+/**
+ * Rocket League ground + jump/double-jump/flip + aerial flight model, after RocketSim.
  *
- * - **Grounded on platform**: Gas/Brake throttle, steering, lateral grip, ground boost.
- * - **1st Jump**: Immediate upward impulse + hold-jump boost up to 0.20 s.
- * - **2nd Jump (Double Jump)**: Pressing jump again within 1.25 s with stick below dodge deadzone.
- * - **Flip / Dodge**: Pressing jump again within 1.25 s (or anytime after driving off a ledge!)
- *   with stick >= dodge deadzone applies directional impulse, damps vertical fall, and executes a 360° flip.
- * - **Air control**: Delegates rotation directly to `stepRotation` (RocketSim 120 Hz air torque/damping).
+ * - **Grounded on platform**: `Car::_UpdateWheels`: throttle through the drive torque curve,
+ *   full brake against the throttle's direction, coasting brake, the handbrake extending the
+ *   steering and letting the car slide; the four wheels' friction reduced to the car's forward and
+ *   sideways speed on a flat deck.
+ * - **1st Jump**: `_UpdateJump`: an impulse along the car's up, then a push for at least 0.025 s
+ *   and while held up to 0.2 s.
+ * - **2nd Jump / Flip**: `_UpdateDoubleJumpOrFlip`: within 1.25 s of the 1st jump ending (or any
+ *   time after driving off a ledge), a second press with the controls past the dodge deadzone
+ *   flips the car toward `(-pitch, yaw + roll)` with a 500 UU/s impulse scaled by speed, 0.65 s of
+ *   torque and the fall damped; with them inside it, a double jump.
+ * - **Air control**: Delegates rotation to `stepRotation` (RocketSim 120 Hz air torque/damping),
+ *   with pitch locked for 0.3 s after a flip.
  */
 export class RocketFlightModel implements FlightModel {
   readonly id = 'rocket-flight';
@@ -178,10 +221,13 @@ export class RocketFlightModel implements FlightModel {
     const gas = clamp01(input.gas);
     const brake = clamp01(input.brake);
     const steer = clamp1(input.steer);
-    const stickY = clamp1(input.stickY);
     const jumpPressed = input.jump && !state.prevJumpDown;
     state.prevJumpDown = input.jump;
     const dodgeDz = input.dodgeDeadzone ?? FLIGHT.defaultDodgeDeadzone;
+
+    // The handbrake is analog in the game: it takes 0.2 s to come on and 0.5 s to go.
+    const hbHeld = clamp01(input.handbrake ?? 0) > 0.05;
+    state.handbrakeVal = clamp01(state.handbrakeVal + (hbHeld ? FLIGHT.handbrakeRise : -FLIGHT.handbrakeFall) * dt);
 
     const prevY = state.pos[1];
 
@@ -193,14 +239,14 @@ export class RocketFlightModel implements FlightModel {
       state.jumpHoldTime = 0;
       state.hasFlip = true;
       state.flipTimer = FLIGHT.doubleJumpWindowSec;
-      state.vel[1] = FLIGHT.jumpImmediateForce;
+      pushAlongUp(state, FLIGHT.jumpImmediateForce);
       state.lastAction = 'jump';
     }
 
     if (state.grounded) {
       this.stepGround(state, gas, brake, steer, boost, platforms, dt);
     } else {
-      this.stepAir(state, input, boost, gas - brake, steer, stickY, jumpPressed, dodgeDz, platforms, prevY, dt);
+      this.stepAir(state, input, boost, gas - brake, jumpPressed, dodgeDz, platforms, prevY, dt);
     }
   }
 
@@ -218,7 +264,7 @@ export class RocketFlightModel implements FlightModel {
     let yawDeg = pyr.yaw;
 
     // Forward horizontal unit vector in Three.js (`qFromPYR` yaw > 0 turns nose toward -X)
-    const hr = yawDeg * RAD;
+    let hr = yawDeg * RAD;
     let fx = -Math.sin(hr);
     let fz = Math.cos(hr);
     let rx = -Math.cos(hr); // car right = body -X
@@ -226,47 +272,72 @@ export class RocketFlightModel implements FlightModel {
 
     let vFwd = state.vel[0] * fx + state.vel[2] * fz;
     let vRight = state.vel[0] * rx + state.vel[2] * rz;
+    const absFwd = Math.abs(vFwd);
+    const hb = state.handbrakeVal;
 
-    // Speed-sensitive steering (reverses steering direction when driving backward, just like RL)
-    const speedFrac = Math.min(1, Math.abs(vFwd) / (FLIGHT.maxThrottleSpeed * 0.45));
-    if (Math.abs(steer) > 1e-3 && speedFrac > 0.02) {
-      const dirSign = vFwd >= -0.2 ? 1 : -1;
-      const highSpeedDamp = 1 - 0.35 * Math.min(1, Math.abs(vFwd) / FLIGHT.maxSpeed);
-      yawDeg += steer * dirSign * FLIGHT.steerRate * (0.35 + 0.65 * speedFrac) * highSpeedDamp * DEG * dt;
-      const nhr = yawDeg * RAD;
-      fx = -Math.sin(nhr);
-      fz = Math.cos(nhr);
-      rx = -Math.cos(nhr);
-      rz = -Math.sin(nhr);
-    }
+    // Sideways slip, as RocketSim's friction curve input: the share of the wheels' motion that is sideways.
+    const slipOf = (fwd: number, right: number) => (Math.abs(right) > FLIGHT.slipMinSpeed ? Math.abs(right) / (Math.abs(right) + Math.abs(fwd)) : 0);
+    const slip = slipOf(vFwd, vRight);
 
-    // Throttle, braking, reverse, coasting, and ground boost
-    const netDrive = gas - brake;
-    if (boost > 0) {
-      vFwd += FLIGHT.boostAccelGround * boost * dt;
-    }
-    if (netDrive > 0.01) {
-      if (vFwd < 0) {
-        vFwd = Math.min(0, vFwd + FLIGHT.brakeAccel * netDrive * dt);
-      } else if (vFwd < FLIGHT.maxThrottleSpeed) {
-        vFwd = Math.min(FLIGHT.maxThrottleSpeed, vFwd + FLIGHT.throttleAccel * netDrive * dt);
-      }
-    } else if (netDrive < -0.01) {
-      const mag = -netDrive;
-      if (vFwd > 0) {
-        vFwd = Math.max(0, vFwd - FLIGHT.brakeAccel * mag * dt);
+    // Throttle, brake and reverse (`_UpdateWheels`). Boost holds the throttle fully on.
+    const throttle = boost > 0 ? 1 : gas - brake;
+    let engine = throttle;
+    let brakeAmt = 0;
+    if (hb <= 0) {
+      if (Math.abs(throttle) >= FLIGHT.throttleDeadzone) {
+        if (absFwd > FLIGHT.stoppingSpeed && Math.sign(throttle) !== Math.sign(vFwd)) {
+          // Driving against the motion is a full brake, with no drive until the car has stopped.
+          brakeAmt = 1;
+          engine = 0;
+        }
       } else {
-        vFwd = Math.max(-FLIGHT.maxReverseSpeed, vFwd - FLIGHT.throttleAccel * 0.85 * mag * dt);
+        // Coasting: a light brake, a full one when nearly stopped.
+        engine = 0;
+        brakeAmt = absFwd < FLIGHT.stoppingSpeed ? 1 : FLIGHT.coastingBrake;
       }
-    } else if (boost <= 0) {
-      // Passive coasting deceleration
-      const dec = FLIGHT.coastDecel * dt;
+    }
+    // With the handbrake on, the drive and the brake lose their grip in proportion to the slide.
+    const longFriction = hb > 0 ? (FLIGHT.handbrakeLongFriction[0] + (FLIGHT.handbrakeLongFriction[1] - FLIGHT.handbrakeLongFriction[0]) * slip - 1) * hb + 1 : 1;
+    const driveScale = curveAt(FLIGHT.driveTorqueCurve, absFwd);
+    vFwd += engine * FLIGHT.throttleAccel * driveScale * longFriction * dt;
+    if (brakeAmt > 0) {
+      const dec = brakeAmt * FLIGHT.brakeAccel * longFriction * dt;
       if (Math.abs(vFwd) <= dec) vFwd = 0;
       else vFwd -= Math.sign(vFwd) * dec;
     }
+    if (boost > 0) vFwd += FLIGHT.boostAccelGround * dt;
 
-    vFwd = Math.max(-FLIGHT.maxReverseSpeed, Math.min(FLIGHT.maxSpeed, vFwd));
-    vRight *= Math.max(0, 1 - FLIGHT.lateralGrip * dt);
+    // The velocity stays put in the world while the car turns under it.
+    const wx = fx * vFwd + rx * vRight;
+    const wz = fz * vFwd + rz * vRight;
+
+    // Steering: the front wheels turn by the angle the speed allows, further with the handbrake,
+    // and the car turns about its wheelbase. Reversing turns it the other way, as in the game.
+    if (Math.abs(steer) > 1e-3 && Math.abs(vFwd) > 1e-6) {
+      let steerAngle = curveAt(FLIGHT.steerCurve, absFwd);
+      if (hb > 0) steerAngle += (curveAt(FLIGHT.powerslideSteerCurve, absFwd) - steerAngle) * hb;
+      const yawRate = (vFwd * Math.tan(steerAngle * steer)) / FLIGHT.wheelbase;
+      yawDeg += yawRate * DEG * dt;
+      hr = yawDeg * RAD;
+      fx = -Math.sin(hr);
+      fz = Math.cos(hr);
+      rx = -Math.cos(hr);
+      rz = -Math.sin(hr);
+    }
+    vFwd = wx * fx + wz * fz;
+    vRight = wx * rx + wz * rz;
+
+    // Sideways friction: each tick the tyres take out the slide, all of it when there is little,
+    // a fifth of it in a full slide, and a tenth of that with the handbrake fully on.
+    let latFriction = 1 - (1 - FLIGHT.latFrictionAtSlip) * slipOf(vFwd, vRight);
+    if (hb > 0) latFriction *= (FLIGHT.handbrakeLatFriction - 1) * hb + 1;
+    vRight *= 1 - latFriction;
+
+    const sp = Math.hypot(vFwd, vRight);
+    if (sp > FLIGHT.maxSpeed) {
+      const k = FLIGHT.maxSpeed / sp;
+      vFwd *= k; vRight *= k;
+    }
 
     state.vel[0] = fx * vFwd + rx * vRight;
     state.vel[1] = 0;
@@ -298,18 +369,18 @@ export class RocketFlightModel implements FlightModel {
     input: FlightInput,
     boost: number,
     throttle: number,
-    steer: number,
-    stickY: number,
     jumpPressed: boolean,
     dodgeDz: number,
     platforms: readonly RingPlatform[],
     prevY: number,
     dt: number,
   ): void {
-    // 1. Continue 1st-jump hold acceleration up to 0.20 s
+    // 1. The 1st jump's push: always for 0.025 s (at 62 %), then while held, up to 0.2 s.
     if (state.jumpHolding) {
-      if (input.jump && state.jumpHoldTime < FLIGHT.jumpHoldMaxSec) {
-        state.vel[1] += FLIGHT.jumpHoldAccel * dt;
+      const t = state.jumpHoldTime;
+      if (t < FLIGHT.jumpMinSec || (input.jump && t < FLIGHT.jumpHoldMaxSec)) {
+        const scale = t < FLIGHT.jumpMinSec ? FLIGHT.jumpPreMinScale : 1;
+        pushAlongUp(state, FLIGHT.jumpHoldAccel * scale * dt);
         state.jumpHoldTime += dt;
       } else {
         state.jumpHolding = false;
@@ -319,89 +390,40 @@ export class RocketFlightModel implements FlightModel {
       if (state.flipTimer <= 0) state.hasFlip = false;
     }
 
-    // 2. Handle 2nd Jump (Double Jump) or Directional Flip / Dodge
+    // 2. Second press: a flip toward the controls past the dodge deadzone, else a double jump.
     if (jumpPressed && state.hasFlip && !state.jumpHolding && state.flipTimer > 0) {
       state.hasFlip = false;
-      const stickMag = Math.hypot(steer, stickY);
-      if (stickMag < dodgeDz) {
-        // Double Jump!
-        state.vel[1] += FLIGHT.jumpImmediateForce;
+      const inputMagnitude = Math.abs(clamp1(input.yaw)) + Math.abs(clamp1(input.pitch)) + Math.abs(clamp1(input.roll));
+      if (inputMagnitude < dodgeDz) {
+        // Double jump: the same impulse as the 1st, along the car's up.
+        pushAlongUp(state, FLIGHT.jumpImmediateForce);
         state.lastAction = 'double_jump';
       } else {
-        // Directional Flip / Dodge!
-        const nf = stickY / stickMag; // +1 = front flip, -1 = back flip
-        const ns = steer / stickMag;  // +1 = right side flip, -1 = left side flip
-        const q = stateQuat(state.rot);
-        const nose = qRotate(q, [0, 0, 1]);
-        const hLen = Math.hypot(nose[0], nose[2]);
-        const hx = hLen > 1e-4 ? nose[0] / hLen : 0;
-        const hz = hLen > 1e-4 ? nose[2] / hLen : 1;
-        // Right vector in horizontal plane (cross(up, forward) -> [-hz, 0, hx] wait: body -X when nose=+Z is (-1,0,0) = (-hz, 0, hx))
-        const rx = -hz;
-        const rz = hx;
-
-        // Horizontal dodge impulse along (forward * nf + right * ns)
-        const dirX = hx * nf + rx * ns;
-        const dirZ = hz * nf + rz * ns;
-        state.vel[0] += dirX * FLIGHT.dodgeImpulse;
-        state.vel[2] += dirZ * FLIGHT.dodgeImpulse;
-        // Rocket League vertical velocity kill on flip (stabilizes drop during dodge)
-        state.vel[1] = state.vel[1] < 0 ? state.vel[1] * 0.15 : state.vel[1] * 0.65;
-
+        const dir = flipDirection(input.pitch, input.yaw, input.roll);
         state.flipActiveTime = FLIGHT.flipDurationSec;
-        state.flipDir = [nf, ns];
+        state.flipPitchLock = FLIGHT.flipDurationSec + FLIGHT.flipPitchLockExtraSec;
+        state.flipDir = dir ?? [0, 0];
         state.lastAction = 'flip';
+        if (dir) this.dodgeImpulse(state, dir);
       }
     }
 
-    // 3. Rotation: active flip torque OR normal RocketSim air control
-    if (state.flipActiveTime > 0) {
-      const elapsed = FLIGHT.flipDurationSec - state.flipActiveTime;
+    // 3. Rotation: the flip's torque in the car's frame, or air control with pitch locked after a flip.
+    const flipping = state.flipActiveTime > 0;
+    if (flipping) {
       state.flipActiveTime = Math.max(0, state.flipActiveTime - dt);
-      const [nf, ns] = state.flipDir;
-      if (elapsed < FLIGHT.flipTorqueSec) {
-        // Apply body-frame flip angular velocity (supports flip-cancel if player pulls opposite pitch!)
-        const cancelPitch = Math.sign(input.pitch) === Math.sign(nf) && Math.abs(input.pitch) > 0.5 ? 0.25 : 1;
-        const q = stateQuat(state.rot);
-        const bodyRight = qRotate(q, [-1, 0, 0]); // pitch axis
-        const bodyFwd = qRotate(q, [0, 0, 1]);    // roll axis
-        // Front flip (nf > 0) pitches nose down (-pitch); right flip (ns > 0) rolls right (+roll)
-        const pRate = -nf * 9.8 * cancelPitch;
-        const rRate = ns * 11.2;
-        const targetWx = bodyRight[0] * pRate + bodyFwd[0] * rRate;
-        const targetWy = bodyRight[1] * pRate + bodyFwd[1] * rRate;
-        const targetWz = bodyRight[2] * pRate + bodyFwd[2] * rRate;
-        const blend = Math.min(1, 22 * dt);
-        state.rot[4] += (targetWx - state.rot[4]) * blend;
-        state.rot[5] += (targetWy - state.rot[5]) * blend;
-        state.rot[6] += (targetWz - state.rot[6]) * blend;
-        // Cap flip angular speed and integrate orientation using exponential map
-        let ax = state.rot[4], ay = state.rot[5], az = state.rot[6];
-        const sp = Math.hypot(ax, ay, az);
-        if (sp > FLIGHT.flipMaxAngSpeed) {
-          const k = FLIGHT.flipMaxAngSpeed / sp;
-          ax *= k; ay *= k; az *= k;
-          state.rot[4] = ax; state.rot[5] = ay; state.rot[6] = az;
-        }
-        if (sp > 1e-9) {
-          const useSp = Math.min(sp, FLIGHT.flipMaxAngSpeed);
-          const half = useSp * dt * 0.5;
-          const k = Math.sin(half) / useSp;
-          const dx = ax * k, dy = ay * k, dz = az * k, dw = Math.cos(half);
-          const [x, y, z, w] = q;
-          const nx = dw * x + dx * w + dy * z - dz * y;
-          const ny = dw * y - dx * z + dy * w + dz * x;
-          const nz = dw * z + dx * y - dy * x + dz * w;
-          const nw = dw * w - dx * x - dy * y - dz * z;
-          const n = 1 / Math.hypot(nx, ny, nz, nw);
-          state.rot[0] = nx * n; state.rot[1] = ny * n; state.rot[2] = nz * n; state.rot[3] = nw * n;
-        }
-      } else {
-        // Tail end of flip smoothly returns control to normal RocketSim damping
-        stepRotation(state.rot, input.pitch, input.yaw, input.roll, dt);
-      }
+    }
+    if (state.flipPitchLock > 0) state.flipPitchLock = Math.max(0, state.flipPitchLock - dt);
+    const [df, ds] = state.flipDir;
+    if (flipping && (df !== 0 || ds !== 0)) {
+      // Flip cancel: pitch against the flip takes that much out of its pitch torque.
+      let pitchScale = 1;
+      const pitch = clamp1(input.pitch);
+      if (df !== 0 && pitch !== 0 && Math.sign(df) === Math.sign(pitch)) pitchScale = 1 - Math.abs(pitch);
+      this.applyFlipTorque(state, df * FLIGHT.flipTorquePitch * pitchScale, ds * FLIGHT.flipTorqueRoll, dt);
     } else {
-      stepRotation(state.rot, input.pitch, input.yaw, input.roll, dt);
+      const pitchIn = state.flipPitchLock > 0 ? 0 : input.pitch;
+      stepRotation(state.rot, pitchIn, input.yaw, input.roll, dt);
     }
 
     // 4. Aerial translation: world gravity, plus nose-axis boost and throttle.
@@ -416,6 +438,14 @@ export class RocketFlightModel implements FlightModel {
       vx += nose[0] * dv;
       vy += nose[1] * dv;
       vz += nose[2] * dv;
+    }
+
+    // The fall is damped through a flip: from 0.15 s, always until 0.21 s and then only while falling.
+    if (flipping) {
+      const t = FLIGHT.flipDurationSec - state.flipActiveTime;
+      if (t >= FLIGHT.flipZDampStartSec && (vy < 0 || t < FLIGHT.flipZDampEndSec)) {
+        vy *= Math.pow(1 - FLIGHT.flipZDamp, dt / DT);
+      }
     }
 
     const sp = Math.hypot(vx, vy, vz);
@@ -443,6 +473,8 @@ export class RocketFlightModel implements FlightModel {
         state.hasFlip = true;
         state.flipTimer = Infinity;
         state.flipActiveTime = 0;
+        state.flipPitchLock = 0;
+        state.flipDir = [0, 0];
         const flatQ = qFromPYR(0, pyrFromQ(q).yaw, 0);
         // Record the pose and spin the deck was hit with before the wheels take over.
         state.landSeq++;
@@ -453,6 +485,62 @@ export class RocketFlightModel implements FlightModel {
         state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
         state.lastAction = 'land';
       }
+    }
+  }
+
+  /**
+   * The flip's impulse: 500 UU/s along its direction over the ground, more sideways and backwards
+   * the faster the car already goes (RocketSim after RLUtilities' dodge).
+   */
+  private dodgeImpulse(state: FlightState, dir: [number, number]): void {
+    const q = stateQuat(state.rot);
+    const nose = qRotate(q, [0, 0, 1]);
+    const hLen = Math.hypot(nose[0], nose[2]);
+    const hx = hLen > 1e-4 ? nose[0] / hLen : 0;
+    const hz = hLen > 1e-4 ? nose[2] / hLen : 1;
+    const rx = -hz; // car right over the ground
+    const rz = hx;
+    const forwardSpeed = state.vel[0] * nose[0] + state.vel[1] * nose[1] + state.vel[2] * nose[2];
+    const ratio = Math.abs(forwardSpeed) / FLIGHT.maxSpeed;
+    const backwards = Math.abs(forwardSpeed) < FLIGHT.flipBackwardSpeedThreshold ? dir[0] < 0 : (dir[0] >= 0) !== (forwardSpeed >= 0);
+    const maxScaleX = backwards ? FLIGHT.flipBackwardMaxSpeedScale : FLIGHT.flipForwardMaxSpeedScale;
+    let dvF = dir[0] * FLIGHT.dodgeImpulse * ((maxScaleX - 1) * ratio + 1);
+    const dvS = dir[1] * FLIGHT.dodgeImpulse * ((FLIGHT.flipSideMaxSpeedScale - 1) * ratio + 1);
+    if (backwards) dvF *= FLIGHT.flipBackwardScale;
+    state.vel[0] += hx * dvF + rx * dvS;
+    state.vel[2] += hz * dvF + rz * dvS;
+  }
+
+  /**
+   * The flip's torque: angular acceleration about the car's axles (pitch, nose down for a front
+   * flip) and about its nose (roll, right side down for a right flip), with no air damping, capped
+   * at the car's 5.5 rad/s, and the pose integrated as `stepRotation` does.
+   */
+  private applyFlipTorque(state: FlightState, pitchAccel: number, rollAccel: number, dt: number): void {
+    const q = stateQuat(state.rot);
+    const bodyX = qRotate(q, [1, 0, 0]); // pitch axis: positive tips the nose down (see physics.ts)
+    const bodyZ = qRotate(q, [0, 0, 1]); // roll axis: positive rolls right
+    let ax = state.rot[4] + (bodyX[0] * pitchAccel + bodyZ[0] * rollAccel) * dt;
+    let ay = state.rot[5] + (bodyX[1] * pitchAccel + bodyZ[1] * rollAccel) * dt;
+    let az = state.rot[6] + (bodyX[2] * pitchAccel + bodyZ[2] * rollAccel) * dt;
+    const sp2 = ax * ax + ay * ay + az * az;
+    if (sp2 > MAX_ANG_SPEED * MAX_ANG_SPEED) {
+      const k = MAX_ANG_SPEED / Math.sqrt(sp2);
+      ax *= k; ay *= k; az *= k;
+    }
+    state.rot[4] = ax; state.rot[5] = ay; state.rot[6] = az;
+    const sp = Math.sqrt(ax * ax + ay * ay + az * az);
+    if (sp > 1e-9) {
+      const half = sp * dt * 0.5;
+      const k = Math.sin(half) / sp;
+      const dx = ax * k, dy = ay * k, dz = az * k, dw = Math.cos(half);
+      const [x, y, z, w] = q;
+      const nx = dw * x + dx * w + dy * z - dz * y;
+      const ny = dw * y - dx * z + dy * w + dz * x;
+      const nz = dw * z + dx * y - dy * x + dz * w;
+      const nw = dw * w - dx * x - dy * y - dz * z;
+      const n = 1 / Math.hypot(nx, ny, nz, nw);
+      state.rot[0] = nx * n; state.rot[1] = ny * n; state.rot[2] = nz * n; state.rot[3] = nw * n;
     }
   }
 }

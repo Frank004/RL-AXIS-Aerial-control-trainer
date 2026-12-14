@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOOST_MIN_TIME } from '../src/core/boost.ts';
-import { DT, TICK_RATE } from '../src/core/physics.ts';
+import { DT, MAX_ANG_SPEED, TICK_RATE, stateQuat } from '../src/core/physics.ts';
+import { DEG, pyrFromQ, qRotate } from '../src/core/math.ts';
 import {
   PLATFORM_GEOM,
   FLIGHT,
@@ -13,6 +14,9 @@ import {
   formatRingsTime,
   getRingsCourse,
   makeFlightState,
+  RL_SCALE,
+  curveAt,
+  type FlightState,
   platformUnder,
   resolveRingImpacts,
   speedOf,
@@ -236,26 +240,157 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(s.vel[1]).toBeGreaterThan(vyBeforeDouble + FLIGHT.jumpImmediateForce * 0.8);
   });
 
-  it('2nd jump with stick beyond dodgeDeadzone executes a directional flip with impulse and rotation', () => {
+  it('2nd jump with the controls beyond the dodge deadzone flips the car toward (-pitch, yaw + roll), with impulse and torque', () => {
     const model = new RocketFlightModel();
     const s = makeFlightState([0, 30, 0], [0, -12, 10], [0, 0, 0, 1], false);
     s.jumped = true;
     s.hasFlip = true;
     s.flipTimer = 1.0;
 
-    // Front flip (stickY = +1 >= 0.5 dodge deadzone)
-    model.step(s, { ...NEUTRAL, stickY: 1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
+    // Front flip: stick forward is pitch -1 (nose down), so the flip goes forward.
+    model.step(s, { ...NEUTRAL, pitch: -1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
     expect(s.lastAction).toBe('flip');
     expect(s.hasFlip).toBe(false);
+    expect(s.flipDir).toEqual([1, 0]);
     expect(s.flipActiveTime).toBeGreaterThan(0.5);
-    // Forward dodge impulse increases +Z velocity and cancels steep downward fall
-    expect(s.vel[2]).toBeGreaterThan(10 + FLIGHT.dodgeImpulse * 0.85);
-    expect(s.vel[1]).toBeGreaterThan(-4);
+    // The 500 UU/s forward impulse, unscaled at low speed; the fall is not touched on the first tick.
+    expect(s.vel[2]).toBeCloseTo(10 + FLIGHT.dodgeImpulse - 0 + 0, 0);
+    expect(s.vel[1]).toBeCloseTo(-12 - FLIGHT.gravity * DT, 5);
 
-    // Advance 20 ticks -> strong flip angular velocity builds up
-    for (let i = 0; i < 20; i++) model.step(s, NEUTRAL, [], DT);
-    const angSpd = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
-    expect(angSpd).toBeGreaterThan(6);
+    // The torque takes the car to the 5.5 rad/s cap within a few ticks, nose going down.
+    for (let i = 0; i < 6; i++) model.step(s, NEUTRAL, [], DT);
+    expect(Math.hypot(s.rot[4], s.rot[5], s.rot[6])).toBeCloseTo(MAX_ANG_SPEED, 6);
+    expect(qRotate(stateQuat(s.rot), [0, 0, 1])[1]).toBeLessThan(-0.05);
+
+    // From 0.15 s into the flip the fall is damped 35 % a tick.
+    while (FLIGHT.flipDurationSec - s.flipActiveTime < FLIGHT.flipZDampStartSec) model.step(s, NEUTRAL, [], DT);
+    const vyBefore = s.vel[1];
+    model.step(s, NEUTRAL, [], DT);
+    expect(s.vel[1]).toBeCloseTo((vyBefore - FLIGHT.gravity * DT) * (1 - FLIGHT.flipZDamp), 6);
+  });
+
+  it('a held air roll alone gives a side flip, a directional roll adds to it, and a neutral stick with nothing held is a double jump', () => {
+    const model = new RocketFlightModel();
+    const flipFrom = (input: Partial<FlightInput>) => {
+      const s = makeFlightState([0, 30, 0], [0, 0, 0], [0, 0, 0, 1], false);
+      s.jumped = true; s.hasFlip = true; s.flipTimer = 1.0;
+      model.step(s, { ...NEUTRAL, ...input, jump: true, dodgeDeadzone: 0.5 }, [], DT);
+      return s;
+    };
+    // Air Roll held turns stick X into roll (processInput): that is still a right side flip.
+    const rollOnly = flipFrom({ roll: 1 });
+    expect(rollOnly.lastAction).toBe('flip');
+    expect(rollOnly.flipDir).toEqual([0, 1]);
+    expect(rollOnly.vel[0]).toBeLessThan(-FLIGHT.dodgeImpulse * 0.99); // car right = -X
+    // Yaw and roll add up, pitch gives the forward part: a diagonal flip.
+    const diag = flipFrom({ pitch: -0.7, yaw: 0.35, roll: 0.35 });
+    expect(diag.flipDir[0]).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(diag.flipDir[1]).toBeCloseTo(Math.SQRT1_2, 6);
+    // Nothing on the controls: a double jump along the car's up.
+    const dj = flipFrom({});
+    expect(dj.lastAction).toBe('double_jump');
+    expect(dj.vel[1]).toBeCloseTo(FLIGHT.jumpImmediateForce - FLIGHT.gravity * DT, 5);
+    // A back flip at speed gets the 2.5x scaling and the 16/15 extra.
+    const s = makeFlightState([0, 30, 0], [0, 0, FLIGHT.maxSpeed], [0, 0, 0, 1], false);
+    s.jumped = true; s.hasFlip = true; s.flipTimer = 1.0;
+    model.step(s, { ...NEUTRAL, pitch: 1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
+    expect(s.flipDir).toEqual([-1, 0]);
+    expect(FLIGHT.maxSpeed - s.vel[2]).toBeCloseTo(FLIGHT.dodgeImpulse * FLIGHT.flipBackwardMaxSpeedScale * FLIGHT.flipBackwardScale, 4);
+  });
+
+  it('flip cancel takes the pitch out of a front flip, and pitch stays locked 0.3 s after the torque', () => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, 60, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    s.jumped = true; s.hasFlip = true; s.flipTimer = 1.0;
+    model.step(s, { ...NEUTRAL, pitch: -1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
+    // Pulling back fully cancels the flip's torque: only the first tick's spin stays, undamped.
+    const oneTick = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    expect(oneTick).toBeCloseTo(FLIGHT.flipTorquePitch * DT, 6);
+    for (let i = 0; i < 10; i++) model.step(s, { ...NEUTRAL, pitch: 1 }, [], DT);
+    expect(Math.hypot(s.rot[4], s.rot[5], s.rot[6])).toBeCloseTo(oneTick, 6);
+    // After the torque window pitch input does nothing for 0.3 s, then works again.
+    while (s.flipActiveTime > 0) model.step(s, NEUTRAL, [], DT);
+    expect(s.flipPitchLock).toBeCloseTo(FLIGHT.flipPitchLockExtraSec, 2);
+    const locked = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    model.step(s, { ...NEUTRAL, pitch: 1 }, [], DT);
+    const lockedAfter = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    expect(lockedAfter).toBeLessThanOrEqual(locked); // damping only
+    while (s.flipPitchLock > 0) model.step(s, NEUTRAL, [], DT);
+    const free = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    model.step(s, { ...NEUTRAL, pitch: -1 }, [], DT); // with the flip: full torque, no pitch damping
+    expect(Math.hypot(s.rot[4], s.rot[5], s.rot[6])).toBeGreaterThan(free + 0.05);
+  });
+
+  it('drives like RocketSim: throttle to 1410, full brake against the motion, reverse on the same curve, coasting at 15 %', () => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, -20], [0, 0, 0], [0, 0, 0, 1], true);
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
+    // Full throttle from rest: 1600 UU/s² at first, nothing left at 1410.
+    model.step(s, { ...NEUTRAL, gas: 1 }, [wide], DT);
+    expect(s.vel[2]).toBeCloseTo(FLIGHT.throttleAccel * DT, 6);
+    for (let i = 0; i < TICK_RATE * 6; i++) model.step(s, { ...NEUTRAL, gas: 1 }, [wide], DT);
+    expect(s.vel[2]).toBeGreaterThan(FLIGHT.maxThrottleSpeed * 0.985);
+    expect(s.vel[2]).toBeLessThanOrEqual(FLIGHT.maxThrottleSpeed + 1e-6);
+    // Brake against the motion: 3500 UU/s² and no drive until stopped.
+    const v0 = s.vel[2];
+    model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT);
+    expect(v0 - s.vel[2]).toBeCloseTo(FLIGHT.brakeAccel * DT, 6);
+    let ticks = 0;
+    while (s.vel[2] > 0 && ticks < 200) { model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT); ticks++; }
+    expect(ticks * DT).toBeCloseTo(v0 / FLIGHT.brakeAccel, 1);
+    // Stopped, the brake drives in reverse on the same curve, to the same 1410.
+    for (let i = 0; i < TICK_RATE * 6; i++) model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT);
+    expect(-s.vel[2]).toBeGreaterThan(FLIGHT.maxThrottleSpeed * 0.985);
+    // Coasting: 15 % of the brake, then a full stop under 25 UU/s.
+    const vr = s.vel[2];
+    model.step(s, NEUTRAL, [wide], DT);
+    expect(s.vel[2] - vr).toBeCloseTo(FLIGHT.brakeAccel * FLIGHT.coastingBrake * DT, 6);
+    for (let i = 0; i < TICK_RATE * 20; i++) model.step(s, NEUTRAL, [wide], DT);
+    expect(s.vel[2]).toBe(0);
+  });
+
+  it('steers by the speed curve about the wheelbase, the other way in reverse, and holds the line with no slide', () => {
+    const model = new RocketFlightModel();
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
+    const v = 1000 * RL_SCALE;
+    const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, v], [0, 0, 0, 1], true);
+    model.step(s, { ...NEUTRAL, gas: 1, steer: 1 }, [wide], DT);
+    const v1 = v + FLIGHT.throttleAccel * curveAt(FLIGHT.driveTorqueCurve, v) * DT; // the drive goes in first
+    const yawRate = (v1 * Math.tan(0.18203)) / FLIGHT.wheelbase;
+    expect(pyrFromQ(stateQuat(s.rot)).yaw).toBeCloseTo(yawRate * DEG * DT, 3);
+    expect(s.vel[0]).toBeLessThan(0); // nose turned right (-X) and the tyres took the velocity with it
+    const r = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, -v], [0, 0, 0, 1], true);
+    model.step(r, { ...NEUTRAL, brake: 1, steer: 1 }, [wide], DT);
+    expect(pyrFromQ(stateQuat(r.rot)).yaw).toBeLessThan(0);
+    // Standing still the wheels turn nothing.
+    const still = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, 0], [0, 0, 0, 1], true);
+    model.step(still, { ...NEUTRAL, steer: 1 }, [wide], DT);
+    expect(pyrFromQ(stateQuat(still.rot)).yaw).toBeCloseTo(0, 12);
+  });
+
+  it('the handbrake comes on at 5/s and off at 2/s, widens the steering and lets the car slide sideways', () => {
+    const model = new RocketFlightModel();
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
+    const v = 1000 * RL_SCALE;
+    const grip = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, v], [0, 0, 0, 1], true);
+    const slide = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, v], [0, 0, 0, 1], true);
+    for (let i = 0; i < 30; i++) {
+      model.step(grip, { ...NEUTRAL, gas: 1, steer: 1 }, [wide], DT);
+      model.step(slide, { ...NEUTRAL, gas: 1, steer: 1, handbrake: 1 }, [wide], DT);
+    }
+    expect(slide.handbrakeVal).toBeCloseTo(1, 6); // 0.2 s to full
+    const yawG = pyrFromQ(stateQuat(grip.rot)).yaw, yawS = pyrFromQ(stateQuat(slide.rot)).yaw;
+    expect(yawS).toBeGreaterThan(yawG * 1.3);
+    // Gripping, the velocity follows the nose; sliding, it lags behind it.
+    const angleOff = (st: FlightState) => {
+      const nose = qRotate(stateQuat(st.rot), [0, 0, 1]);
+      const sp = Math.hypot(st.vel[0], st.vel[2]);
+      return Math.acos((st.vel[0] * nose[0] + st.vel[2] * nose[2]) / sp) * DEG;
+    };
+    expect(angleOff(grip)).toBeLessThan(1);
+    expect(angleOff(slide)).toBeGreaterThan(8);
+    for (let i = 0; i < 30; i++) model.step(slide, { ...NEUTRAL, gas: 1 }, [wide], DT);
+    expect(slide.handbrakeVal).toBeCloseTo(0.5, 6); // 0.5 s to let go
   });
 
   it('applies RocketSim gravity, air boost, and air throttle, clamped to MAX_SPEED', () => {

@@ -40,10 +40,10 @@ export function showRingsSummary() {
 }
 
 /** Nothing pressed on the driving controls. */
-export const NEUTRAL_DRIVE: RingsControls = { gas: 0, brake: 0, jump: false, boost: 0 };
+export const NEUTRAL_DRIVE: RingsControls = { gas: 0, brake: 0, jump: false, boost: 0, handbrake: 0 };
 /** The driving controls are let go: the same slack as `isNeutral` gives the triggers. */
 export function driveNeutral(c: RingsControls): boolean {
-  return c.gas < 0.2 && c.brake < 0.2 && !c.jump && c.boost < 0.2;
+  return c.gas < 0.2 && c.brake < 0.2 && !c.jump && c.boost < 0.2 && c.handbrake < 0.2;
 }
 
 /** `drive`: what the driving controls read this frame, already neutral while play waits for them to be let go. */

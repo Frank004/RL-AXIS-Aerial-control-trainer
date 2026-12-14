@@ -57,9 +57,9 @@ const validProfile = () => ({
   version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, axisX: 2, axisY: 3,
   pad: {
     rollLeft: { kind: 'axis', index: 4, dir: -1 }, rollRight: { kind: 'axis', index: 5, dir: 1 }, airRoll: null, boost: { kind: 'button', index: 1 },
-    gas: { kind: 'button', index: 7 }, brake: { kind: 'button', index: 6 }, jump: { kind: 'button', index: 0 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 17 },
+    gas: { kind: 'button', index: 7 }, brake: { kind: 'button', index: 6 }, jump: { kind: 'button', index: 0 }, handbrake: { kind: 'button', index: 10 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 17 },
   },
-  keys: { rollLeft: 'KeyA', rollRight: 'KeyD', airRoll: null, boost: 'ShiftRight', gas: 'ArrowUp', brake: 'ArrowDown', jump: 'Space', pause: 'Escape', hint: 'F1' },
+  keys: { rollLeft: 'KeyA', rollRight: 'KeyD', airRoll: null, boost: 'ShiftRight', gas: 'ArrowUp', brake: 'ArrowDown', jump: 'Space', handbrake: 'ControlLeft', pause: 'Escape', hint: 'F1' },
 });
 const validStats = () => ({
   records: { 'easy:learn': { score: 812, date: '2026-01-05T10:00:00.000Z', seed: 42 }, 'hard:eval': { score: 1290, date: '2026-01-06T10:00:00.000Z', seed: 7 } },

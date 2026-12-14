@@ -70,7 +70,7 @@ the bundled assets and the contents of `public/`.
 
 ## Controls
 
-Defaults. These nine actions can be reassigned in Settings › Controls, on the controller
+Defaults. These ten actions can be reassigned in Settings › Controls, on the controller
 (buttons, triggers or any axis that is not the steering stick) and on the keyboard.
 
 | Action | Xbox | PS4 / PS5 | Keyboard |
@@ -82,6 +82,7 @@ Defaults. These nine actions can be reassigned in Settings › Controls, on the 
 | Gas / Throttle (Rings) | RT | R2 | W |
 | Brake / Reverse (Rings) | LT | L2 | S |
 | Jump / Flip (Rings) | A | ✕ | Space |
+| Powerslide / Drift (Rings) | LB | L1 | Shift |
 | Hint (Brief help mode) | Y | △ | H |
 | Pause | Menu | Options | Esc |
 
@@ -103,6 +104,8 @@ Things to know about the defaults:
 - W and S are both the default Gas and Brake keys and, always, pitch. On the keyboard in Rings,
   holding W accelerates and pushes the stick up at once; steer with the arrows, or give Gas and
   Brake other keys.
+- Powerslide shares the Air Roll button and key, as in Rocket League: on the ground it slides the
+  car, in the air it rolls it. Settings does not count that pair as a clash.
 - With Air Roll bound to the left Shift, the right Shift works too.
 - Y / △ is Hint during a round, next option in a menu and the camera switch in Rings. A / ✕ and
   B / ○ confirm and go back in menus whatever is bound to them for play.
@@ -164,6 +167,25 @@ docs/         assets, calibration, storage, security headers, HTML sinks, CI, pe
 - Pushing the stick up tips the nose down unless Invert pitch is on.
 - Both directional rolls held cancel out. A directional roll owns roll and leaves yaw on
   the stick, even if the Air Roll modifier is also held.
+- The Rings car drives, jumps and flips by RocketSim's rules (`src/core/rings/flight.ts`).
+  Throttle fades out along the drive curve to 1410 UU/s, in reverse too; gas against the motion
+  is a full brake (3500 UU/s²) until the car has stopped; coasting brakes at 15 % and stops the
+  car under 25 UU/s; boost adds its 991.67 UU/s² on the ground up to 2300. Steering follows the
+  speed curve about the Octane's wheelbase, so a stopped car does not turn and a reversing one
+  turns the other way. The handbrake (Powerslide) is analog, 0.2 s to come on and 0.5 s to let
+  go; it widens the steering and leaves most of the sideways slide in. A flip goes toward
+  `(-pitch, yaw + roll)`: a held Air Roll gives a side flip, a directional roll adds to it; the
+  impulse is 500 UU/s, more sideways and backwards the faster the car goes; the torque reaches
+  the 5.5 rad/s cap and lasts 0.65 s, with pitch locked 0.3 s more and the fall damped from
+  0.15 s; pitching against the flip cancels that much of it. There is no wall or ceiling: the
+  decks are flat, so wheel contact is all or nothing.
+- In Rings a landing counts on the tick the car reaches a deck, in whatever pose it arrives,
+  and the flight model puts it flat on its wheels there and then (`src/core/rings/flight.ts`).
+  What is drawn settles over the next frames instead (`src/core/rings/landing.ts`): the wheels
+  that reach the deck first hold the car up, the body tips down onto the others and sinks into
+  its springs, with the spring rate, the two damping ratios and the 12 UU of travel taken from
+  RocketSim's suspension setup. A car that lands on its roof rolls back over at the game's
+  auto-flip rate (0.4 s for a half turn) rather than staying there as in the game.
 
 ### Boost
 
