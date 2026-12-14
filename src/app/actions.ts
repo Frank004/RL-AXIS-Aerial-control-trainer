@@ -172,6 +172,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
+  sound: (el) => { store.prefs.sound = el.checked; store.savePrefs(); S.audio.setEnabled(el.checked); if (el.checked) S.audio.unlock(); },
   reduced: (el) => { store.prefs.reducedMotion = el.checked; store.savePrefs(); S.scene.motion = !el.checked; document.documentElement.classList.toggle('reduced', el.checked); },
   pyr: (el) => {
     const i = +el.dataset.i!;

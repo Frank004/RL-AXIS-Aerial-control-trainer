@@ -38,10 +38,11 @@ export interface RingsWorldLike {
   dispose(): void;
 }
 
-/** Replaceable parts, for tests only. The app passes none. */
+/** Replaceable parts and callbacks. The app passes event hooks; tests may also stand in for sim/world. */
 export interface RingsRuntimeParts {
   makeSim?: (cfg: RingsConfig) => RingsSim;
   makeWorld?: (scene: THREE.Scene) => RingsWorldLike;
+  onRingHit?: (impactSpeed: number) => void;
 }
 
 export interface RingsRuntime {
@@ -154,7 +155,9 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       }
 
       for (const ev of run.sim.drainEvents()) {
-        if (ev.type === 'level_clear') {
+        if (ev.type === 'ring_hit') {
+          parts.onRingHit?.(ev.impactSpeed);
+        } else if (ev.type === 'level_clear') {
           run.banner = { text: ev.title[getLang()], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
           run.bannerT = 2.4;
         } else if (ev.type === 'reset') {

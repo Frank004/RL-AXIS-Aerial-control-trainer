@@ -67,7 +67,7 @@ export function defaultProfile(): Profile {
 
 export interface Prefs {
   lang: Lang; car: CarKind; level: Level; guideMode: GuideMode;
-  reducedMotion: boolean; autoAdvance: boolean; briefDelaySec: number; practiceArrivalSec: number;
+  reducedMotion: boolean; sound: boolean; autoAdvance: boolean; briefDelaySec: number; practiceArrivalSec: number;
   /** Roll inputs the player actually uses; hints and generated rounds stick to these. */
   rolls: RollSet;
   /** Draw the see-through safe zone box around the car. */
@@ -103,7 +103,7 @@ export const RUN_KINDS: readonly RunKind[] = ['endless', 'touch', 'touchFree'];
 export const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
-  autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
+  sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1,
 });
@@ -199,6 +199,7 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     level: pick(LEVELS, get(raw, 'level'), d.level),
     guideMode: pick(GUIDE_MODES, get(raw, 'guideMode'), d.guideMode),
     reducedMotion: bool(get(raw, 'reducedMotion'), d.reducedMotion),
+    sound: bool(get(raw, 'sound'), d.sound),
     autoAdvance: bool(get(raw, 'autoAdvance'), d.autoAdvance),
     briefDelaySec: ranged(get(raw, 'briefDelaySec'), LIMITS.briefDelaySec, d.briefDelaySec),
     practiceArrivalSec: ranged(get(raw, 'practiceArrivalSec'), LIMITS.practiceArrivalSec, d.practiceArrivalSec),

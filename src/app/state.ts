@@ -6,6 +6,7 @@
  * This file holds data only: it imports types and the constructors of that data, never the DOM,
  * the renderer or another part of the app.
  */
+import type { AudioApi } from './audio.ts';
 import type { Scene3D } from './scene.ts';
 import type { StickWidget } from './stick.ts';
 import type { SettingsTab } from './ui-views.ts';
@@ -76,6 +77,8 @@ export interface AppState {
   /** Lifetime of this run of the app: its listeners, frames and timers end with it. */
   scope: Scope;
   scene: SceneApi;
+  /** Game sound effects (boost loop and ring collisions). */
+  audio: AudioApi;
   /** The Rings mode: its world, its run and its views, fetched when first needed. See rings/lazy.ts. */
   rings: LazyRings;
   screen: Screen;
@@ -117,10 +120,10 @@ export function freshGuide(): GuideState {
   return { shown: null, phase: 'rotate', lastSwitch: -999, next: 0, visible: false, hintUntil: -1, bestErr: 999, lastImprove: 0, ms: 0, plan: null };
 }
 
-function freshState(scope: Scope, scene: SceneApi, rings: LazyRings): AppState {
+function freshState(scope: Scope, scene: SceneApi, rings: LazyRings, audio: AudioApi): AppState {
   const pyr: [number, number, number] = [...POSE_LIBRARY[0].pyr];
   return {
-    scope, scene, rings,
+    scope, scene, audio, rings,
     screen: 'loading',
     overlays: [],
     settingsTab: 'gameplay',
@@ -155,8 +158,8 @@ function freshState(scope: Scope, scene: SceneApi, rings: LazyRings): AppState {
  */
 export let S!: AppState;
 
-/** Start from nothing: called once per app start, with the scope, the scene and the Rings mode that start made. */
-export function initState(scope: Scope, scene: SceneApi, rings: LazyRings): AppState {
-  S = freshState(scope, scene, rings);
+/** Start from nothing: called once per app start, with the scope, the scene, the Rings mode and the audio engine that start made. */
+export function initState(scope: Scope, scene: SceneApi, rings: LazyRings, audio: AudioApi): AppState {
+  S = freshState(scope, scene, rings, audio);
   return S;
 }

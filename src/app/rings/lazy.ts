@@ -16,8 +16,13 @@ import type { RingsRuntime } from './index.ts';
 
 export type RingsLoadState = 'idle' | 'loading' | 'ready' | 'failed';
 
+/** Optional callbacks the app wires into the Rings runtime once loaded. */
+export interface RingsHooks {
+  onRingHit?: (impactSpeed: number) => void;
+}
+
 /** Makes the mode for a scene, once its code is in. */
-export type RingsFactory = (scene: THREE.Scene) => RingsRuntime;
+export type RingsFactory = (scene: THREE.Scene, hooks?: RingsHooks) => RingsRuntime;
 /** Fetches the mode's code. */
 export type RingsLoader = () => Promise<RingsFactory>;
 
@@ -37,7 +42,7 @@ export interface LazyRings extends RingsRuntime {
  * `onChange` runs each time `state` changes, never after `dispose`. A fetch that ends after
  * `dispose` makes nothing: the factory is not called.
  */
-export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChange: () => void): LazyRings {
+export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChange: () => void, hooks?: RingsHooks): LazyRings {
   let rt: RingsRuntime | null = null;
   let state: RingsLoadState = 'idle';
   let pending: Promise<void> | null = null;
@@ -58,7 +63,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
       const mine = pending = new Promise<RingsFactory>((resolve) => { resolve(loader()); }).then(
         (make) => {
           if (disposed) return;
-          rt = make(scene);
+          rt = make(scene, hooks);
           pending = null;
           set('ready');
         },

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { manualFrames, trackListeners, type Frames } from './lifecycle-helpers.ts';
 import { createApp, type App } from '../../src/app/game.ts';
+import type { AudioApi } from '../../src/app/audio.ts';
 import { controller } from '../../src/app/controller.ts';
 import { createRingsRuntime, type RingsFrame, type RingsWorldLike } from '../../src/app/rings/index.ts';
 import type { RingsFactory } from '../../src/app/rings/lazy.ts';
@@ -65,8 +66,24 @@ const act = (section: string, name: string, v?: string) => $(section).querySelec
 const key = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
+function fakeAudio() {
+  const calls = { made: 0, dispose: 0, enabled: [] as boolean[], boost: [] as boolean[], ringHits: [] as (number | undefined)[] };
+  const make = (): AudioApi => {
+    calls.made++;
+    return {
+      setEnabled: (v) => { calls.enabled.push(v); },
+      unlock: () => {},
+      setBoost: (v) => { calls.boost.push(v); },
+      playRingHit: (speed) => { calls.ringHits.push(speed); },
+      dispose: () => { calls.dispose++; },
+    };
+  };
+  return { make, calls };
+}
+
 let frames: Frames;
 let scene: ReturnType<typeof fakeScene>;
+let audio: ReturnType<typeof fakeAudio>;
 let world: ReturnType<typeof fakeWorld>;
 /** Events the next Rings frame hands to the app, in place of the simulation's own. */
 let ringsEvents: RingsEvent[] = [];
@@ -80,9 +97,10 @@ let idle: Map<number, () => void>;
 const runIdle = () => { const due = [...idle.values()]; idle.clear(); for (const fn of due) fn(); };
 
 /** The Rings mode the app gets when its code "arrives": the real runtime over a stand-in world. */
-const ringsFactory: RingsFactory = (s) => {
+const ringsFactory: RingsFactory = (s, hooks) => {
   ringsMade++;
   return createRingsRuntime(s, {
+    ...hooks,
     makeWorld: () => world.world,
     makeSim: (cfg: RingsConfig) => {
       const sim = new RingsSim(cfg);
@@ -93,7 +111,7 @@ const ringsFactory: RingsFactory = (s) => {
   });
 };
 function makeApp(): App {
-  return createApp({ makeScene: scene.make, loadRings: () => ringsLoad() });
+  return createApp({ makeScene: scene.make, makeAudio: audio.make, loadRings: () => ringsLoad() });
 }
 /**
  * Start the app and let its models "load": it lands on the main menu. With `rings`, the idle
@@ -126,6 +144,7 @@ beforeEach(() => {
   ringsLoad = () => Promise.resolve(ringsFactory);
   ringsMade = 0;
   scene = fakeScene();
+  audio = fakeAudio();
   world = fakeWorld();
   ringsEvents = [];
   app = makeApp();
@@ -183,6 +202,7 @@ describe('app init and dispose', () => {
       expect(frames.queue.size, `frames after stop ${i + 1}`).toBe(0);
       app.dispose(); // twice: nothing more
       expect(scene.calls.dispose).toBe(i + 1);
+      expect(audio.calls.dispose).toBe(i + 1);
       expect(world.calls.dispose).toBe(i + 1);
       frames.step(3);
       expect(frames.queue.size).toBe(0);
@@ -495,6 +515,25 @@ describe('Rings from start to summary', () => {
     expect(store.stats.rings['endless:beach']).toBeDefined();
     act('summary', 'menu').click();
     expect(act('menu', 'rings').querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${formatRingsTime(640.5)}`);
+  });
+
+  it('plays ring collision sound on ring_hit events and drives boost audio while boosting', async () => {
+    await start();
+    act('menu', 'rings').click();
+    act('overlay', 'rings-go').click();
+    frames.step(2);
+
+    ringsEvents = [{ type: 'ring_hit', level: 1, ringIndex: 0, impactSpeed: 22.5 }];
+    frames.step();
+    expect(audio.calls.ringHits).toEqual([22.5]);
+
+    key('keydown', store.profile.keys.boost!);
+    frames.step(2);
+    expect(audio.calls.boost.at(-1)).toBe(true);
+
+    key('keyup', store.profile.keys.boost!);
+    frames.step(10);
+    expect(audio.calls.boost.at(-1)).toBe(false);
   });
 });
 

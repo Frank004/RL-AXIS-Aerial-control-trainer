@@ -140,6 +140,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field"><label>${t('set.guidePos')}</label><div class="ctl">${GUIDE_POS.map((v) => html`<button class="btn small${p.guidePos === v ? ' sel' : ''}" data-act="guide-pos" data-v="${v}" aria-pressed="${p.guidePos === v}">${t(`set.guidePos.${v}` as Key)}</button>`)}</div></div>
     <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
     <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
+    <div class="field"><label>${t('set.sound')}</label><div class="ctl">${check('sound', p.sound)}</div></div>
     <div class="field"><label>${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>`;
   // The controller's own name (`Gamepad.id`) is whatever the device reports: it is shown as text, cut to 60 characters.
   const deviceName = controller.deviceName();

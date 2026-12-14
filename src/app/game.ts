@@ -17,6 +17,7 @@
  * while running does nothing, and neither does a second `dispose`.
  */
 import { bindUi } from './actions.ts';
+import { createAudio, type AudioApi } from './audio.ts';
 import { controller } from './controller.ts';
 import { mount } from './dom.ts';
 import { startLoop } from './frame.ts';
@@ -48,6 +49,7 @@ export interface App {
 /** Replaceable parts, for tests only (no WebGL in a DOM test). The app passes none. */
 export interface AppParts {
   makeScene?: (canvas: HTMLCanvasElement) => SceneApi;
+  makeAudio?: () => AudioApi;
   /** Stands in for the `import()` of the Rings mode. */
   loadRings?: RingsLoader;
 }
@@ -110,21 +112,28 @@ export function createApp(parts: AppParts = {}): App {
       const canvas = $<HTMLCanvasElement>('scene');
       const scene = parts.makeScene ? parts.makeScene(canvas) : new Scene3D(canvas);
       scene.motion = !store.prefs.reducedMotion;
+      const audio = parts.makeAudio ? parts.makeAudio() : createAudio();
+      audio.setEnabled(store.prefs.sound);
       // When Rings arrives, or fails to, the setup overlay that is waiting for it is drawn again.
       const rings = createLazyRings(scene.scene, parts.loadRings ?? importRings, () => {
         if (S.rings !== rings || S.overlays[S.overlays.length - 1] !== 'rings') return;
         S.overlayShown = ''; // another card: focus goes to its first control
         renderOverlay();
+      }, {
+        onRingHit: (speed) => audio.playRingHit(speed),
       });
-      initState(run, scene, rings);
+      initState(run, scene, rings, audio);
       run.listen($('load-retry'), 'click', loadAll);
+      const unlockAudio = () => audio.unlock();
+      run.listen(window, 'pointerdown', unlockAudio, { passive: true });
+      run.listen(window, 'keydown', unlockAudio, { passive: true });
 
       const ui = $('ui');
       ui.dataset.screen = S.screen;
       bindUi(ui, run);
       // Losing focus, hiding the tab or unplugging the controller pauses and drops held inputs.
-      run.listen(window, 'blur', () => { controller.clear(); pause('pause.lost'); });
-      run.listen(document, 'visibilitychange', () => { if (document.hidden) { controller.clear(); pause('pause.lost'); } });
+      run.listen(window, 'blur', () => { controller.clear(); audio.setBoost(false); pause('pause.lost'); });
+      run.listen(document, 'visibilitychange', () => { if (document.hidden) { controller.clear(); audio.setBoost(false); pause('pause.lost'); } });
       warnOnSaveError(ui);
       controller.onDisconnect = () => pause('pause.disc');
       controller.onChange = () => {
@@ -147,6 +156,7 @@ export function createApp(parts: AppParts = {}): App {
       store.onSaveError = null;
       clearNotice($('ui'));
       S.rings.dispose();
+      S.audio.dispose();
       S.scene.dispose();
       resetPage();
     },

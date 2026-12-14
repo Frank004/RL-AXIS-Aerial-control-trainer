@@ -49,7 +49,7 @@ const session = (i: number, extra: Partial<SessionLog> = {}): SessionLog => ({
 const row = (score: number): BoardEntry => ({ score, waves: 7, level: 'hard', bestStreak: 3, date: '2026-02-01T00:00:00.000Z' });
 
 const validPrefs = () => ({
-  lang: 'es', car: 'box', level: 'hard', guideMode: 'eval', reducedMotion: true, autoAdvance: true, briefDelaySec: 2.5, practiceArrivalSec: 6,
+  lang: 'es', car: 'box', level: 'hard', guideMode: 'eval', reducedMotion: true, sound: false, autoAdvance: true, briefDelaySec: 2.5, practiceArrivalSec: 6,
   rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, guidePos: 'left', ballSkin: 'pr',
   endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20,
 });
@@ -100,7 +100,7 @@ describe('decodePrefs', () => {
   it('recovers each wrongly typed field on its own', () => {
     const d = defaultPrefs();
     const bad: Record<string, unknown> = {
-      lang: 1, car: 'tank', level: 'insane', guideMode: {}, reducedMotion: 'yes', autoAdvance: 1, briefDelaySec: '2', practiceArrivalSec: null,
+      lang: 1, car: 'tank', level: 'insane', guideMode: {}, reducedMotion: 'yes', sound: 'no', autoAdvance: 1, briefDelaySec: '2', practiceArrivalSec: null,
       rolls: 'all', zoneBox: 0, touchGhost: 'false', timerSec: '3', showHitbox: [], guidePos: 'top', ballSkin: 'mx', endlessLives: true,
       ringsMap: 'moon', ringsMode: 'easy', ringsRoute: 'loop', ringsCamera: 'fps', ringsStartLevel: '5',
     };

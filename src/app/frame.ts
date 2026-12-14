@@ -45,15 +45,15 @@ function frame(now: number) {
   else if (S.screen === 'practice') updatePractice(dt);
   if (S.screen === 'menu' || S.screen === 'summary') { if (!store.prefs.reducedMotion) updateShowcase(dt); }
   controller.flushEdges();
-  S.scene.setBoost(
-    S.overlays.length || S.review
-      ? false
-      : S.screen === 'rings' && S.rings.running
-        ? S.rings.boosting()
-        : S.round
-          ? S.round.phase === 'active' && S.round.sim.boosting
-          : S.screen === 'practice' && S.prac.boosting,
-  ); // the review draws the same car twice (attempt and correction), so no flame there
+  const boosting = S.overlays.length || S.review
+    ? false
+    : S.screen === 'rings' && S.rings.running
+      ? S.rings.boosting()
+      : S.round
+        ? S.round.phase === 'active' && S.round.sim.boosting
+        : S.screen === 'practice' && S.prac.boosting; // the review draws the same car twice (attempt and correction), so no flame there
+  S.scene.setBoost(boosting);
+  S.audio.setBoost(boosting);
   S.scene.render(buildViews());
   placeBallTag();
   S.scope.frame(frame);
