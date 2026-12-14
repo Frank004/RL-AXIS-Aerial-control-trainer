@@ -125,10 +125,10 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
     <div class="rings-options">
       <section class="rings-opt rings-opt-route">
         <h3>${t('rings.route.title')}</h3>
-        <div class="rings-modes rings-routes" role="group" aria-label="${t('rings.route.title')}">
+        <div class="row rings-modes rings-routes" role="group" aria-label="${t('rings.route.title')}">
           ${RINGS_ROUTES.map((r) => {
             const selected = route === r;
-            return html`<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-route" data-v="${r}" aria-pressed="${selected}">${t(`rings.route.${r}` as Key)}</button>`;
+            return html`<button class="btn small${selected ? ' sel' : ''}" data-act="rings-route" data-v="${r}" aria-pressed="${selected}">${t(`rings.route.${r}` as Key)}</button>`;
           })}
         </div>
         <p class="msg rings-route-desc">${t(`rings.route.${route}.d` as Key)}</p>
@@ -140,10 +140,10 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
         <p class="msg rings-lvl-note">${t('rings.best')}: ${bestLine}</p>
       </section>` : html`<section class="rings-opt">
         <h3>${t('rings.mode.title')}</h3>
-        <div class="rings-modes" role="group" aria-label="${t('rings.mode.title')}">
+        <div class="row rings-modes" role="group" aria-label="${t('rings.mode.title')}">
           ${RINGS_MODES.map((m) => {
             const selected = o.mode === m;
-            return html`<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
+            return html`<button class="btn small${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
           })}
         </div>
         <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
@@ -151,7 +151,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
 
       <section class="rings-opt">
         <h3 id="rings-lvl-label">${t('rings.startLevel')}</h3>
-        <button id="rings-lvl-btn" class="btn rings-lvl-trigger${pickerOpen ? ' sel' : ''}" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox" aria-labelledby="rings-lvl-label rings-lvl-cur">
+        <button id="rings-lvl-btn" class="btn rings-lvl-trigger" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox" aria-labelledby="rings-lvl-label rings-lvl-cur">
           <span class="rings-lvl-cur" id="rings-lvl-cur"><span class="rings-lvl-num num">${currentLvl.number}</span>${currentLvl.title[lang]}</span>
           <span class="val rings-lvl-chev" aria-hidden="true">${pickerOpen ? '▴' : '▾'}</span>
         </button>

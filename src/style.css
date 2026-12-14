@@ -27,7 +27,7 @@ p { margin: 0; line-height: 1.5; }
 #loading { background: var(--void); pointer-events: auto !important; }
 
 .btn { font: 600 15px var(--body); color: var(--ink); background: var(--hull-2); border: 1px solid var(--line); border-radius: 4px; padding: 10px 16px; cursor: pointer; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 14px; transition: background .12s, border-color .12s, transform .08s; }
-@media (hover: hover) { .btn:hover { background: #26315c; border-color: #46548f; } .btn.primary:hover { background: #ffc45e; } .rings-map-btn:hover .rings-map-shot img { filter: none; } .rings-map-btn:hover { transform: translateY(-2px); } .rings-mode-btn:not(.sel):hover { background: var(--hull-2); color: var(--ink); } .rings-mode-btn.sel:hover { background: var(--ghost); } }
+@media (hover: hover) { .btn:hover { background: #26315c; border-color: #46548f; } .btn.primary:hover { background: #ffc45e; } .rings-map-btn:hover .rings-map-shot img { filter: none; } .rings-map-btn:hover { transform: translateY(-2px); } }
 .btn:active { transform: translateY(1px); }
 .btn:focus-visible, input:focus-visible, select:focus-visible, .nav-on { outline: 2px solid var(--ghost); outline-offset: 2px; }
 .btn.primary { background: var(--amber); color: #1a1204; border-color: var(--amber); }
@@ -261,12 +261,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-opt { min-width: 0; display: grid; gap: 0; }
 .rings-opt .msg { margin: 8px 0 0; line-height: 1.4; }
 .rings-opt-route, .rings-opt-endless { grid-column: 1 / -1; }
-.rings-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--void); }
-.rings-routes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rings-endless-rules { color: var(--ink); }
-.rings-mode-btn { justify-content: center; text-align: center; padding: 10px 8px; border: 0; border-radius: 0; background: transparent; color: var(--dim); }
-.rings-mode-btn + .rings-mode-btn { border-left: 1px solid var(--line); }
-.rings-mode-btn.sel { background: var(--ghost); color: #06121c; box-shadow: none; }
 .rings-lvl-trigger { width: 100%; min-width: 0; padding: 10px 12px; gap: 10px; }
 .rings-lvl-cur { display: flex; align-items: baseline; gap: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-lvl-chev { flex: none; color: var(--ghost); }
@@ -352,7 +347,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rev-col { padding: 8px; gap: 4px; } .rev-col .vp { min-height: 90px; }
   .rev-col .foot canvas { width: 64px; height: 64px; } .rev-col .foot .data { font-size: 12px; }
   .rev-bar { padding: 8px 10px; }
-  /* Rings: 2x2 maps, 3-col modes, sticky footer, 2-band top HUD with zero overlap */
+  /* Rings: 2x2 maps, sticky footer, 2-band top HUD with zero overlap */
   .rings-setup { gap: 10px; padding: 16px; }
   .rings-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .rings-map-shot { aspect-ratio: 16 / 9; }
@@ -360,7 +355,6 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-map-head { font-size: 15px; }
   .rings-map-blurb { font-size: 12.5px; }
   .rings-options { grid-template-columns: 1fr; gap: 12px; padding-top: 10px; }
-  .rings-mode-btn { padding: 9px 4px; font-size: 13.5px; }
   .rings-lvl-list { grid-template-columns: 1fr 1fr; max-height: 200px; }
   .rings-setup-foot .rings-launch-btn { order: 0; }
   .rings-controls-btn { margin-right: 0; }
@@ -408,7 +402,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-map-info { padding: 5px 9px 6px; }
   .rings-map-head { font-size: 14px; }
   .rings-options { padding-top: 8px; gap: 14px; }
-  .rings-mode-btn, .rings-lvl-trigger { padding: 7px 8px; }
+  .rings-lvl-trigger { padding: 7px 8px; }
   .rings-launch-btn { padding: 9px 14px; }
   .carpick .vp { height: 110px; }
   .diag canvas, .diag { height: auto; }
