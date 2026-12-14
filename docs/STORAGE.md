@@ -62,7 +62,7 @@ Reglas comunes de los decodificadores:
 
 - **Solo propiedades propias y conocidas.** Se leen con `hasOwnProperty`; lo que venga heredado de un prototipo no cuenta. Las claves desconocidas se descartan, incluidas `__proto__`, `constructor` y `prototype`, a cualquier nivel.
 - **Cada ajuste por separado.** Un ajuste ausente o inválido toma su valor predeterminado y los demás se conservan.
-- **Enumeraciones contra su lista.** Idioma, coche, dificultad, modo de guía, posición de la guía, diseño del balón, temporizador, intentos, y mapa, modo y cámara de Rings solo admiten los valores que el juego ofrece.
+- **Enumeraciones contra su lista.** Idioma, coche, dificultad, modo de guía, posición de la guía, diseño del balón, temporizador, intentos, y mapa, modo, recorrido (`course` o `endless`) y cámara de Rings solo admiten los valores que el juego ofrece.
 - **Números finitos y dentro del rango del producto.** Los mismos rangos que aplican los controles de Ajustes: sensibilidad 0,5–5, zona muerta 0–0,5, zona muerta de voltereta 0,1–0,95, retardo de ayuda breve 0,5–5 s, llegada en práctica 1–10 s, nivel inicial de Rings entero de 1 a 20. `NaN`, `Infinity` y los desbordamientos de JSON (`1e999`) no pasan.
 - **Las entradas de lista no tienen valor predeterminado.** Una sesión, una fila de tablero, un récord o un tiempo de Rings inválido se **descarta**; no se repara.
 
@@ -77,7 +77,7 @@ Por sección:
 - `sessions`: se recorren en orden y se conservan las primeras 30 válidas. Una sesión es válida si tiene fecha, semilla, generador, versión del simulador, dificultad, modo de guía, puntuación y mejor racha correctos, y si **todas** sus rondas (se toman las últimas 60) son válidas: una sola ronda dañada descarta la sesión entera, porque un registro con huecos falsearía la partida. Los campos opcionales (`rolls`, `endless`, `run`, `seconds`) inválidos simplemente se omiten.
 - Tableros: se descartan las filas inválidas, se ordena de mayor a menor y se corta a 10.
 - `records`: solo las nueve claves `dificultad:modo`.
-- `rings`: solo las claves conocidas, con tiempo mayor que cero.
+- `rings`: solo las claves conocidas (`mapa:modo`, `endless:mapa` y las tres históricas), con tiempo mayor que cero.
 - Las secciones que un guardado antiguo no tenía (`touch`, `touchFree`, `rings`) aparecen vacías.
 
 ### Formato histórico de los récords de Rings
@@ -87,6 +87,7 @@ Las versiones con un solo mapa guardaban el mejor tiempo bajo el modo a secas: `
 - El decodificador acepta las dos formas y **deja las claves históricas como están**; no las convierte.
 - `store.ringsBest(modo, mapa)` busca primero `mapa:modo` y, solo para el mapa `ice`, recurre a la clave histórica. Un récord antiguo cuenta, por tanto, como récord del mapa de hielo y de ningún otro.
 - Un tiempo nuevo se guarda siempre como `mapa:modo` y solo si mejora al vigente, histórico incluido. La clave histórica permanece almacenada pero deja de consultarse cuando existe `ice:modo`.
+- El recorrido Endless guarda su mejor tiempo aparte, bajo `endless:mapa` (`endless:beach`, …), uno por mapa: el modo de checkpoints no actúa en Endless y no forma parte de la clave. `store.ringsBest(modo, mapa, 'endless')` y `store.finishRings(…, 'endless')` leen y escriben solo esas claves; los récords nivel a nivel no se tocan.
 
 ## Cuándo la pérdida se vuelve definitiva
 

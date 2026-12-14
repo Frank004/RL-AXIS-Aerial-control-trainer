@@ -51,7 +51,7 @@ const row = (score: number): BoardEntry => ({ score, waves: 7, level: 'hard', be
 const validPrefs = () => ({
   lang: 'es', car: 'box', level: 'hard', guideMode: 'eval', reducedMotion: true, autoAdvance: true, briefDelaySec: 2.5, practiceArrivalSec: 6,
   rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, guidePos: 'left', ballSkin: 'pr',
-  endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsCamera: 'beacon', ringsStartLevel: 20,
+  endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20,
 });
 const validProfile = () => ({
   version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, axisX: 2, axisY: 3,
@@ -102,7 +102,7 @@ describe('decodePrefs', () => {
     const bad: Record<string, unknown> = {
       lang: 1, car: 'tank', level: 'insane', guideMode: {}, reducedMotion: 'yes', autoAdvance: 1, briefDelaySec: '2', practiceArrivalSec: null,
       rolls: 'all', zoneBox: 0, touchGhost: 'false', timerSec: '3', showHitbox: [], guidePos: 'top', ballSkin: 'mx', endlessLives: true,
-      ringsMap: 'moon', ringsMode: 'easy', ringsCamera: 'fps', ringsStartLevel: '5',
+      ringsMap: 'moon', ringsMode: 'easy', ringsRoute: 'loop', ringsCamera: 'fps', ringsStartLevel: '5',
     };
     expect(decodePrefs(bad)).toEqual(d);
     for (const k of Object.keys(bad)) { // one bad field at a time: only that one changes
@@ -268,7 +268,7 @@ describe('decodeStats', () => {
     const stats = decodeStats({ rings: { ...old, 'ice:hard': { timeSec: 300, deaths: 9, date: '2026-01-01T00:00:00.000Z' }, 'forest:normal': { timeSec: 222, deaths: 1, date: '2026-01-02T00:00:00.000Z' } } });
     expect(stats.rings.normal).toEqual(old.normal);
     expect(stats.rings.impossible).toEqual(old.impossible);
-    expect(RINGS_KEYS).toHaveLength(15);
+    expect(RINGS_KEYS).toHaveLength(19); // 4 maps × 3 modes, 4 Endless maps, 3 bare modes
 
     // through the store: a bare key is still the ice map's best, and only the ice map's
     const s = await boot(makeStorage({ [KEYS.stats]: JSON.stringify({ rings: { ...old, 'ice:hard': { timeSec: 300, deaths: 9, date: 'd' } } }) }));
@@ -279,6 +279,25 @@ describe('decodeStats', () => {
     expect(s.finishRings('normal', 120, 0, true, 'ice')).toBe(false); // slower than the historical best
     expect(s.finishRings('normal', 90, 0, true, 'ice')).toBe(true);
     expect(s.ringsBest('normal', 'ice')?.timeSec).toBe(90);
+  });
+
+  it('keeps Endless best times apart from the level-by-level ones, one per map whatever the mode', async () => {
+    const stats = decodeStats({ rings: { 'endless:beach': { timeSec: 600, deaths: 12, date: 'd' }, 'endless:moon': { timeSec: 1, deaths: 0, date: 'd' } } });
+    expect(stats.rings).toEqual({ 'endless:beach': { timeSec: 600, deaths: 12, date: 'd' } });
+
+    const s = await boot(makeStorage({ [KEYS.stats]: JSON.stringify({ rings: { 'beach:normal': { timeSec: 100, deaths: 0, date: 'd' }, 'endless:beach': { timeSec: 600, deaths: 12, date: 'd' } } }) }));
+    expect(s.ringsBest('normal', 'beach')?.timeSec).toBe(100);
+    expect(s.ringsBest('normal', 'beach', 'course')?.timeSec).toBe(100);
+    expect(s.ringsBest('normal', 'beach', 'endless')?.timeSec).toBe(600);
+    expect(s.ringsBest('impossible', 'beach', 'endless')?.timeSec).toBe(600);
+    expect(s.ringsBest('normal', 'ice', 'endless')).toBeUndefined();
+    expect(s.finishRings('hard', 700, 3, true, 'beach', 'endless')).toBe(false); // slower than the Endless best
+    expect(s.finishRings('hard', 550, 3, true, 'beach', 'endless')).toBe(true);
+    expect(s.ringsBest('normal', 'beach', 'endless')).toMatchObject({ timeSec: 550, deaths: 3 });
+    expect(s.ringsBest('hard', 'beach')).toBeUndefined(); // the level-by-level bests are not touched
+    expect(s.ringsBest('normal', 'beach')?.timeSec).toBe(100);
+    expect(s.finishRings('normal', 50, 0, false, 'beach', 'endless')).toBe(false); // unranked
+    expect(s.ringsBest('normal', 'beach', 'endless')?.timeSec).toBe(550);
   });
 
   it('drops invalid Rings records and unknown Rings keys', () => {

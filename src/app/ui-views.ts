@@ -60,7 +60,8 @@ export function chips(on: { l: boolean; m: boolean; r: boolean }, rec: GuideActi
 
 export function menuView(): DocumentFragment {
   const p = store.prefs;
-  const ringsBest = store.ringsBest(p.ringsMode, p.ringsMap);
+  const ringsBest = store.ringsBest(p.ringsMode, p.ringsMap, p.ringsRoute);
+  const ringsTag = p.ringsRoute === 'endless' ? t('rings.route.endless') : t(`rings.mode.${p.ringsMode}` as Key);
   return html`<div class="menu-col">
     <div><h1 class="logo">${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p></div>
     <p>${t('menu.hint')}</p>
@@ -68,7 +69,7 @@ export function menuView(): DocumentFragment {
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
       <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${recordTag('endless')}</span></button>
       <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${recordTag(touchKind())}</span></button>
-      <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${ringsBest ? formatRingsTime(ringsBest.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
+      <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${ringsBest ? formatRingsTime(ringsBest.timeSec) : ringsTag}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
       <button class="btn" data-act="settings">${t('menu.settings')}</button>

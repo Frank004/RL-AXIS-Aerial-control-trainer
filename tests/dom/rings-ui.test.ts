@@ -59,6 +59,31 @@ describe('Rings setup menu', () => {
     expect(el.querySelector('[data-act="rings-go"] .val')!.textContent).toMatch(/· 4$/);
   });
 
+  it('offers the two routes and marks the chosen one; level by level is the default', () => {
+    const el = setup();
+    const routes = [...el.querySelectorAll<HTMLElement>('[data-act="rings-route"]')];
+    expect(routes.map((b) => b.dataset.v)).toEqual(['course', 'endless']);
+    expect(routes.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.v)).toEqual(['course']);
+    expect(el.querySelector('.rings-route-desc')!.textContent).toBe(t('rings.route.course.d'));
+    expect(el.querySelector('[data-act="rings-mode"]')).not.toBeNull();
+    expect(el.querySelector('#rings-lvl-btn')).not.toBeNull();
+  });
+
+  it('on Endless, the mode and start level make way for its rules and its own best; the run is the map and Endless', () => {
+    const el = setup({ route: 'endless', mode: 'hard', startLevel: 7, levelPickerOpen: true, best: { timeSec: 640.2, deaths: 9, date: '' } });
+    const routes = [...el.querySelectorAll<HTMLElement>('[data-act="rings-route"]')];
+    expect(routes.filter((b) => b.classList.contains('sel')).map((b) => b.dataset.v)).toEqual(['endless']);
+    expect(el.querySelector('.rings-route-desc')!.textContent).toBe(t('rings.route.endless.d'));
+    expect(el.querySelector('[data-act="rings-mode"]')).toBeNull();
+    expect(el.querySelector('#rings-lvl-btn')).toBeNull();
+    expect(el.querySelector('[role="listbox"]')).toBeNull();
+    expect(el.querySelector('.rings-endless-rules')!.textContent).toBe(t('rings.endless.rules'));
+    expect(el.querySelector('.rings-lvl-note')!.textContent).toContain(t('rings.bestVal', formatRingsTime(640.2), 9));
+    const go = el.querySelector<HTMLElement>('[data-act="rings-go"]')!;
+    expect(go.hasAttribute('data-focus')).toBe(true);
+    expect(go.querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${t('rings.route.endless')}`);
+  });
+
   it('renders in Spanish after a language switch', () => {
     const english = setup().querySelector('h2')!.textContent;
     setLang('es');
@@ -106,6 +131,17 @@ describe('Rings HUD', () => {
     for (const act of ['rings-cam', 'rings-reset', 'pause']) expect(el.querySelector(`[data-act="${act}"]`)).not.toBeNull();
     expect(el.querySelector('.rings-clock label')!.textContent).toBe(`${t('rings.map.fire')} · ${t('rings.mode.normal')}`);
   });
+
+  it('names an Endless run by its map and Endless, and counts its levels and rings as any run', () => {
+    const el = mount(renderRingsHud('forest', 'impossible', 'chase', 'endless'));
+    expect(el.querySelector('.rings-clock label')!.textContent).toBe(`${t('rings.map.forest')} · ${t('rings.route.endless')}`);
+    const sim = new RingsSim({ mapId: 'forest', mode: 'impossible', route: 'endless' });
+    updateRingsHud(sim, 'chase', null);
+    const text = (id: string) => document.getElementById(id)!.textContent;
+    expect(text('r-level')).toBe(`1/${TOTAL_RINGS_LEVELS}`);
+    expect(text('r-ring')).toBe(`1/${sim.currentLevel.rings.length}`);
+    expect(text('r-title')).toBe(sim.currentLevel.title.en);
+  });
 });
 
 describe('Rings summary', () => {
@@ -121,6 +157,13 @@ describe('Rings summary', () => {
     expect(el.querySelector('[data-act="rings-again"]')!.hasAttribute('data-focus')).toBe(true);
     expect(el.querySelector('[data-act="menu"]')!.hasAttribute('data-back')).toBe(true);
     expect(el.querySelector('[data-act="rings-setup"]')).not.toBeNull();
+  });
+
+  it('names an Endless run by its route, not its mode', () => {
+    const el = mount(renderRingsSummary({ ...base, mode: 'hard', route: 'endless', ranked: true, isNewBest: false, best: { timeSec: 90, deaths: 0, date: '' } }));
+    expect(el.querySelector('header .dim')!.textContent).toBe(t('rings.route.endless'));
+    expect(el.querySelector('.msg')!.textContent).toBe(t('rings.sum.congrats', `${t('rings.map.beach')} (${t('rings.route.endless')})`, formatRingsTime(95.2), 120));
+    expect(el.querySelector('.msg.warn')).toBeNull();
   });
 
   it('marks an unranked run and shows a dash when there is no best', () => {
