@@ -4,7 +4,11 @@ import { stateQuat } from '../../core/physics.ts';
 import {
   PLATFORM_GEOM,
   RING_GEOM,
+  makeSettle,
   platformUnder,
+  presentedPose,
+  startSettle,
+  stepSettle,
   type RingPlatform,
   type RingsCamera,
   type RingsLevel,
@@ -131,6 +135,9 @@ export class RingsWorld {
   private heading = new THREE.Vector3(0, 0, 1);
   private beaconDir = new THREE.Vector3(0, 0, 1);
   private pitchBias = 0;
+  /** The landing being played out over the sim's pose (landing.ts), and the landing it is from. */
+  private readonly settle = makeSettle();
+  private lastLandSeq = 0;
   private readonly tmpCar = new THREE.Vector3();
   private readonly tmpCur = new THREE.Vector3();
   private readonly tmpNext = new THREE.Vector3();
@@ -628,7 +635,25 @@ export class RingsWorld {
     const py = sim.prev.pos[1] + (sim.state.pos[1] - sim.prev.pos[1]) * a;
     const pz = sim.prev.pos[2] + (sim.state.pos[2] - sim.prev.pos[2]) * a;
     const playerPos: Vec3 = [px, py, pz];
-    const playerQuat = qSlerp(stateQuat(sim.prev.rot), stateQuat(sim.state.rot), a);
+
+    // A landing snaps the sim's pose flat on its tick; the settle plays the tilt out from there.
+    // The pose the deck was hit in is the whole of the settle, so on that tick the sim's own
+    // pose is taken whole too, not part way from the airborne one before it.
+    const st = sim.state;
+    const landed = st.landSeq !== this.lastLandSeq;
+    if (sim.phase === 'ready' || sim.phase === 'resetting') {
+      // A spawn: the car is placed, not landed.
+      this.settle.active = false;
+      this.lastLandSeq = st.landSeq;
+    } else if (landed) {
+      this.lastLandSeq = st.landSeq;
+      startSettle(this.settle, st);
+    }
+    const rotA = st.landSeq !== sim.prev.landSeq ? 1 : a;
+    const playerQuat = qSlerp(stateQuat(sim.prev.rot), stateQuat(st.rot), rotA);
+    stepSettle(this.settle, dt);
+    const deck = platformUnder(px, pz, lvl.platforms);
+    const shown = presentedPose(this.settle, playerQuat, playerPos, deck ? deck.surfaceY : null);
 
     this.floorGroup.position.set(Math.round(px / 25) * 25, 0, Math.round(pz / 25) * 25);
 
@@ -759,8 +784,8 @@ export class RingsWorld {
 
     const fov = 60 + Math.min(10, spd * 0.11);
     return {
-      playerPos,
-      playerQuat,
+      playerPos: shown.pos,
+      playerQuat: shown.quat,
       camPos: [this.camPos.x, this.camPos.y, this.camPos.z],
       camLook: [this.camLook.x, this.camLook.y, this.camLook.z],
       fov,

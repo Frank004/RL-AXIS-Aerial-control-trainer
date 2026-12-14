@@ -1,5 +1,5 @@
 import { applyDeadzone, NEUTRAL_RAW, TRIGGER_DEADZONE, type RawInput } from '../core/input.ts';
-import { store, ACTIONS, type ActionId, type PadBinding } from './store.ts';
+import { store, ACTIONS, SHARED_ACTIONS, type ActionId, type PadBinding } from './store.ts';
 import { Scope } from './lifecycle.ts';
 
 export type DeviceKind = 'xbox' | 'ps4' | 'ps5' | 'generic';
@@ -232,7 +232,7 @@ class Controller {
    * from the user's remappable profile in Settings -> Controls.
    * Left mouse click on the 3D canvas also triggers boost as a KBM convenience.
    */
-  pollRingsControls(): { gas: number; brake: number; jump: boolean; boost: number } {
+  pollRingsControls(): { gas: number; brake: number; jump: boolean; boost: number; handbrake: number } {
     const pr = store.profile;
     const p = this.pad();
     const k = this.keys;
@@ -246,7 +246,8 @@ class Controller {
     const brake = Math.min(1, Math.max(padVal('brake'), keyDown('brake') ? 1 : 0));
     const jump = (p ? this.bindValue(p, pr.pad.jump) > 0.5 : false) || keyDown('jump');
     const boost = Math.min(1, Math.max(padVal('boost'), keyDown('boost') || this.mouseBoost ? 1 : 0));
-    return { gas, brake, jump, boost };
+    const handbrake = Math.min(1, Math.max(padVal('handbrake'), keyDown('handbrake') ? 1 : 0));
+    return { gas, brake, jump, boost, handbrake };
   }
 
   /** Which roll actions exist for the device in use (the guide only suggests buttons the player has). */
@@ -266,7 +267,8 @@ class Controller {
 
   duplicatesOf(a: ActionId, source: 'pad' | 'key'): ActionId[] {
     const pr = store.profile;
-    return ACTIONS.filter((o) => o !== a && (source === 'pad' ? sameBinding(pr.pad[a], pr.pad[o]) : !!pr.keys[a] && pr.keys[a] === pr.keys[o]));
+    const shared = (o: ActionId) => SHARED_ACTIONS.some(([x, y]) => (x === a && y === o) || (x === o && y === a));
+    return ACTIONS.filter((o) => o !== a && !shared(o) && (source === 'pad' ? sameBinding(pr.pad[a], pr.pad[o]) : !!pr.keys[a] && pr.keys[a] === pr.keys[o]));
   }
 
   /**

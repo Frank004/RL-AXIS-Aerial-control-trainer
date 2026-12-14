@@ -29,7 +29,7 @@ export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths:
 /** Where the car and the camera are this frame. */
 export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number }
 /** What the driving controls read this frame. */
-export interface RingsControls { gas: number; brake: number; jump: boolean; boost: number }
+export interface RingsControls { gas: number; brake: number; jump: boolean; boost: number; handbrake: number }
 
 /** The part of the 3D world the runtime uses. `RingsWorld` is the real one; tests pass a stand-in. */
 export interface RingsWorldLike {
@@ -151,6 +151,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         brake: controls.brake,
         jump: controls.jump,
         boost: controls.boost,
+        handbrake: controls.handbrake,
         dodgeDeadzone,
       }));
 

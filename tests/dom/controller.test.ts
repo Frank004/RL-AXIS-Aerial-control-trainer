@@ -78,7 +78,7 @@ describe('keyboard', () => {
     expect(raw.rollLeft).toBe(0);
     expect(raw.sy).toBe(0);
     expect(controller.took('pause')).toBe(false);
-    expect(controller.pollRingsControls()).toEqual({ gas: 0, brake: 0, jump: false, boost: 0 });
+    expect(controller.pollRingsControls()).toEqual({ gas: 0, brake: 0, jump: false, boost: 0, handbrake: 0 });
   });
 
   it('an auto-repeat does not bring back a key that clear() dropped; a new press does', () => {

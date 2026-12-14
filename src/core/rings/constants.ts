@@ -20,47 +20,104 @@ export const FLIGHT = {
   boostAccelAir: (3175 / 3) * RL_SCALE,
   /** Throttle acceleration along the nose while airborne (RocketSim `THROTTLE_AIR_ACCEL`, 200/3 UU/s²). */
   throttleAirAccel: (200 / 3) * RL_SCALE,
-  /** Maximum car speed in free flight or boosting on ground (2300 UU/s). */
+  /** Maximum car speed in free flight or boosting on ground (`CAR_MAX_SPEED`, 2300 UU/s). */
   maxSpeed: 2300 * RL_SCALE,
 
-  // Ground driving on platforms
-  /** Resting height of the car's turn pivot above a platform surface so tyres kiss the deck. */
-  carRestHeight: 1.05,
-  /** Maximum ground speed under throttle alone (1410 UU/s). */
+  // Ground driving on platforms: RocketSim `Car::_UpdateWheels` and `btVehicleRL`, for the Octane.
+  /**
+   * Resting height of the car's turn pivot above a platform surface so the tyres kiss the deck:
+   * the car models (cars.ts), placed as in the aerial trainer, have their tyres 0.33 (rally) and
+   * 0.405 (box) under it.
+   */
+  carRestHeight: 0.41,
+  /** Top speed under throttle alone: where `DRIVE_SPEED_TORQUE_FACTOR_CURVE` reaches zero (1410 UU/s). */
   maxThrottleSpeed: 1410 * RL_SCALE,
-  /** Maximum reverse speed (950 UU/s). */
-  maxReverseSpeed: 950 * RL_SCALE,
-  /** Forward throttle acceleration on platforms (1600 UU/s²). */
+  /** Throttle acceleration at a standstill: four wheels of `THROTTLE_TORQUE_AMOUNT` (4 × 400 UU/s²). */
   throttleAccel: 1600 * RL_SCALE,
-  /** Active braking deceleration against motion (3500 UU/s²). */
+  /**
+   * `DRIVE_SPEED_TORQUE_FACTOR_CURVE`: the share of `throttleAccel` left at each forward speed, in
+   * absolute value, so reverse follows the same curve.
+   */
+  driveTorqueCurve: [[0, 1], [1400 * RL_SCALE, 0.1], [1410 * RL_SCALE, 0]] as const,
+  /** Braking deceleration: four wheels of `BRAKE_TORQUE_AMOUNT` through the friction scale (3500 UU/s²). */
   brakeAccel: 3500 * RL_SCALE,
-  /** Passive coasting deceleration with no gas/brake (525 UU/s²). */
-  coastDecel: 525 * RL_SCALE,
-  /** Maximum steering angular velocity at moderate speed (rad/s). */
-  steerRate: 2.35,
-  /** Lateral tyre grip damping rate (1/s) while grounded. */
-  lateralGrip: 11.0,
+  /** Below this forward speed, coasting brakes fully and a reversed throttle no longer brakes (`STOPPING_FORWARD_VEL`, 25 UU/s). */
+  stoppingSpeed: 25 * RL_SCALE,
+  /** Share of the brake applied while coasting (`COASTING_BRAKE_FACTOR`). */
+  coastingBrake: 0.15,
+  /** Throttle under this is no throttle (`THROTTLE_DEADZONE`). */
+  throttleDeadzone: 0.001,
+  /** `STEER_ANGLE_FROM_SPEED_CURVE`: front wheel angle (rad) at full stick by forward speed. */
+  steerCurve: [[0, 0.53356], [500 * RL_SCALE, 0.3193], [1000 * RL_SCALE, 0.18203], [1500 * RL_SCALE, 0.1057], [1750 * RL_SCALE, 0.08507], [3000 * RL_SCALE, 0.03454]] as const,
+  /** `POWERSLIDE_STEER_ANGLE_FROM_SPEED_CURVE`: the wheel angle the handbrake extends the steering to. */
+  powerslideSteerCurve: [[0, 0.39235], [2500 * RL_SCALE, 0.1261]] as const,
+  /** Octane wheelbase: front axle 51.25 UU ahead of the pivot, back axle 33.75 behind (`CarConfig.cpp`). */
+  wheelbase: 85 * RL_SCALE,
+  /** The handbrake is analog: it rises and falls at these rates per second (`POWERSLIDE_RISE_RATE`, `POWERSLIDE_FALL_RATE`). */
+  handbrakeRise: 5,
+  handbrakeFall: 2,
+  /** Sideways slip under this (UU/s) does not count as slipping at all. */
+  slipMinSpeed: 5 * RL_SCALE,
+  /** `LAT_FRICTION_CURVE`: sideways friction from no slip (1, the slide is killed each tick) to all slip (0.2). */
+  latFrictionAtSlip: 0.2,
+  /** `HANDBRAKE_LAT_FRICTION_FACTOR_CURVE`: what is left of the sideways friction with the handbrake fully on. */
+  handbrakeLatFriction: 0.1,
+  /** `HANDBRAKE_LONG_FRICTION_FACTOR_CURVE`: what is left of the drive and brake with the handbrake on, from no slip to all slip. */
+  handbrakeLongFriction: [0.5, 0.9] as const,
 
-  // Jump, Double Jump, and Flip / Dodge (RocketSim RLConst.h)
-  /** Instantaneous upward velocity impulse on 1st jump and double jump (291.667 UU/s). */
-  jumpImmediateForce: 291.667 * RL_SCALE,
-  /** Additional upward acceleration while holding 1st jump (1458.333 UU/s²). */
-  jumpHoldAccel: 1458.333 * RL_SCALE,
-  /** Maximum time 1st jump can be held for extra height (0.20 s). */
+  // Jump, double jump, and flip / dodge (RocketSim `Car::_UpdateJump`, `_UpdateDoubleJumpOrFlip`, RLConst.h)
+  /** Instantaneous velocity along the car's up on the 1st jump and the double jump (`JUMP_IMMEDIATE_FORCE`, 875/3 UU/s). */
+  jumpImmediateForce: (875 / 3) * RL_SCALE,
+  /** Acceleration along the car's up while the 1st jump is held (`JUMP_ACCEL`, 4375/3 UU/s²). */
+  jumpHoldAccel: (4375 / 3) * RL_SCALE,
+  /** The 1st jump always lasts this long, at a reduced push (`JUMP_MIN_TIME`, 0.025 s). */
+  jumpMinSec: 0.025,
+  /** Share of the hold push during those first 0.025 s (RocketSim's `JUMP_PRE_MIN_ACCEL_SCALE`). */
+  jumpPreMinScale: 0.62,
+  /** Longest the 1st jump can be held (`JUMP_MAX_TIME`, 0.2 s). */
   jumpHoldMaxSec: 0.2,
-  /** Time window after releasing 1st jump during which 2nd jump / flip is available (1.25 s). */
+  /** Time after the 1st jump ends in which the 2nd jump or flip is available (`DOUBLEJUMP_MAX_DELAY`, 1.25 s). */
   doubleJumpWindowSec: 1.25,
-  /** Horizontal impulse applied on directional flip / dodge (500 UU/s). */
+  /** Speed given by a flip along its direction before the speed scaling (`FLIP_INITIAL_VEL_SCALE`, 500 UU/s). */
   dodgeImpulse: 500 * RL_SCALE,
-  /** Total duration of a flip/dodge animation & torque lock (0.65 s). */
+  /** The flip's forward, side and backward speed at top speed, as a multiple of `dodgeImpulse`. */
+  flipForwardMaxSpeedScale: 1,
+  flipSideMaxSpeedScale: 1.9,
+  flipBackwardMaxSpeedScale: 2.5,
+  /** Extra on a backward flip (`FLIP_BACKWARD_IMPULSE_SCALE_X`). */
+  flipBackwardScale: 16 / 15,
+  /** Under this forward speed the flip's direction alone decides whether it is a backflip. */
+  flipBackwardSpeedThreshold: 100 * RL_SCALE,
+  /** The flip's torque lasts this long (`FLIP_TORQUE_TIME`, 0.65 s). */
   flipDurationSec: 0.65,
-  /** Active torque window inside a flip (0.48 s). */
-  flipTorqueSec: 0.48,
-  /** Angular speed cap during an active flip (rad/s) so the car completes a full 360° roll/pitch. */
-  flipMaxAngSpeed: 10.5,
+  /** Angular acceleration of a side flip about the nose (`FLIP_TORQUE_X`, rad/s²); the 5.5 rad/s cap is reached in a few ticks. */
+  flipTorqueRoll: 260,
+  /** Angular acceleration of a front or back flip about the axles (`FLIP_TORQUE_Y`, rad/s²). */
+  flipTorquePitch: 224,
+  /** Pitch input stays off this long after the flip's torque ends (`FLIP_PITCHLOCK_EXTRA_TIME`, 0.3 s). */
+  flipPitchLockExtraSec: 0.3,
+  /** Share of the vertical speed lost each 120 Hz tick during a flip (`FLIP_Z_DAMP_120`), from 0.15 s, always until 0.21 s and after that only while falling. */
+  flipZDamp: 0.35,
+  flipZDampStartSec: 0.15,
+  flipZDampEndSec: 0.21,
+  /** A flip direction component under this is dropped (RocketSim's 0.1). */
+  flipDirMin: 0.1,
   /** Default dodge deadzone if not overridden by controller settings. */
   defaultDodgeDeadzone: 0.5,
 } as const;
+
+/** Linear interpolation on one of RocketSim's `LinearPieceCurve`s, flat beyond its ends. */
+export function curveAt(curve: readonly (readonly [number, number])[], x: number): number {
+  if (x <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const [x1, y1] = curve[i];
+    if (x <= x1) {
+      const [x0, y0] = curve[i - 1];
+      return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return curve[curve.length - 1][1];
+}
 
 /** Ring geometry & hollow-wall trigger dimensions (from LethIceRings.udk `ringobjnew` & `TriggerVolume`). */
 export const RING_GEOM = {

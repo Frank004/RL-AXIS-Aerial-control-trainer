@@ -16,7 +16,7 @@ test.describe('navigation between screens', () => {
 
     await selectSettingsTab(page, 'controls');
     await expect(page.locator('#cap-status')).toHaveText(en('set.keys'));
-    await expect(overlay.locator('.bindrow [data-act="bind-pad"]')).toHaveCount(9);
+    await expect(overlay.locator('.bindrow [data-act="bind-pad"]')).toHaveCount(10);
     await expect(page.locator('#diag-stick')).toBeVisible();
 
     await selectSettingsTab(page, 'interface');

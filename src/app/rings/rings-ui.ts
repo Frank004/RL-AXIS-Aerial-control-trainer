@@ -67,7 +67,7 @@ const mapRingsRange = (mapId: RingsMapId): string => {
 
 /** The names of the bound keys and buttons come from the profile and the controller: they go in as text. */
 function controlsSummary(): DocumentFragment {
-  const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost') => controller.actionLabel(a) ?? '—';
+  const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost' | 'handbrake') => controller.actionLabel(a) ?? '—';
   const hasPad = !!controller.deviceKind();
   if (isTouchOnly() && !hasPad) {
     return html`<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
@@ -75,7 +75,7 @@ function controlsSummary(): DocumentFragment {
   const key = isTouchOnly() || (hasPad && controller.lastDevice === 'pad')
     ? 'rings.controlsPad'
     : 'rings.controlsDyn';
-  return html`<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'))}</p>`;
+  return html`<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'), lbl('handbrake'))}</p>`;
 }
 
 /**

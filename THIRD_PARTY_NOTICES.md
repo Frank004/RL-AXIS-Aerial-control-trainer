@@ -5,11 +5,22 @@
 The air-rotation model in `src/core/physics.ts` is a TypeScript port of the air-control
 part of `Car::_UpdateAirTorque` and its constants from RocketSim. The boost timing in
 `src/core/boost.ts` (the 0.1 s minimum burn) follows `Car::_UpdateBoost` and `BOOST_MIN_TIME`.
-As in RocketSim, boost has no effect on the air rotation.
+As in RocketSim, boost has no effect on the air rotation. The Rings car in
+`src/core/rings/flight.ts` follows RocketSim's driving, jump and flip rules: the throttle, brake,
+reverse and coasting logic and the handbrake of `Car::_UpdateWheels` with the speed curves of
+`RLConst.h`, the wheel friction of `btVehicleRL::calcFrictionImpulses` reduced to the car's forward
+and sideways speed on a flat deck, `Car::_UpdateJump` and `Car::_UpdateDoubleJumpOrFlip` (flip
+direction, impulse scaling, torque, fall damping, flip cancel and pitch lock). The landing settle in
+`src/core/rings/landing.ts` takes its numbers from the suspension RocketSim gives each wheel
+(`SUSPENSION_STIFFNESS`, the front and back force scales, `WHEELS_DAMPING_COMPRESSION`,
+`WHEELS_DAMPING_RELAXATION`, `MAX_SUSPENSION_TRAVEL`, `CAR_MASS_BT`) and from `CAR_AUTOFLIP_TIME`;
+no code was taken, the four springs are reduced to one under the body and one about its tilt.
 
 - Source: https://github.com/ZealanL/RocketSim
 - Commit: `c2baacb8f4b441dd8505e63c2aeb5a1679b60b02`
-- Files: `src/Sim/Car/Car.cpp` (`_UpdateAirTorque`, `_UpdateBoost`), `src/RLConst.h`
+- Files: `src/Sim/Car/Car.cpp` (`_UpdateAirTorque`, `_UpdateBoost`, `_UpdateWheels`, `_UpdateJump`,
+  `_UpdateDoubleJumpOrFlip`, the wheel setup in `Car::_BulletSetup`), `src/Sim/btVehicleRL/btVehicleRL.cpp`
+  (`updateSuspension`, `calcFrictionImpulses`), `src/Sim/Car/CarConfig/CarConfig.cpp` (Octane wheels), `src/RLConst.h`
 
 ```
 MIT License

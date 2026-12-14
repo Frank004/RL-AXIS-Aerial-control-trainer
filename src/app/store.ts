@@ -7,7 +7,7 @@ import {
 } from './store-decode.ts';
 
 // The shapes, defaults and decoders live in store-decode.ts; they are re-exported so the rest of the app keeps importing from here.
-export { ACTIONS, BALL_SKINS, GUIDE_POS, PROFILE_VERSION, defaultProfile } from './store-decode.ts';
+export { ACTIONS, BALL_SKINS, GUIDE_POS, PROFILE_VERSION, SHARED_ACTIONS, defaultProfile } from './store-decode.ts';
 export type { ActionId, BallSkin, GuidePos, PadBinding, Prefs, Profile, RecordEntry, RingsBest, RunKind, SessionLog } from './store-decode.ts';
 
 const K = { prefs: 'axis.prefs.v1', profile: 'axis.profile.v1', stats: 'axis.stats.v1' } as const;
