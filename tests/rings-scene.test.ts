@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { RingsWorld } from '../src/app/rings/rings-scene.ts';
-import { DT, TICK_RATE } from '../src/core/physics.ts';
+import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
+import { angleBetweenDeg, qFromPYR } from '../src/core/math.ts';
 import {
   FLIGHT,
+  LANDING,
   RingsSim,
+  cloneFlightState,
   getEndlessCourse,
+  lowestPoint,
   platformUnder,
   type FlightInput,
   type FlightModel,
@@ -157,5 +161,55 @@ describe('RingsWorld on the Endless route', () => {
     expect(scene.children).not.toContain(world.root);
     expect(world.loaded).toEqual({ levels: [], complete: 0, pads: 0 });
     expect(DT).toBeGreaterThan(0);
+  });
+});
+
+describe('RingsWorld landing', () => {
+  it('tips the car onto its wheels over several frames after a tilted landing, keeping it on the deck, and spawns it placed', () => {
+    const { world } = makeWorld();
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal' });
+    const pad = sim.currentLevel.startPlatform;
+    const restY = pad.surfaceY + FLIGHT.carRestHeight;
+    // Spawned: placed flat, no settle.
+    world.sync(sim, 1, 'chase', 0, 1 / 60);
+    // In the air over the start pad, nose up and rolled, coming down.
+    const q = qFromPYR(24, sim.currentLevel.spawnYawDeg, -10);
+    sim.state.grounded = false;
+    sim.state.pos[1] = restY + 1.2;
+    sim.state.vel = [0, -8, 4];
+    sim.state.rot[0] = q[0]; sim.state.rot[1] = q[1]; sim.state.rot[2] = q[2]; sim.state.rot[3] = q[3];
+    sim.prev = cloneFlightState(sim.state);
+
+    const steps: number[] = [];
+    let lowest = Infinity;
+    let landedAt = -1;
+    let tiltAfterLanding = 0;
+    let prevQ = world.sync(sim, 1, 'chase', 0, 1 / 60).playerQuat;
+    for (let f = 1; f < 90; f++) {
+      // Gas on the first tick starts the run; from there the car falls and sits on the pad.
+      for (let k = 0; k < 2; k++) sim.stepTick(f === 1 && k === 0 ? { ...NEUTRAL, gas: 1 } : NEUTRAL);
+      const shown = world.sync(sim, 1, 'chase', f / 60, 1 / 60);
+      steps.push(angleBetweenDeg(prevQ, shown.playerQuat));
+      prevQ = shown.playerQuat;
+      lowest = Math.min(lowest, shown.playerPos[1] + lowestPoint(shown.playerQuat) - pad.surfaceY);
+      if (landedAt < 0 && sim.state.grounded) landedAt = f;
+      if (landedAt > 0 && f === landedAt + 2) tiltAfterLanding = angleBetweenDeg(shown.playerQuat, stateQuat(sim.state.rot));
+    }
+    expect(landedAt).toBeGreaterThan(0);
+    expect(sim.state.landSeq).toBe(1);
+    // Still tilted two frames after the sim snapped flat, and flat by the end.
+    expect(tiltAfterLanding).toBeGreaterThan(5);
+    expect(angleBetweenDeg(prevQ, stateQuat(sim.state.rot))).toBeLessThan(0.5);
+    // No frame turns the car more than a few degrees, and the tyres never go under the deck past the springs' travel.
+    expect(Math.max(...steps)).toBeLessThan(8);
+    expect(lowest).toBeGreaterThanOrEqual(-LANDING.maxTravel - 1e-6);
+
+    // A respawn places the car: no settle plays from the landing record.
+    sim.triggerReset('manual');
+    for (let i = 0; i < 2 * TICK_RATE; i++) sim.stepTick(NEUTRAL);
+    expect(sim.phase).toBe('ready');
+    const placed = world.sync(sim, 1, 'chase', 2, 1 / 60);
+    expect(angleBetweenDeg(placed.playerQuat, stateQuat(sim.state.rot))).toBeLessThan(1e-6);
+    expect(placed.playerPos[1]).toBeCloseTo(restY, 9);
   });
 });

@@ -24,8 +24,12 @@ export const FLIGHT = {
   maxSpeed: 2300 * RL_SCALE,
 
   // Ground driving on platforms
-  /** Resting height of the car's turn pivot above a platform surface so tyres kiss the deck. */
-  carRestHeight: 1.05,
+  /**
+   * Resting height of the car's turn pivot above a platform surface so the tyres kiss the deck:
+   * the car models (cars.ts), placed as in the aerial trainer, have their tyres 0.33 (rally) and
+   * 0.405 (box) under it.
+   */
+  carRestHeight: 0.41,
   /** Maximum ground speed under throttle alone (1410 UU/s). */
   maxThrottleSpeed: 1410 * RL_SCALE,
   /** Maximum reverse speed (950 UU/s). */

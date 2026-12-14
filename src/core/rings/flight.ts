@@ -1,5 +1,5 @@
 import { makeBoost, stepBoost, type BoostState } from '../boost.ts';
-import { DEG, RAD, pyrFromQ, qFromPYR, qRotate, type Quat, type Vec3 } from '../math.ts';
+import { DEG, RAD, pyrFromQ, qConj, qFromPYR, qMul, qNormalize, qRotate, type Quat, type Vec3 } from '../math.ts';
 import { DT, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
 import { FLIGHT } from './constants.ts';
 import type { RingPlatform } from './course.ts';
@@ -35,6 +35,18 @@ export interface FlightState {
   boosting: boolean;
   /** Most recent jump/flip/landing event from the last tick. */
   lastAction: JumpAction;
+  /** Counts the landings since this state was made; a change marks the tick the car touched down on. */
+  landSeq: number;
+  /**
+   * World-frame rotation from the flat pose the wheels snapped to, to the pose the car hit the deck
+   * in: `hitQ = landTilt * flatQ`. The deck is reached at full speed and the wheels take the tilt
+   * on the same tick; the scene plays the settle from this record (see landing.ts).
+   */
+  landTilt: Quat;
+  /** World angular velocity (rad/s) the car hit the deck with. */
+  landAngVel: Vec3;
+  /** Downward speed (u/s, >= 0) the car hit the deck with. */
+  landImpactSpeed: number;
 }
 
 /** Processed driving + aerial controls for one fixed simulation tick. */
@@ -88,6 +100,10 @@ export function makeFlightState(
     boostState: makeBoost(),
     boosting: false,
     lastAction: null,
+    landSeq: 0,
+    landTilt: [0, 0, 0, 1],
+    landAngVel: [0, 0, 0],
+    landImpactSpeed: 0,
   };
 }
 
@@ -110,6 +126,10 @@ export function cloneFlightState(s: FlightState): FlightState {
     boostState: { boosting: s.boostState.boosting, boostingTime: s.boostState.boostingTime },
     boosting: s.boosting,
     lastAction: s.lastAction,
+    landSeq: s.landSeq,
+    landTilt: [s.landTilt[0], s.landTilt[1], s.landTilt[2], s.landTilt[3]],
+    landAngVel: [s.landAngVel[0], s.landAngVel[1], s.landAngVel[2]],
+    landImpactSpeed: s.landImpactSpeed,
   };
 }
 
@@ -424,6 +444,11 @@ export class RocketFlightModel implements FlightModel {
         state.flipTimer = Infinity;
         state.flipActiveTime = 0;
         const flatQ = qFromPYR(0, pyrFromQ(q).yaw, 0);
+        // Record the pose and spin the deck was hit with before the wheels take over.
+        state.landSeq++;
+        state.landTilt = qNormalize(qMul(q, qConj(flatQ)));
+        state.landAngVel = [state.rot[4], state.rot[5], state.rot[6]];
+        state.landImpactSpeed = -vy;
         state.rot[0] = flatQ[0]; state.rot[1] = flatQ[1]; state.rot[2] = flatQ[2]; state.rot[3] = flatQ[3];
         state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
         state.lastAction = 'land';
