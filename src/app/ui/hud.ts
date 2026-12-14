@@ -12,6 +12,7 @@ import { StickWidget } from '../stick.ts';
 import { store } from '../store.ts';
 import { chips, menuView } from '../ui-views.ts';
 import { $, focusFirst } from './dom-util.ts';
+import { RECENT_WINDOW } from '../../core/endless.ts';
 import { TICK_RATE } from '../../core/physics.ts';
 import { ROUNDS_PER_MATCH, matchPercent, thresholdDeg } from '../../core/scoring.ts';
 
@@ -47,13 +48,16 @@ export function renderMenu() {
   focusFirst($('menu'));
 }
 
+/** True while an infinite run is being played: it is rated on accuracy, never on score or record. */
+const infiniteRun = () => !!S.match?.endless && S.match.endless.lives === 0;
+
 export function renderHud() {
   const arcade = S.round?.kind === 'arcade';
   mount($('hud'), html`<div class="hud-top">
     ${arcade ? html`<div class="stat"><label>${t('hud.round')}</label><b id="h-round"></b></div>
-    <div class="stat"><label>${t('hud.score')}</label><b id="h-score"></b></div>
+    ${infiniteRun() ? html`<div class="stat"><label>${t('hud.accuracy')}</label><b id="h-acc"></b></div>` : html`<div class="stat"><label>${t('hud.score')}</label><b id="h-score"></b></div>`}
     <div class="stat"><label>${t('hud.streak')}</label><b id="h-streak"></b></div>
-    <div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>
+    ${infiniteRun() ? html`<div class="stat"><label>${t('hud.recent', RECENT_WINDOW)}</label><b id="h-recent"></b></div>` : html`<div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>`}
     ${S.match?.endless ? html`<div class="stat"><label>${t('hud.level')}</label><b id="h-level"></b></div>
     <div class="stat"><label>${t('hud.lives')}</label><b id="h-lives" class="lives"></b></div>` : ''}
     ${S.match?.endless?.touch ? html`<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
@@ -68,8 +72,11 @@ export function updateHud() {
   if (!S.round) return;
   const set = (id: string, v: string) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
   if (S.match && S.round.kind === 'arcade') {
-    set('h-round', S.match.endless ? String(S.match.idx + 1) : `${S.match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-score', String(S.match.scorer.score));
-    set('h-streak', String(S.match.scorer.streak)); set('h-record', String(Math.max(S.match.record, S.match.endless && S.match.endless.lives > 0 ? S.match.scorer.score : 0))); // an infinite run never sets the record
+    set('h-round', S.match.endless ? String(S.match.idx + 1) : `${S.match.idx + 1}/${ROUNDS_PER_MATCH}`); set('h-streak', String(S.match.scorer.streak));
+    if (infiniteRun()) { // rates, not totals: a run that never ends on its own has no score or record worth reading
+      const r = S.match.endless!.rating;
+      set('h-acc', r.poses ? `${fmtPct(r.accuracy, 0)}%` : '–'); set('h-recent', r.poses ? `${fmtPct(r.recent, 0)}%` : '–');
+    } else { set('h-score', String(S.match.scorer.score)); set('h-record', String(Math.max(S.match.record, S.match.endless && S.match.endless.lives > 0 ? S.match.scorer.score : 0))); }
     if (S.match.endless) {
       const lives = S.match.endless.lives, left = Math.max(0, lives - S.match.endless.misses);
       set('h-level', t(`level.${S.match.spec.level}` as Key)); set('h-lives', lives > 0 ? '●'.repeat(left) + '○'.repeat(lives - left) : '∞');

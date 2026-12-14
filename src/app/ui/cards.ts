@@ -5,7 +5,7 @@ import { S, type MatchCtx } from '../state.ts';
 import { store } from '../store.ts';
 import { boardTable, menuGlyphs, navHint } from '../ui-views.ts';
 import { $, show, focusFirst } from './dom-util.ts';
-import type { BoardEntry } from '../../core/endless.ts';
+import { rateInfinite, RECENT_WINDOW, type BoardEntry } from '../../core/endless.ts';
 import { qRotate, DEG, type Vec3 } from '../../core/math.ts';
 import { SIM_VERSION, stateQuat } from '../../core/physics.ts';
 import { GENERATOR_VERSION } from '../../core/rounds.ts';
@@ -42,18 +42,25 @@ export function renderResult() {
 /** The card at the end of a match or an endless run. */
 export function renderSummary(m: MatchCtx, sum: ReturnType<Scorer['summary']>, board: BoardEntry[], ranked: boolean) {
   const tile = (label: string, v: string, cls = '') => html`<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
+  const rating = m.endless && m.endless.lives === 0 ? rateInfinite(m.scorer.results, m.endless.start) : null;
   mount($('summary'), html`<div class="card wide">
     <header><h2>${t(m.endless?.touch ? 'sum.touch' : m.endless ? 'sum.endless' : 'sum.title')}</h2><span class="dim">${t(`level.${m.spec.level}` as Key)} · ${t(`mode.${m.mode}` as Key)}${m.endless?.touch ? ` · ${t(m.endless.run === 'touch' ? 'touch.ghost.on' : 'touch.ghost.off')}` : ''}${(m.endless ? m.endless.seconds : m.spec.seconds) ? ` · ${fmt((m.endless ? m.endless.seconds : m.spec.seconds)!, 1)} s` : ''}${ranked ? '' : ` · ${t('lives.inf')}`}</span></header>
     <div class="tiles">
       ${tile(t('sum.hits'), `${sum.hits}/${sum.rounds}`)}${tile(t('sum.avg'), `${fmt(sum.avgPct, 2)}%`)}${tile(t('sum.median'), `${fmt(sum.medianErrDeg, 1)}°`)}
-      ${tile(t('sum.best'), String(sum.bestStreak))}${tile(t('sum.score'), String(sum.score))}
-      ${m.endless
+      ${tile(t('sum.best'), String(sum.bestStreak))}
+      ${rating
+        ? html`${tile(t('sum.accuracy'), rating.poses ? `${fmtPct(rating.accuracy, 1)}%` : '–', 'new')}${tile(t('sum.recent', RECENT_WINDOW), rating.poses ? `${fmtPct(rating.recent, 1)}%` : '–')}`
+        : tile(t('sum.score'), String(sum.score))}
+      ${rating ? '' : m.endless
         ? tile(t('sum.reached'), t(`level.${m.spec.level}` as Key))
         : tile(m.isNewRecord ? t('sum.newRecord') : t('sum.record'), String(store.getRecord(m.spec.level, m.mode)), m.isNewRecord ? 'new' : '')}
     </div>
-    ${m.endless ? html`<h3>${t('sum.board')}${m.isNewRecord ? html` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
+    ${rating ? html`<h3>${t('sum.byLevel')}</h3>
+    ${rating.byLevel.length === 0 ? html`<p class="msg">${t('sum.noPoses')}</p>` : html`<table class="board"><thead><tr><th>${t('sum.level')}</th><th>${t('sum.poses')}</th><th>${t('sum.hits')}</th><th>${t('sum.accuracy')}</th></tr></thead>
+    <tbody>${rating.byLevel.map((l) => html`<tr><td>${t(`level.${l.level}` as Key)}</td><td>${l.poses}</td><td>${l.hits}</td><td>${fmtPct(l.accuracy, 1)}%</td></tr>`)}</tbody></table>`}
+    <p class="msg">${t('sum.infNote')}</p>` : m.endless ? html`<h3>${t('sum.board')}${m.isNewRecord ? html` <span class="tag">${t('sum.newRecord')}</span>` : ''}</h3>
     ${board.length === 0 ? html`<p class="msg">${t('sum.emptyBoard')}</p>` : boardTable(board, m.endless.rank)}
-    ${!ranked ? html`<p class="msg">${t('sum.unranked')}</p>` : m.endless.rank < 0 && sum.score > 0 ? html`<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
+    ${m.endless.rank < 0 && sum.score > 0 ? html`<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
     <div class="rounds">${m.scorer.results.slice(-40).map((r) => html`<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`)}</div>
     <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
     <div class="row">

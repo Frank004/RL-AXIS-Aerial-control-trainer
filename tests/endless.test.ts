@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { generateSession, nextWave, TIMER_SECONDS } from '../src/core/rounds.ts';
-import { LEVEL_CONFIG, thresholdDeg } from '../src/core/scoring.ts';
+import { LEVEL_CONFIG, thresholdDeg, type RoundResult } from '../src/core/scoring.ts';
 import { makeState, TICK_RATE } from '../src/core/physics.ts';
 import { simulateGuided } from '../src/core/guide.ts';
 import { DEFAULT_TUNING } from '../src/core/input.ts';
 import { Rng } from '../src/core/rng.ts';
-import { ENDLESS_LIVES, ENDLESS_STAGE_WAVES, endlessLevel, insertScore, runOver, type BoardEntry } from '../src/core/endless.ts';
+import { ENDLESS_LIVES, ENDLESS_STAGE_WAVES, RECENT_WINDOW, endlessLevel, insertScore, rateInfinite, runOver, type BoardEntry } from '../src/core/endless.ts';
 
 const run = (score: number): BoardEntry => ({ score, waves: 1, level: 'easy', bestStreak: 0, date: `d${score}` });
 
@@ -66,5 +66,46 @@ describe('endless run', () => {
   it('places a tie below the earlier run', () => {
     const board = insertScore([run(200)], { ...run(200), date: 'later' }).board;
     expect(board.map((b) => b.date)).toEqual(['d200', 'later']);
+  });
+});
+
+describe('infinite tries are judged on rates, not totals', () => {
+  const res = (round: number, hit: boolean, streak = 0): RoundResult => ({ round, errorDeg: hit ? 5 : 40, pct: hit ? 97.2 : 77.8, hit, points: 0, bonus: 0, streak });
+
+  it('a run with no poses rates zero everywhere without dividing by zero', () => {
+    const r = rateInfinite([]);
+    expect(r).toEqual({ poses: 0, hits: 0, accuracy: 0, recent: 0, avgPct: 0, medianErrDeg: 0, bestStreak: 0, byLevel: [] });
+  });
+
+  it('splits accuracy by the level each wave was played at, in play order', () => {
+    const n = ENDLESS_STAGE_WAVES;
+    const results: RoundResult[] = [];
+    for (let i = 0; i < n; i++) results.push(res(i, true)); // easy: all hit
+    for (let i = n; i < 2 * n; i++) results.push(res(i, i % 2 === 0)); // medium: half
+    for (let i = 2 * n; i < 2 * n + 4; i++) results.push(res(i, false)); // hard: none
+    const r = rateInfinite(results, 'easy');
+    expect(r.poses).toBe(2 * n + 4);
+    expect(r.hits).toBe(n + n / 2);
+    expect(r.accuracy).toBeCloseTo((100 * (n + n / 2)) / (2 * n + 4), 6);
+    expect(r.byLevel.map((l) => [l.level, l.poses, l.accuracy])).toEqual([['easy', n, 100], ['medium', n, 50], ['hard', 4, 0]]);
+    // the same waves played from medium are medium then hard
+    expect(rateInfinite(results, 'medium').byLevel.map((l) => l.level)).toEqual(['medium', 'hard']);
+  });
+
+  it('recent accuracy looks at the last window only, and the whole run early on', () => {
+    const results = [res(0, false), res(1, false), res(2, true)];
+    expect(rateInfinite(results).recent).toBeCloseTo(100 / 3, 6);
+    const long = [...Array.from({ length: 30 }, (_, i) => res(i, false)), ...Array.from({ length: RECENT_WINDOW }, (_, i) => res(30 + i, true))];
+    const r = rateInfinite(long);
+    expect(r.recent).toBe(100);
+    expect(r.accuracy).toBe(25);
+    expect(rateInfinite(long, 'easy', 20).recent).toBe(50);
+  });
+
+  it('carries the match average, median error and best streak', () => {
+    const r = rateInfinite([res(0, true, 1), res(1, true, 2), res(2, false, 0), res(3, true, 1)]);
+    expect(r.bestStreak).toBe(2);
+    expect(r.medianErrDeg).toBe(5);
+    expect(r.avgPct).toBeCloseTo((97.2 * 3 + 77.8) / 4, 6);
   });
 });

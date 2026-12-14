@@ -110,6 +110,10 @@ export interface RecordEntry { score: number; date: string; seed: number }
 export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
+  /** Endless runs: tries the run had, 0 for infinite. An infinite run is rated on accuracy, not score. */
+  lives?: number;
+  /** Hits and poses of the whole run: `rounds` keeps only the last 60, so a long run's accuracy comes from these. */
+  hits?: number; poses?: number;
 }
 export interface RingsBest { timeSec: number; deaths: number; date: string }
 export type Boards = Partial<Record<GuideMode, BoardEntry[]>>;
@@ -297,6 +301,10 @@ export function decodeSession(raw: unknown): SessionLog | undefined {
   if (typeof endless === 'boolean') log.endless = endless;
   if (oneOf(RUN_KINDS, run)) log.run = run;
   if (isCount(seconds)) log.seconds = seconds;
+  const lives = get(raw, 'lives'), hits = get(raw, 'hits'), poses = get(raw, 'poses');
+  if (isCount(lives)) log.lives = lives;
+  if (isCount(hits)) log.hits = hits;
+  if (isCount(poses)) log.poses = poses;
   return log;
 }
 

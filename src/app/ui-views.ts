@@ -12,7 +12,7 @@ import { html } from './dom.ts';
 import { store, ACTIONS, GUIDE_POS, type ActionId, type RunKind } from './store.ts';
 import { t, fmt, getLang, type Key } from './i18n.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG } from '../core/scoring.ts';
-import { ENDLESS_LIVES_OPTIONS, type BoardEntry } from '../core/endless.ts';
+import { ENDLESS_LIVES_OPTIONS, RECENT_WINDOW, type BoardEntry } from '../core/endless.ts';
 import { TOUCH_SECONDS } from '../core/touch.ts';
 import { formatRingsTime } from '../core/rings/format.ts';
 import type { GuideAction, RollSet } from '../core/guide.ts';
@@ -23,8 +23,8 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** Which board the ball-touch run goes on with the current settings. */
 export const touchKind = (): RunKind => (store.prefs.touchGhost ? 'touch' : 'touchFree');
-/** Shown next to a record when the next run has infinite tries, which keeps it off the board. */
-export const livesTag = () => (store.prefs.endlessLives > 0 ? '' : ` · ${t('lives.inf')}`);
+/** Next to a run button: the top score to beat, or, with infinite tries, that the run is judged on accuracy instead. */
+export const recordTag = (run: RunKind) => (store.prefs.endlessLives > 0 ? `${t('menu.record')} ${store.endlessBest(store.prefs.guideMode, run)}` : `${t('lives.inf')} · ${t('menu.accuracy')}`);
 
 const touchOnly = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 export function deviceLine(): string {
@@ -66,8 +66,8 @@ export function menuView(): DocumentFragment {
     <p>${t('menu.hint')}</p>
     <nav>
       <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
-      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode)}${livesTag()}</span></button>
-      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}${livesTag()}</span></button>
+      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${recordTag('endless')}</span></button>
+      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${recordTag(touchKind())}</span></button>
       <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${ringsBest ? formatRingsTime(ringsBest.timeSec) : t(`rings.mode.${p.ringsMode}` as Key)}</span></button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
@@ -125,7 +125,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <p class="msg">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
     <h3>${t('lives.title')}</h3>
     <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => html`<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`)}</div>
-    <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d')}</p>
+    <p class="msg">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d', RECENT_WINDOW)}</p>
     <h3>${t('menu.guide')}</h3>
     <div class="stack">${GUIDE_MODES.map((m) => html`<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
       <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`)}</div>`}

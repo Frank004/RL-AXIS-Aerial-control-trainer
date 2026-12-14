@@ -322,6 +322,14 @@ describe('decodeStats', () => {
     expect(Object.keys(s).sort()).toEqual(Object.keys(session(3)).sort());
     expect(Object.keys(s.rounds[0]).sort()).toEqual(Object.keys(round(0)).sort());
     expect(decodeSession({ ...session(3), rounds: [{ ...round(0), junk: 1 }] })!.rounds[0]).toEqual(round(0));
+    const kept = decodeSession({ ...session(1), lives: 0, hits: 4, poses: 10 })!;
+    expect(kept.lives).toBe(0);
+    expect(kept.hits).toBe(4);
+    expect(kept.poses).toBe(10);
+    const dropped = decodeSession({ ...session(1), lives: -1, hits: Number.NaN, poses: '10' })!;
+    expect(dropped.lives).toBeUndefined();
+    expect(dropped.hits).toBeUndefined();
+    expect(dropped.poses).toBeUndefined();
   });
 
   it('keeps at most the last 60 rounds of a session, as the game logs them', () => {

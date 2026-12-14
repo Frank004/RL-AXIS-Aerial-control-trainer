@@ -1,4 +1,4 @@
-import { LEVELS, type Level } from './scoring.ts';
+import { LEVELS, type Level, type RoundResult } from './scoring.ts';
 
 /** Misses that end an endless run, by default. */
 export const ENDLESS_LIVES = 3;
@@ -26,4 +26,48 @@ export function insertScore(board: BoardEntry[], entry: BoardEntry, size = ENDLE
   if (rank < 0) rank = board.length;
   const next = [...board.slice(0, rank), entry, ...board.slice(rank)].slice(0, size);
   return { board: next, rank: rank < size ? rank : -1 };
+}
+
+/**
+ * A run with infinite tries never ends on its own, so anything that adds up (score, waves, level
+ * reached) only measures how long the player kept going. It is judged on rates instead: accuracy
+ * over the whole run and over the latest poses, split by the level each pose was played at.
+ */
+/** Poses the recent-accuracy window looks back over. */
+export const RECENT_WINDOW = 10;
+export interface LevelAccuracy { level: Level; poses: number; hits: number; accuracy: number }
+export interface InfiniteRating {
+  poses: number; hits: number;
+  /** Hits over poses, percent. 0 for a run with no poses. */
+  accuracy: number;
+  /** Accuracy over the latest `RECENT_WINDOW` poses (or fewer, early in the run). */
+  recent: number;
+  avgPct: number; medianErrDeg: number; bestStreak: number;
+  /** Levels the run went through, in play order; a level with no poses is left out. */
+  byLevel: LevelAccuracy[];
+}
+
+const pct = (hits: number, n: number) => (n === 0 ? 0 : (100 * hits) / n);
+
+/** Rates an infinite run from its results. `round` of each result is its wave index, which gives the level it was played at. */
+export function rateInfinite(results: RoundResult[], start: Level = 'easy', window = RECENT_WINDOW): InfiniteRating {
+  const n = results.length;
+  const hits = results.filter((r) => r.hit).length;
+  const tail = results.slice(-window);
+  const errs = results.map((r) => r.errorDeg).sort((a, b) => a - b);
+  const medianErrDeg = n === 0 ? 0 : n % 2 ? errs[(n - 1) / 2] : (errs[n / 2 - 1] + errs[n / 2]) / 2;
+  const byLevel: LevelAccuracy[] = [];
+  for (const r of results) {
+    const level = endlessLevel(r.round, start);
+    let e = byLevel.find((x) => x.level === level);
+    if (!e) byLevel.push((e = { level, poses: 0, hits: 0, accuracy: 0 }));
+    e.poses++;
+    if (r.hit) e.hits++;
+  }
+  for (const e of byLevel) e.accuracy = pct(e.hits, e.poses);
+  return {
+    poses: n, hits, accuracy: pct(hits, n), recent: pct(tail.filter((r) => r.hit).length, tail.length),
+    avgPct: n ? results.reduce((a, r) => a + r.pct, 0) / n : 0, medianErrDeg,
+    bestStreak: results.reduce((m, r) => Math.max(m, r.streak), 0), byLevel,
+  };
 }
