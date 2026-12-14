@@ -244,7 +244,7 @@ export class RocketFlightModel implements FlightModel {
     }
 
     if (state.grounded) {
-      this.stepGround(state, gas, brake, steer, boost, platforms, dt);
+      this.stepGround(state, gas, brake, steer, boost, hbHeld, platforms, dt);
     } else {
       this.stepAir(state, input, boost, gas - brake, jumpPressed, dodgeDz, platforms, prevY, dt);
     }
@@ -256,6 +256,7 @@ export class RocketFlightModel implements FlightModel {
     brake: number,
     steer: number,
     boost: number,
+    hbHeld: boolean,
     platforms: readonly RingPlatform[],
     dt: number,
   ): void {
@@ -279,11 +280,12 @@ export class RocketFlightModel implements FlightModel {
     const slipOf = (fwd: number, right: number) => (Math.abs(right) > FLIGHT.slipMinSpeed ? Math.abs(right) / (Math.abs(right) + Math.abs(fwd)) : 0);
     const slip = slipOf(vFwd, vRight);
 
-    // Throttle, brake and reverse (`_UpdateWheels`). Boost holds the throttle fully on.
+    // Throttle, brake and reverse (`_UpdateWheels`). Boost holds the throttle fully on. With the
+    // handbrake button down the throttle goes straight to the wheels and nothing brakes.
     const throttle = boost > 0 ? 1 : gas - brake;
     let engine = throttle;
     let brakeAmt = 0;
-    if (hb <= 0) {
+    if (!hbHeld) {
       if (Math.abs(throttle) >= FLIGHT.throttleDeadzone) {
         if (absFwd > FLIGHT.stoppingSpeed && Math.sign(throttle) !== Math.sign(vFwd)) {
           // Driving against the motion is a full brake, with no drive until the car has stopped.
@@ -416,11 +418,14 @@ export class RocketFlightModel implements FlightModel {
     if (state.flipPitchLock > 0) state.flipPitchLock = Math.max(0, state.flipPitchLock - dt);
     const [df, ds] = state.flipDir;
     if (flipping && (df !== 0 || ds !== 0)) {
-      // Flip cancel: pitch against the flip takes that much out of its pitch torque.
+      // Flip cancel: pitch against the flip takes that much out of its pitch torque, and while it
+      // does, air control is back: yaw and roll turn the car and the damping acts (pitch stays off).
       let pitchScale = 1;
       const pitch = clamp1(input.pitch);
-      if (df !== 0 && pitch !== 0 && Math.sign(df) === Math.sign(pitch)) pitchScale = 1 - Math.abs(pitch);
-      this.applyFlipTorque(state, df * FLIGHT.flipTorquePitch * pitchScale, ds * FLIGHT.flipTorqueRoll, dt);
+      const cancelling = df !== 0 && pitch !== 0 && Math.sign(df) === Math.sign(pitch);
+      if (cancelling) pitchScale = 1 - Math.abs(pitch);
+      this.applyFlipTorque(state, df * FLIGHT.flipTorquePitch * pitchScale, ds * FLIGHT.flipTorqueRoll, dt, !cancelling);
+      if (cancelling) stepRotation(state.rot, 0, input.yaw, input.roll, dt);
     } else {
       const pitchIn = state.flipPitchLock > 0 ? 0 : input.pitch;
       stepRotation(state.rot, pitchIn, input.yaw, input.roll, dt);
@@ -513,16 +518,21 @@ export class RocketFlightModel implements FlightModel {
 
   /**
    * The flip's torque: angular acceleration about the car's axles (pitch, nose down for a front
-   * flip) and about its nose (roll, right side down for a right flip), with no air damping, capped
-   * at the car's 5.5 rad/s, and the pose integrated as `stepRotation` does.
+   * flip) and about its nose (roll, right side down for a right flip). With `integrate`, and no
+   * air damping, the spin is capped at the car's 5.5 rad/s and the pose integrated as
+   * `stepRotation` does; without it only the spin is added, for `stepRotation` to finish the tick.
    */
-  private applyFlipTorque(state: FlightState, pitchAccel: number, rollAccel: number, dt: number): void {
+  private applyFlipTorque(state: FlightState, pitchAccel: number, rollAccel: number, dt: number, integrate: boolean): void {
     const q = stateQuat(state.rot);
     const bodyX = qRotate(q, [1, 0, 0]); // pitch axis: positive tips the nose down (see physics.ts)
     const bodyZ = qRotate(q, [0, 0, 1]); // roll axis: positive rolls right
     let ax = state.rot[4] + (bodyX[0] * pitchAccel + bodyZ[0] * rollAccel) * dt;
     let ay = state.rot[5] + (bodyX[1] * pitchAccel + bodyZ[1] * rollAccel) * dt;
     let az = state.rot[6] + (bodyX[2] * pitchAccel + bodyZ[2] * rollAccel) * dt;
+    if (!integrate) {
+      state.rot[4] = ax; state.rot[5] = ay; state.rot[6] = az;
+      return;
+    }
     const sp2 = ax * ax + ay * ay + az * az;
     if (sp2 > MAX_ANG_SPEED * MAX_ANG_SPEED) {
       const k = MAX_ANG_SPEED / Math.sqrt(sp2);

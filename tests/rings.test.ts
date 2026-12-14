@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOOST_MIN_TIME } from '../src/core/boost.ts';
 import { DT, MAX_ANG_SPEED, TICK_RATE, stateQuat } from '../src/core/physics.ts';
-import { DEG, pyrFromQ, qRotate } from '../src/core/math.ts';
+import { DEG, angleBetweenDeg, pyrFromQ, qRotate } from '../src/core/math.ts';
 import {
   PLATFORM_GEOM,
   FLIGHT,
@@ -303,11 +303,19 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     const s = makeFlightState([0, 60, 0], [0, 0, 0], [0, 0, 0, 1], false);
     s.jumped = true; s.hasFlip = true; s.flipTimer = 1.0;
     model.step(s, { ...NEUTRAL, pitch: -1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
-    // Pulling back fully cancels the flip's torque: only the first tick's spin stays, undamped.
+    // Pulling back fully cancels the flip's torque, and air control is back: the first tick's spin
+    // damps away, and a held roll turns the car inside the flip's 0.65 s.
     const oneTick = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
     expect(oneTick).toBeCloseTo(FLIGHT.flipTorquePitch * DT, 6);
     for (let i = 0; i < 10; i++) model.step(s, { ...NEUTRAL, pitch: 1 }, [], DT);
-    expect(Math.hypot(s.rot[4], s.rot[5], s.rot[6])).toBeCloseTo(oneTick, 6);
+    const damped = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    expect(damped).toBeLessThan(oneTick * 0.85); // RocketSim's gentle pitch damping, e^(-2.88 t)
+    expect(damped).toBeGreaterThan(oneTick * 0.7);
+    const upBefore = qRotate(stateQuat(s.rot), [0, 1, 0]);
+    for (let i = 0; i < 24; i++) model.step(s, { ...NEUTRAL, pitch: 1, roll: 1 }, [], DT);
+    expect(s.flipActiveTime).toBeGreaterThan(0.2);
+    expect(angleBetweenDeg([0, 0, 0, 1], stateQuat(s.rot))).toBeGreaterThan(15);
+    expect(qRotate(stateQuat(s.rot), [0, 1, 0])[0]).not.toBeCloseTo(upBefore[0], 1);
     // After the torque window pitch input does nothing for 0.3 s, then works again.
     while (s.flipActiveTime > 0) model.step(s, NEUTRAL, [], DT);
     expect(s.flipPitchLock).toBeCloseTo(FLIGHT.flipPitchLockExtraSec, 2);
@@ -391,6 +399,14 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(angleOff(slide)).toBeGreaterThan(8);
     for (let i = 0; i < 30; i++) model.step(slide, { ...NEUTRAL, gas: 1 }, [wide], DT);
     expect(slide.handbrakeVal).toBeCloseTo(0.5, 6); // 0.5 s to let go
+    // The brake logic follows the button, not the fading value: braking works the tick it is let go.
+    const vz = slide.vel[2];
+    const nose = qRotate(stateQuat(slide.rot), [0, 0, 1]);
+    const fwdBefore = slide.vel[0] * nose[0] + slide.vel[2] * nose[2];
+    model.step(slide, { ...NEUTRAL, brake: 1 }, [wide], DT);
+    const nose2 = qRotate(stateQuat(slide.rot), [0, 0, 1]);
+    expect(slide.vel[0] * nose2[0] + slide.vel[2] * nose2[2]).toBeLessThan(fwdBefore - FLIGHT.brakeAccel * 0.5 * DT);
+    expect(Number.isFinite(vz)).toBe(true);
   });
 
   it('applies RocketSim gravity, air boost, and air throttle, clamped to MAX_SPEED', () => {

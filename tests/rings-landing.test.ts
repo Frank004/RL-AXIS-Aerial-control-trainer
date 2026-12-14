@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DT, TICK_RATE } from '../src/core/physics.ts';
-import { angleBetweenDeg, qFromPYR, qMul, qNormalize, qRotate, type Quat, type Vec3 } from '../src/core/math.ts';
+import { DEG, RAD, angleBetweenDeg, qFromPYR, qMul, qNormalize, qRotate, type Quat, type Vec3 } from '../src/core/math.ts';
 import {
   FLIGHT,
   LANDING,
@@ -67,11 +67,31 @@ describe('Landing record in the flight model', () => {
 });
 
 describe('Landing settle (RocketSim suspension, one spring under the body and one about the tilt)', () => {
-  it('takes its numbers from RocketSim: ~22.4 rad/s, damping 0.56 in and 0.89 out, 12 UU of travel', () => {
+  it('takes its numbers from RocketSim: ~22.4 rad/s, damping 0.56 in and 0.89 out, 12 UU of travel, 8° of spring, tipping at ~8.8 rad/s²', () => {
     expect(LANDING.springRate).toBeCloseTo(22.36, 1);
     expect(LANDING.dampingIn).toBeCloseTo(0.559, 2);
     expect(LANDING.dampingOut).toBeCloseTo(0.894, 2);
     expect(LANDING.maxTravel).toBeCloseTo(12 * (4.26 / 120.507), 9);
+    expect(LANDING.springAngle * DEG).toBeCloseTo(8.04, 1);
+    expect(LANDING.tipAccel).toBeCloseTo(8.79, 1);
+  });
+
+  it('tips over under gravity from a steep landing: about 0.3 s from 24° and 0.6 s from 80°, both ending flat', () => {
+    const timeToFlat = (pitchDeg: number) => {
+      const { s } = dropOntoPad(qFromPYR(pitchDeg, 0, 0));
+      const settle = makeSettle();
+      startSettle(settle, s);
+      settle.angRate = 0;
+      let t = 0;
+      while (Math.abs(settle.angle) > 2 * RAD && t < 3) { stepSettle(settle, 1 / 120); t += 1 / 120; }
+      return t;
+    };
+    const t24 = timeToFlat(24), t45 = timeToFlat(45), t80 = timeToFlat(80);
+    expect(t24).toBeGreaterThan(0.2);
+    expect(t24).toBeLessThan(0.4);
+    expect(t45).toBeGreaterThan(t24);
+    expect(t80).toBeGreaterThan(0.5);
+    expect(t80).toBeLessThan(0.8);
   });
 
   it('starts in the pose the deck was hit in and brings it flat within half a second, then goes idle', () => {
@@ -94,7 +114,7 @@ describe('Landing settle (RocketSim suspension, one spring under the body and on
       maxStepDeg = Math.max(maxStepDeg, angleBetweenDeg(prev, now));
       prev = now;
     }
-    expect(angleBetweenDeg(prev, flat)).toBeLessThan(1);
+    expect(angleBetweenDeg(prev, flat)).toBeLessThan(2);
     // No frame moves the car more than a few degrees: the snap is gone.
     expect(maxStepDeg).toBeLessThan(8);
     for (let i = 0; i < 120; i++) stepSettle(settle, 1 / 60);

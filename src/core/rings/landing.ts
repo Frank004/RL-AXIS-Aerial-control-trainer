@@ -34,6 +34,17 @@ export const LANDING = {
   rollOverRate: Math.PI / 0.4,
   /** Past this tilt the roll-over rate applies; under it the springs do. */
   rollOverAngle: Math.PI / 2,
+  /**
+   * The springs can only take a tilt their travel allows: 12 UU over the Octane's 85 UU wheelbase,
+   * about 8°. Tilted more, the car stands on one axle and tips over onto the other under gravity.
+   */
+  springAngle: Math.atan((12 * RL_SCALE) / (85 * RL_SCALE)),
+  /**
+   * How fast gravity tips the car about the axle it stands on (rad/s²): g * d / (k² + d²), with d
+   * half the wheelbase from the pivot to that axle and k² = (L² + H²) / 12 the hitbox's radius of
+   * gyration about the axles (the Octane's 120.507 by 38.6591 UU), all in RocketSim's units.
+   */
+  tipAccel: (650 * (85 / 2)) / ((120.507 ** 2 + 38.6591 ** 2) / 12 + (85 / 2) ** 2),
   /** Integration step (s) for the springs, so frames of any length play the same. */
   substep: 1 / 240,
 } as const;
@@ -112,11 +123,16 @@ export function stepSettle(s: LandingSettle, dt: number): void {
     const h = Math.min(LANDING.substep, left);
     left -= h;
 
-    // Tilt: rolled past a right angle the car rolls over at the auto-flip rate, then the springs
-    // catch it; under it they bring it down, overshooting a little as they damp.
+    // Tilt: rolled past a right angle the car rolls over at the auto-flip rate; standing on one
+    // axle it tips onto the other under gravity, keeping the spin it came with; within the springs'
+    // travel they bring it down, overshooting a little as they damp.
     if (Math.abs(s.angle) > LANDING.rollOverAngle) {
       const dir = s.angle > 0 ? -1 : 1;
       s.angRate = dir * LANDING.rollOverRate;
+      s.angle += s.angRate * h;
+    } else if (Math.abs(s.angle) > LANDING.springAngle) {
+      const dir = s.angle > 0 ? -1 : 1;
+      s.angRate += dir * LANDING.tipAccel * h;
       s.angle += s.angRate * h;
     } else {
       const closing = s.angle * s.angRate < 0;
