@@ -31,17 +31,24 @@ export const SOUND_FILES = {
 export type SoundId = keyof typeof SOUND_FILES;
 
 export const AUDIO_CONFIG = {
-  /** Sustained pure-rocket loop bounds inside `Rocket Launch.mp3` (with equal-power crossfade). */
-  boostLoopStartSec: 0.05,
-  boostLoopEndSec: 0.47,
-  boostCrossfadeSec: 0.12,
-  boostGain: 0.35,
-  boostFadeInSec: 0.03,
-  boostFadeOutSec: 0.09,
+  /** Sustained pure-rocket slice inside `Rocket Launch.mp3` used for RMS-leveled ping-pong looping. */
+  boostLoopStartSec: 0.03,
+  boostLoopEndSec: 1.03,
+  boostCrossfadeSec: 0.22,
+  boostRmsWindowSec: 0.12,
+  boostTargetRms: 0.17,
+  boostMaxLevelGain: 2.4,
+  /** Dual staggered detuned boost layers prevent periodic flutter when boost is held continuously. */
+  boostPrimaryGain: 0.72,
+  boostSecondaryGain: 0.52,
+  boostSecondaryRate: 0.89,
+  boostGain: 0.34,
+  boostFadeInSec: 0.035,
+  boostFadeOutSec: 0.1,
   /** `Deep Metal Bump.wav` has ~175 ms of leading silence before the metallic transient. */
   ringHitOffsetSec: 0.17,
-  ringHitMinGain: 0.45,
-  ringHitMaxGain: 1.15,
+  ringHitMinGain: 1.1,
+  ringHitMaxGain: 2.3,
   /** Impact speed (AXIS units/s) at which a ring hit reaches maximum gain. */
   ringHitMaxSpeed: 36,
   /** Cooldown (ms) between ring hits so rim scrapes do not trigger rapid overlapping copies. */
@@ -76,8 +83,9 @@ export interface AudioDeps {
 }
 
 interface ActiveBoostVoice {
-  source: AudioBufferSourceNode;
-  gain: GainNode;
+  sources: AudioBufferSourceNode[];
+  layerGains: GainNode[];
+  masterGain: GainNode;
 }
 
 type AudioContextCtor = new () => AudioContext;
@@ -111,8 +119,9 @@ export function ringHitGain(impactSpeed: number = AUDIO_CONFIG.ringHitMaxSpeed):
 }
 
 /**
- * Slice `[startSec, endSec]` from `src` and overlap-blend its tail into its head with an
- * equal-power curve so looping produces a continuous thruster roar with no audible seam.
+ * Build an RMS-leveled ping-pong (forward + reversed) loop buffer from `[startSec, endSec]` of `src`
+ * with equal-power crossfades at both turnarounds. Because broadband rocket roar is time-symmetric,
+ * this produces a long (~1.56 s), level, seamless thruster loop with zero volume dip or seam.
  */
 export function createSeamlessLoopBuffer(
   ctx: AudioContext,
@@ -127,20 +136,58 @@ export function createSeamlessLoopBuffer(
 
   const start = Math.max(0, Math.floor(startSec * sr));
   const end = Math.min(src.length, Math.floor(endSec * sr));
+  const segLen = end - start;
   const xf = Math.floor(crossfadeSec * sr);
-  const bodyLen = end - start - xf;
-  if (bodyLen <= 0 || xf <= 0 || start + bodyLen + xf > src.length) return src;
+  const half = segLen - xf;
+  if (half <= 0 || xf <= 0 || segLen <= xf) return src;
 
-  const out = ctx.createBuffer(src.numberOfChannels, bodyLen, sr);
+  const chCount = src.numberOfChannels;
+  const channels = Array.from({ length: chCount }, (_, c) => src.getChannelData(c).subarray(start, end));
+
+  // Smooth moving-RMS leveling so the tail of the rocket burn stays as full as the beginning.
+  const winHalf = Math.max(1, Math.floor((AUDIO_CONFIG.boostRmsWindowSec * sr) / 2));
+  const csum = new Float64Array(segLen + 1);
+  for (let i = 0; i < segLen; i++) {
+    let e = 0;
+    for (let c = 0; c < chCount; c++) { const s = channels[c][i]; e += s * s; }
+    csum[i + 1] = csum[i] + e / chCount;
+  }
+  const gains = new Float32Array(segLen);
+  for (let i = 0; i < segLen; i++) {
+    const a = Math.max(0, i - winHalf);
+    const b = Math.min(segLen, i + winHalf);
+    const rms = Math.sqrt((csum[b] - csum[a]) / Math.max(1, b - a));
+    gains[i] = Math.min(AUDIO_CONFIG.boostMaxLevelGain, AUDIO_CONFIG.boostTargetRms / Math.max(0.03, rms));
+  }
+
+  const out = ctx.createBuffer(chCount, half * 2, sr);
   const halfPi = Math.PI * 0.5;
-  for (let ch = 0; ch < src.numberOfChannels; ch++) {
-    const inp = src.getChannelData(ch);
-    const dst = out.getChannelData(ch);
-    for (let i = 0; i < xf; i++) {
-      const t = i / xf;
-      dst[i] = inp[start + i] * Math.sin(t * halfPi) + inp[start + bodyLen + i] * Math.cos(t * halfPi);
+  for (let c = 0; c < chCount; c++) {
+    const inp = channels[c];
+    const lev = new Float32Array(segLen);
+    for (let i = 0; i < segLen; i++) lev[i] = Math.max(-1, Math.min(1, inp[i] * gains[i]));
+
+    const dst = out.getChannelData(c);
+    // First half: forward slice (crossfade from reversed tail into forward head)
+    for (let i = 0; i < half; i++) {
+      if (i < xf) {
+        const t = i / xf;
+        const revTail = lev[segLen - 1 - (half + i)];
+        dst[i] = lev[i] * Math.sin(t * halfPi) + revTail * Math.cos(t * halfPi);
+      } else {
+        dst[i] = lev[i];
+      }
     }
-    dst.set(inp.subarray(start + xf, start + bodyLen), xf);
+    // Second half: reversed slice (crossfade from forward tail into reversed head)
+    for (let i = 0; i < half; i++) {
+      const rev = lev[segLen - 1 - i];
+      if (i < xf) {
+        const t = i / xf;
+        dst[half + i] = rev * Math.sin(t * halfPi) + lev[half + i] * Math.cos(t * halfPi);
+      } else {
+        dst[half + i] = rev;
+      }
+    }
   }
   return out;
 }
@@ -234,31 +281,54 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
   function startBoostVoice(audioCtx: AudioContext, buf: AudioBuffer): void {
     if (disposed || !enabled || !boostWanted || activeBoost) return;
 
-    const source = audioCtx.createBufferSource();
-    source.buffer = buf;
-    source.loop = true;
-    const useSubRegion = buf.duration > AUDIO_CONFIG.boostLoopEndSec + 0.05;
-    if (useSubRegion) {
-      source.loopStart = AUDIO_CONFIG.boostLoopStartSec;
-      source.loopEnd = AUDIO_CONFIG.boostLoopEndSec;
+    const t0 = audioCtx.currentTime;
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.setValueAtTime(0.0001, t0);
+    masterGain.gain.linearRampToValueAtTime(AUDIO_CONFIG.boostGain, t0 + AUDIO_CONFIG.boostFadeInSec);
+    masterGain.connect(audioCtx.destination);
+
+    // Fallback sub-region bounds only when `createSeamlessLoopBuffer` could not process the buffer.
+    const useSubRegion = buf.duration > AUDIO_CONFIG.boostLoopEndSec + 0.7;
+    const loopStart = useSubRegion ? AUDIO_CONFIG.boostLoopStartSec : 0;
+    const loopEnd = useSubRegion ? AUDIO_CONFIG.boostLoopEndSec : buf.duration;
+    const loopSpan = Math.max(0.05, loopEnd - loopStart);
+
+    // Dual staggered layers at incommensurate playback rates eliminate periodic loop flutter when held.
+    const layers = [
+      { rate: 1, gain: AUDIO_CONFIG.boostPrimaryGain, offset: loopStart },
+      { rate: AUDIO_CONFIG.boostSecondaryRate, gain: AUDIO_CONFIG.boostSecondaryGain, offset: loopStart + loopSpan * 0.5 },
+    ];
+    const sources: AudioBufferSourceNode[] = [];
+    const layerGains: GainNode[] = [];
+
+    for (const layer of layers) {
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.value = layer.rate;
+      if (useSubRegion) {
+        src.loopStart = loopStart;
+        src.loopEnd = loopEnd;
+      }
+      const lg = audioCtx.createGain();
+      lg.gain.value = layer.gain;
+      src.connect(lg);
+      lg.connect(masterGain);
+      sources.push(src);
+      layerGains.push(lg);
     }
 
-    const gain = audioCtx.createGain();
-    const t0 = audioCtx.currentTime;
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(AUDIO_CONFIG.boostGain, t0 + AUDIO_CONFIG.boostFadeInSec);
-
-    source.connect(gain);
-    gain.connect(audioCtx.destination);
-
-    const voice: ActiveBoostVoice = { source, gain };
+    const voice: ActiveBoostVoice = { sources, layerGains, masterGain };
     activeBoost = voice;
-    source.onended = () => {
+    sources[0].onended = () => {
       if (activeBoost === voice) activeBoost = null;
-      try { source.disconnect(); } catch { /* already disconnected */ }
-      try { gain.disconnect(); } catch { /* already disconnected */ }
+      for (const s of sources) { try { s.disconnect(); } catch { /* already disconnected */ } }
+      for (const lg of layerGains) { try { lg.disconnect(); } catch { /* already disconnected */ } }
+      try { masterGain.disconnect(); } catch { /* already disconnected */ }
     };
-    source.start(t0, useSubRegion ? AUDIO_CONFIG.boostLoopStartSec : 0);
+    for (let i = 0; i < sources.length; i++) {
+      sources[i].start(t0, layers[i].offset);
+    }
   }
 
   function stopBoostVoice(immediate = false): void {
@@ -268,21 +338,24 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
 
     const audioCtx = ctx;
     if (!audioCtx || immediate) {
-      try { voice.source.stop(); } catch { /* already stopped */ }
-      try { voice.source.disconnect(); } catch { /* already disconnected */ }
-      try { voice.gain.disconnect(); } catch { /* already disconnected */ }
+      for (const s of voice.sources) {
+        try { s.stop(); } catch { /* already stopped */ }
+        try { s.disconnect(); } catch { /* already disconnected */ }
+      }
+      for (const lg of voice.layerGains) { try { lg.disconnect(); } catch { /* already disconnected */ } }
+      try { voice.masterGain.disconnect(); } catch { /* already disconnected */ }
       return;
     }
 
     const t0 = audioCtx.currentTime;
     const end = t0 + AUDIO_CONFIG.boostFadeOutSec;
     try {
-      voice.gain.gain.cancelScheduledValues(t0);
-      voice.gain.gain.setValueAtTime(Math.max(0.0001, voice.gain.gain.value), t0);
-      voice.gain.gain.linearRampToValueAtTime(0.0001, end);
-      voice.source.stop(end + 0.015);
+      voice.masterGain.gain.cancelScheduledValues(t0);
+      voice.masterGain.gain.setValueAtTime(Math.max(0.0001, voice.masterGain.gain.value), t0);
+      voice.masterGain.gain.linearRampToValueAtTime(0.0001, end);
+      for (const s of voice.sources) s.stop(end + 0.015);
     } catch {
-      try { voice.source.stop(); } catch { /* already stopped */ }
+      for (const s of voice.sources) { try { s.stop(); } catch { /* already stopped */ } }
     }
   }
 

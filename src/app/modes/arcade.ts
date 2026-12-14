@@ -71,7 +71,10 @@ export function nextEndlessWave() {
   e.flash = { hit: res.hit, pct: res.pct, t: 0 };
   S.scene.ringFx(res.hit, store.prefs.reducedMotion);
   const b = r.setup.ball;
-  if (b && !store.prefs.reducedMotion) S.scene.ballFx(res.hit, b.free ? { ...b, car: stateQuat(r.sim.state) } : b);
+  if (b) {
+    S.audio.playCarAction('bounce');
+    if (!store.prefs.reducedMotion) S.scene.ballFx(res.hit, b.free ? { ...b, car: stateQuat(r.sim.state) } : b);
+  }
   if (!res.hit && runOver(++e.misses, e.lives)) return showSummary();
   m.idx++;
   const level = endlessLevel(m.idx, e.start);

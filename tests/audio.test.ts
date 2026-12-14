@@ -172,11 +172,12 @@ describe('ringHitGain', () => {
 });
 
 describe('createSeamlessLoopBuffer', () => {
-  it('slices the sustained region and blends the tail into the head with equal-power crossfade', () => {
+  it('builds an RMS-leveled ping-pong loop buffer with equal-power crossfades', () => {
     const sr = 1000;
-    const total = 1000; // 1.0s
+    const total = 1500; // 1.5s
     const srcData = new Float32Array(total);
-    srcData.fill(1);
+    // Simulate a rocket burn that decays from 0.2 to 0.1 over the slice
+    for (let i = 0; i < total; i++) srcData[i] = i < 500 ? 0.2 : 0.1;
     const srcBuf = {
       sampleRate: sr,
       length: total,
@@ -198,14 +199,16 @@ describe('createSeamlessLoopBuffer', () => {
       },
     } as unknown as AudioContext;
 
-    const out = createSeamlessLoopBuffer(fakeCtx, srcBuf, 0.05, 0.47, 0.12);
-    expect(out.length).toBe(300); // (470 - 50) - 120
-    expect(out.duration).toBeCloseTo(0.3);
+    const out = createSeamlessLoopBuffer(fakeCtx, srcBuf, 0.03, 1.03, 0.22);
+    // segLen = 1000, xf = 220, half = 780, ping-pong length = 1560
+    expect(out.length).toBe(1560);
+    expect(out.duration).toBeCloseTo(1.56);
     const ch0 = out.getChannelData(0);
-    // Mid-crossfade of constant 1.0 signal: sin(pi/4) + cos(pi/4) = sqrt(2)
-    expect(ch0[60]).toBeCloseTo(Math.SQRT2, 3);
-    // After crossfade region: exact copy of source
-    expect(ch0[150]).toBe(1);
+    // RMS leveling brings both start and tail regions near target RMS (~0.17)
+    expect(ch0[300]).toBeCloseTo(AUDIO_CONFIG.boostTargetRms, 2);
+    expect(ch0[700]).toBeCloseTo(AUDIO_CONFIG.boostTargetRms, 2);
+    // Mid-crossfade of equal-amplitude streams blends cleanly with sqrt(2) peak
+    expect(ch0[110]).toBeGreaterThan(AUDIO_CONFIG.boostTargetRms);
   });
 });
 
@@ -230,8 +233,12 @@ describe('createAudio', () => {
 
     audio.setBoost(true);
     audio.setBoost(true); // idempotent while active
-    expect(fake.sources).toHaveLength(1);
+    // Dual staggered layers (rate 1.0 + detuned secondary layer)
+    expect(fake.sources).toHaveLength(2);
     expect(fake.sources[0].loop).toBe(true);
+    expect(fake.sources[1].loop).toBe(true);
+    expect(fake.sources[0].playbackRate.value).toBe(1);
+    expect(fake.sources[1].playbackRate.value).toBe(AUDIO_CONFIG.boostSecondaryRate);
     expect(fake.sources[0].loopStart).toBe(AUDIO_CONFIG.boostLoopStartSec);
     expect(fake.sources[0].loopEnd).toBe(AUDIO_CONFIG.boostLoopEndSec);
     expect(fake.sources[0].start).toHaveBeenCalledWith(1.0, AUDIO_CONFIG.boostLoopStartSec);
@@ -247,10 +254,11 @@ describe('createAudio', () => {
       2.5 + AUDIO_CONFIG.boostFadeOutSec,
     );
     expect(fake.sources[0].stop).toHaveBeenCalledWith(2.5 + AUDIO_CONFIG.boostFadeOutSec + 0.015);
+    expect(fake.sources[1].stop).toHaveBeenCalledWith(2.5 + AUDIO_CONFIG.boostFadeOutSec + 0.015);
 
     // Boosting again uses the cached buffer without refetching.
     audio.setBoost(true);
-    expect(fake.sources).toHaveLength(2);
+    expect(fake.sources).toHaveLength(4);
     expect(fetchBuffer).toHaveBeenCalledTimes(2);
     audio.dispose();
   });
@@ -270,9 +278,9 @@ describe('createAudio', () => {
     await flush();
     expect(fake.sources).toHaveLength(0);
 
-    // Next press uses the decoded buffer immediately.
+    // Next press uses the decoded buffer immediately (2 dual boost layers).
     audio.setBoost(true);
-    expect(fake.sources).toHaveLength(1);
+    expect(fake.sources).toHaveLength(2);
     audio.dispose();
   });
 
@@ -319,18 +327,19 @@ describe('createAudio', () => {
     audio.unlock();
     await flush();
     audio.setBoost(true);
-    expect(fake.sources).toHaveLength(1);
+    expect(fake.sources).toHaveLength(2);
 
     audio.setEnabled(false);
     expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
+    expect(fake.sources[1].stop).toHaveBeenCalledTimes(1);
 
     audio.setBoost(true);
     audio.playRingHit(30);
-    expect(fake.sources).toHaveLength(1);
+    expect(fake.sources).toHaveLength(2);
 
     audio.setEnabled(true);
     audio.playRingHit(30);
-    expect(fake.sources).toHaveLength(2);
+    expect(fake.sources).toHaveLength(3);
     audio.dispose();
   });
 
@@ -381,7 +390,7 @@ describe('createAudio', () => {
     expect(fake.sources).toHaveLength(0);
   });
 
-  it('synthesizes jump, double_jump, flip, and land car cues and respects mute', () => {
+  it('synthesizes jump, double_jump, flip, land, and bounce car cues and respects mute', () => {
     const fake = makeFakeAudioContext();
     const audio = createAudio({ createContext: () => fake.ctx });
 
@@ -389,15 +398,16 @@ describe('createAudio', () => {
     audio.playCarAction('double_jump');
     audio.playCarAction('flip');
     audio.playCarAction('land');
+    audio.playCarAction('bounce');
 
-    // Each of the 4 cues creates 2 oscillators + 1 filtered noise burst
-    expect(fake.oscillators).toHaveLength(8);
-    expect(fake.sources).toHaveLength(4);
-    expect(fake.filters).toHaveLength(4);
+    // jump (2), double_jump (2), flip (2), land (3: thud + smack + settle), bounce (2) = 11 oscillators
+    expect(fake.oscillators).toHaveLength(11);
+    expect(fake.sources).toHaveLength(5);
+    expect(fake.filters).toHaveLength(5);
 
     audio.setEnabled(false);
     audio.playCarAction('jump');
-    expect(fake.oscillators).toHaveLength(8);
+    expect(fake.oscillators).toHaveLength(11);
     audio.dispose();
   });
 

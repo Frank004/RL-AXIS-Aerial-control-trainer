@@ -1,15 +1,16 @@
 /**
- * Procedural Web Audio synthesis for car mechanics in Rings mode:
- *  - `jump`: hydraulic spring pop + deck push-off thump + pneumatic air puff
- *  - `double_jump`: brighter, tighter mid-air pneumatic pop
+ * Procedural Web Audio synthesis for car mechanics:
+ *  - `jump`: punchy hydraulic spring pop + deck push-off thump + rising pneumatic air release
+ *  - `double_jump`: crisp, brighter mid-air pneumatic pop
  *  - `flip`: directional air-whip whoosh + mechanical torque punch
- *  - `land`: weighted suspension thud + chassis/tire settle on platform impact
- *  - `createDriveVoice`: continuous RC-buggy engine + tire roll that tracks ground speed & throttle
+ *  - `land`: heavy chassis/tire touchdown impact + secondary suspension rebound settle
+ *  - `bounce`: tactile rubbery ball/impact bounce
+ *  - `createDriveVoice`: continuous RC-buggy engine + tire roll reactive to ground speed & throttle
  *
  * Original synthesis inspired by Rocket League's tactile RC-car feel (no external audio assets needed).
  */
 
-export type CarSoundAction = 'jump' | 'double_jump' | 'flip' | 'land';
+export type CarSoundAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce';
 
 export interface DriveAudioState {
   active: boolean;
@@ -27,62 +28,97 @@ export interface DriveVoice {
 export const SYNTH_CONFIG = {
   noiseDurationSec: 1.0,
   jump: {
-    sweepStartHz: 95,
-    sweepEndHz: 250,
-    sweepDurSec: 0.13,
-    sweepGain: 0.28,
-    thumpStartHz: 130,
-    thumpEndHz: 52,
-    thumpDurSec: 0.055,
-    thumpGain: 0.22,
-    airHz: 1100,
-    airQ: 1.4,
-    airDurSec: 0.09,
-    airGain: 0.18,
+    sweepStartHz: 120,
+    sweepEndHz: 320,
+    sweepDurSec: 0.19,
+    sweepHoldSec: 0.035,
+    sweepGain: 0.42,
+    thumpStartHz: 165,
+    thumpEndHz: 72,
+    thumpDurSec: 0.09,
+    thumpHoldSec: 0.015,
+    thumpGain: 0.36,
+    airStartHz: 900,
+    airEndHz: 1800,
+    airQ: 1.3,
+    airDurSec: 0.14,
+    airHoldSec: 0.02,
+    airGain: 0.42,
   },
   doubleJump: {
-    sweepStartHz: 155,
-    sweepEndHz: 390,
-    sweepDurSec: 0.11,
-    sweepGain: 0.25,
-    thumpStartHz: 210,
-    thumpEndHz: 95,
-    thumpDurSec: 0.05,
-    thumpGain: 0.15,
-    airHz: 1750,
-    airQ: 1.6,
-    airDurSec: 0.08,
-    airGain: 0.2,
+    sweepStartHz: 185,
+    sweepEndHz: 480,
+    sweepDurSec: 0.16,
+    sweepHoldSec: 0.028,
+    sweepGain: 0.4,
+    thumpStartHz: 240,
+    thumpEndHz: 115,
+    thumpDurSec: 0.08,
+    thumpHoldSec: 0.015,
+    thumpGain: 0.28,
+    airHz: 1850,
+    airQ: 1.5,
+    airDurSec: 0.12,
+    airHoldSec: 0.018,
+    airGain: 0.45,
   },
   flip: {
-    whooshDurSec: 0.26,
-    whooshLowHz: 280,
-    whooshPeakHz: 1630,
-    whooshQ: 1.8,
-    whooshGain: 0.36,
-    punchStartHz: 210,
-    punchEndHz: 68,
-    punchDurSec: 0.1,
-    punchGain: 0.28,
-    overtoneStartHz: 420,
-    overtoneEndHz: 150,
-    overtoneDurSec: 0.08,
-    overtoneGain: 0.12,
+    whooshDurSec: 0.28,
+    whooshLowHz: 300,
+    whooshPeakHz: 1750,
+    whooshQ: 1.7,
+    whooshGain: 0.55,
+    punchStartHz: 230,
+    punchEndHz: 75,
+    punchDurSec: 0.13,
+    punchHoldSec: 0.02,
+    punchGain: 0.42,
+    overtoneStartHz: 440,
+    overtoneEndHz: 160,
+    overtoneDurSec: 0.1,
+    overtoneHoldSec: 0.015,
+    overtoneGain: 0.2,
   },
   land: {
-    thudStartHz: 115,
-    thudEndHz: 36,
-    thudDurSec: 0.13,
-    thudGain: 0.42,
-    reboundStartHz: 240,
-    reboundEndHz: 85,
-    reboundDurSec: 0.05,
-    reboundGain: 0.16,
-    noiseDurSec: 0.15,
-    noiseStartHz: 950,
-    noiseEndHz: 200,
-    noiseQ: 0.9,
-    noiseGain: 0.26,
+    thudStartHz: 155,
+    thudEndHz: 48,
+    thudDurSec: 0.2,
+    thudHoldSec: 0.03,
+    thudGain: 0.52,
+    smackStartHz: 290,
+    smackEndHz: 95,
+    smackDurSec: 0.11,
+    smackHoldSec: 0.018,
+    smackGain: 0.3,
+    noiseDurSec: 0.2,
+    noiseHoldSec: 0.022,
+    noiseStartHz: 1500,
+    noiseEndHz: 240,
+    noiseQ: 1.0,
+    noiseGain: 0.52,
+    settleDelaySec: 0.065,
+    settleStartHz: 125,
+    settleEndHz: 65,
+    settleDurSec: 0.11,
+    settleHoldSec: 0.015,
+    settleGain: 0.22,
+  },
+  bounce: {
+    bodyStartHz: 170,
+    bodyEndHz: 92,
+    bodyDurSec: 0.16,
+    bodyHoldSec: 0.025,
+    bodyGain: 0.46,
+    overStartHz: 340,
+    overEndHz: 210,
+    overDurSec: 0.11,
+    overHoldSec: 0.015,
+    overGain: 0.24,
+    slapHz: 1100,
+    slapQ: 1.2,
+    slapDurSec: 0.09,
+    slapHoldSec: 0.012,
+    slapGain: 0.35,
   },
   drive: {
     baseFreqHz: 58,
@@ -113,7 +149,6 @@ export function createNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
   const len = Math.max(1, Math.floor(sr * SYNTH_CONFIG.noiseDurationSec));
   const buf = ctx.createBuffer(1, len, sr);
   const data = buf.getChannelData(0);
-  // Deterministic PRNG (Mulberry32-style LCG) so unit tests and audio timbre stay consistent.
   let seed = 0x51a7f319;
   for (let i = 0; i < len; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
@@ -133,6 +168,27 @@ function safeStop(node: AudioScheduledSourceNode, when?: number): void {
   } catch { /* already stopped */ }
 }
 
+/**
+ * Punchy attack-hold-decay envelope: holds peak energy long enough to cut cleanly through speakers
+ * before decaying naturally to silence (instead of collapsing in 25 ms like an exponential ramp to 0.0001).
+ */
+function schedulePunchEnvelope(
+  param: AudioParam,
+  t0: number,
+  durSec: number,
+  peakGain: number,
+  holdSec: number,
+  attackSec = 0.004,
+): void {
+  const holdEnd = t0 + Math.min(durSec * 0.45, attackSec + holdSec);
+  const tailEnd = t0 + durSec * 0.88;
+  param.setValueAtTime(0.0001, t0);
+  param.linearRampToValueAtTime(peakGain, t0 + attackSec);
+  param.setValueAtTime(peakGain, holdEnd);
+  param.exponentialRampToValueAtTime(Math.max(0.001, peakGain * 0.03), tailEnd);
+  param.linearRampToValueAtTime(0.0001, t0 + durSec);
+}
+
 function playSweep(
   ctx: AudioContext,
   type: OscillatorType,
@@ -140,25 +196,24 @@ function playSweep(
   endHz: number,
   durSec: number,
   peakGain: number,
+  holdSec: number,
+  delaySec = 0,
 ): void {
   if (typeof ctx.createOscillator !== 'function') return;
-  const t0 = ctx.currentTime;
+  const t0 = ctx.currentTime + delaySec;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
 
   osc.type = type;
   osc.frequency.setValueAtTime(startHz, t0);
   osc.frequency.exponentialRampToValueAtTime(Math.max(1, endHz), t0 + durSec);
-
-  gain.gain.setValueAtTime(0.0001, t0);
-  gain.gain.linearRampToValueAtTime(peakGain, t0 + Math.min(0.006, durSec * 0.15));
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec);
+  schedulePunchEnvelope(gain.gain, t0, durSec, peakGain, holdSec);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.onended = () => { safeDisconnect(osc); safeDisconnect(gain); };
   osc.start(t0);
-  osc.stop(t0 + durSec + 0.01);
+  osc.stop(t0 + durSec + 0.015);
 }
 
 function playNoiseBurst(
@@ -171,6 +226,7 @@ function playNoiseBurst(
   q: number,
   durSec: number,
   peakGain: number,
+  holdSec: number,
   swell = false,
 ): void {
   if (!noiseBuf || typeof ctx.createBiquadFilter !== 'function') return;
@@ -192,13 +248,13 @@ function playNoiseBurst(
     filter.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), t0 + durSec);
   }
 
-  gain.gain.setValueAtTime(0.0001, t0);
   if (swell) {
-    gain.gain.linearRampToValueAtTime(peakGain, t0 + durSec * 0.32);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peakGain, t0 + durSec * 0.34);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, peakGain * 0.04), t0 + durSec * 0.9);
+    gain.gain.linearRampToValueAtTime(0.0001, t0 + durSec);
   } else {
-    gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec);
+    schedulePunchEnvelope(gain.gain, t0, durSec, peakGain, holdSec);
   }
 
   src.connect(filter);
@@ -206,36 +262,44 @@ function playNoiseBurst(
   gain.connect(ctx.destination);
   src.onended = () => { safeDisconnect(src); safeDisconnect(filter); safeDisconnect(gain); };
   src.start(t0);
-  src.stop(t0 + durSec + 0.01);
+  src.stop(t0 + durSec + 0.015);
 }
 
-/** Synthesize a single car mechanical cue (`jump`, `double_jump`, `flip`, or `land`). */
+/** Synthesize a single car mechanical cue (`jump`, `double_jump`, `flip`, `land`, or `bounce`). */
 export function playCarAction(ctx: AudioContext, noiseBuf: AudioBuffer | null, action: CarSoundAction): void {
   if (action === 'jump') {
     const c = SYNTH_CONFIG.jump;
-    playSweep(ctx, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain);
-    playSweep(ctx, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain);
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.airHz, c.airHz, c.airHz, c.airQ, c.airDurSec, c.airGain);
+    playSweep(ctx, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
+    playSweep(ctx, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain, c.thumpHoldSec);
+    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.airStartHz, c.airEndHz, c.airEndHz, c.airQ, c.airDurSec, c.airGain, c.airHoldSec);
     return;
   }
   if (action === 'double_jump') {
     const c = SYNTH_CONFIG.doubleJump;
-    playSweep(ctx, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain);
-    playSweep(ctx, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain);
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.airHz, c.airHz, c.airHz, c.airQ, c.airDurSec, c.airGain);
+    playSweep(ctx, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
+    playSweep(ctx, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain, c.thumpHoldSec);
+    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.airHz, c.airHz, c.airHz, c.airQ, c.airDurSec, c.airGain, c.airHoldSec);
     return;
   }
   if (action === 'flip') {
     const c = SYNTH_CONFIG.flip;
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.whooshLowHz, c.whooshPeakHz, c.whooshLowHz * 1.4, c.whooshQ, c.whooshDurSec, c.whooshGain, true);
-    playSweep(ctx, 'triangle', c.punchStartHz, c.punchEndHz, c.punchDurSec, c.punchGain);
-    playSweep(ctx, 'sine', c.overtoneStartHz, c.overtoneEndHz, c.overtoneDurSec, c.overtoneGain);
+    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.whooshLowHz, c.whooshPeakHz, c.whooshLowHz * 1.4, c.whooshQ, c.whooshDurSec, c.whooshGain, 0, true);
+    playSweep(ctx, 'triangle', c.punchStartHz, c.punchEndHz, c.punchDurSec, c.punchGain, c.punchHoldSec);
+    playSweep(ctx, 'sine', c.overtoneStartHz, c.overtoneEndHz, c.overtoneDurSec, c.overtoneGain, c.overtoneHoldSec);
+    return;
+  }
+  if (action === 'bounce') {
+    const c = SYNTH_CONFIG.bounce;
+    playSweep(ctx, 'sine', c.bodyStartHz, c.bodyEndHz, c.bodyDurSec, c.bodyGain, c.bodyHoldSec);
+    playSweep(ctx, 'triangle', c.overStartHz, c.overEndHz, c.overDurSec, c.overGain, c.overHoldSec);
+    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.slapHz, c.slapHz, c.slapHz, c.slapQ, c.slapDurSec, c.slapGain, c.slapHoldSec);
     return;
   }
   const c = SYNTH_CONFIG.land;
-  playSweep(ctx, 'sine', c.thudStartHz, c.thudEndHz, c.thudDurSec, c.thudGain);
-  playSweep(ctx, 'triangle', c.reboundStartHz, c.reboundEndHz, c.reboundDurSec, c.reboundGain);
-  playNoiseBurst(ctx, noiseBuf, 'lowpass', c.noiseStartHz, c.noiseStartHz, c.noiseEndHz, c.noiseQ, c.noiseDurSec, c.noiseGain);
+  playSweep(ctx, 'sine', c.thudStartHz, c.thudEndHz, c.thudDurSec, c.thudGain, c.thudHoldSec);
+  playSweep(ctx, 'triangle', c.smackStartHz, c.smackEndHz, c.smackDurSec, c.smackGain, c.smackHoldSec);
+  playNoiseBurst(ctx, noiseBuf, 'lowpass', c.noiseStartHz, c.noiseStartHz, c.noiseEndHz, c.noiseQ, c.noiseDurSec, c.noiseGain, c.noiseHoldSec);
+  playSweep(ctx, 'sine', c.settleStartHz, c.settleEndHz, c.settleDurSec, c.settleGain, c.settleHoldSec, c.settleDelaySec);
 }
 
 interface ActiveDriveGraph {
