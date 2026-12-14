@@ -1,12 +1,42 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AUDIO_CONFIG, createAudio, ringHitGain, type SoundId } from '../src/app/audio.ts';
+import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, type SoundId } from '../src/app/audio.ts';
 
 interface FakeGainNode {
   gain: {
     value: number;
     setValueAtTime: ReturnType<typeof vi.fn>;
     linearRampToValueAtTime: ReturnType<typeof vi.fn>;
+    exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+    setTargetAtTime: ReturnType<typeof vi.fn>;
     cancelScheduledValues: ReturnType<typeof vi.fn>;
+  };
+  connect: ReturnType<typeof vi.fn>;
+  disconnect: ReturnType<typeof vi.fn>;
+}
+
+interface FakeOscillatorNode {
+  type: OscillatorType;
+  frequency: {
+    value: number;
+    setValueAtTime: ReturnType<typeof vi.fn>;
+    exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+    setTargetAtTime: ReturnType<typeof vi.fn>;
+  };
+  onended: (() => void) | null;
+  connect: ReturnType<typeof vi.fn>;
+  disconnect: ReturnType<typeof vi.fn>;
+  start: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
+}
+
+interface FakeBiquadFilterNode {
+  type: BiquadFilterType;
+  Q: { value: number };
+  frequency: {
+    value: number;
+    setValueAtTime: ReturnType<typeof vi.fn>;
+    exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+    setTargetAtTime: ReturnType<typeof vi.fn>;
   };
   connect: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
@@ -28,10 +58,13 @@ interface FakeSourceNode {
 function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33, ringHit: 1.62 }) {
   const sources: FakeSourceNode[] = [];
   const gains: FakeGainNode[] = [];
+  const oscillators: FakeOscillatorNode[] = [];
+  const filters: FakeBiquadFilterNode[] = [];
   let state: AudioContextState = 'suspended';
   let currentTime = 1.0;
 
   const ctx = {
+    sampleRate: 44100,
     get state() { return state; },
     get currentTime() { return currentTime; },
     set currentTime(v: number) { currentTime = v; },
@@ -42,12 +75,24 @@ function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33,
       const tag = new TextDecoder().decode(buf);
       return { duration: durations[tag] ?? 2.0 } as AudioBuffer;
     }),
+    createBuffer: vi.fn<(channels: number, length: number, sampleRate: number) => AudioBuffer>((channels, length, sampleRate) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        sampleRate,
+        length,
+        duration: length / sampleRate,
+        numberOfChannels: channels,
+        getChannelData: (c: number) => data[c],
+      } as unknown as AudioBuffer;
+    }),
     createGain: vi.fn<() => GainNode>(() => {
       const node: FakeGainNode = {
         gain: {
           value: 1,
           setValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.gain.value = v; }),
           linearRampToValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.gain.value = v; }),
+          exponentialRampToValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.gain.value = v; }),
+          setTargetAtTime: vi.fn<(v: number, t: number, tc: number) => void>((v: number) => { node.gain.value = v; }),
           cancelScheduledValues: vi.fn<(t: number) => void>(),
         },
         connect: vi.fn<(dest: AudioNode) => void>(),
@@ -55,6 +100,40 @@ function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33,
       };
       gains.push(node);
       return node as unknown as GainNode;
+    }),
+    createOscillator: vi.fn<() => OscillatorNode>(() => {
+      const node: FakeOscillatorNode = {
+        type: 'sine',
+        frequency: {
+          value: 440,
+          setValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.frequency.value = v; }),
+          exponentialRampToValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.frequency.value = v; }),
+          setTargetAtTime: vi.fn<(v: number, t: number, tc: number) => void>((v: number) => { node.frequency.value = v; }),
+        },
+        onended: null,
+        connect: vi.fn<(dest: AudioNode) => void>(),
+        disconnect: vi.fn<() => void>(),
+        start: vi.fn<(when?: number) => void>(),
+        stop: vi.fn<(when?: number) => void>(),
+      };
+      oscillators.push(node);
+      return node as unknown as OscillatorNode;
+    }),
+    createBiquadFilter: vi.fn<() => BiquadFilterNode>(() => {
+      const node: FakeBiquadFilterNode = {
+        type: 'lowpass',
+        Q: { value: 1 },
+        frequency: {
+          value: 350,
+          setValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.frequency.value = v; }),
+          exponentialRampToValueAtTime: vi.fn<(v: number, t: number) => void>((v: number) => { node.frequency.value = v; }),
+          setTargetAtTime: vi.fn<(v: number, t: number, tc: number) => void>((v: number) => { node.frequency.value = v; }),
+        },
+        connect: vi.fn<(dest: AudioNode) => void>(),
+        disconnect: vi.fn<() => void>(),
+      };
+      filters.push(node);
+      return node as unknown as BiquadFilterNode;
     }),
     createBufferSource: vi.fn<() => AudioBufferSourceNode>(() => {
       const node: FakeSourceNode = {
@@ -74,7 +153,7 @@ function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33,
     }),
   };
 
-  return { ctx: ctx as unknown as AudioContext, raw: ctx, sources, gains };
+  return { ctx: ctx as unknown as AudioContext, raw: ctx, sources, gains, oscillators, filters };
 }
 
 const bytes = (tag: string) => new TextEncoder().encode(tag).buffer;
@@ -89,6 +168,44 @@ describe('ringHitGain', () => {
     expect(ringHitGain(18)).toBeGreaterThan(ringHitGain(4));
     expect(ringHitGain(18)).toBeLessThan(ringHitGain(36));
     expect(ringHitGain(Number.NaN)).toBeCloseTo(AUDIO_CONFIG.ringHitMaxGain);
+  });
+});
+
+describe('createSeamlessLoopBuffer', () => {
+  it('slices the sustained region and blends the tail into the head with equal-power crossfade', () => {
+    const sr = 1000;
+    const total = 1000; // 1.0s
+    const srcData = new Float32Array(total);
+    srcData.fill(1);
+    const srcBuf = {
+      sampleRate: sr,
+      length: total,
+      duration: total / sr,
+      numberOfChannels: 1,
+      getChannelData: () => srcData,
+    } as unknown as AudioBuffer;
+
+    const fakeCtx = {
+      createBuffer: (channels: number, length: number, sampleRate: number) => {
+        const data = Array.from({ length: channels }, () => new Float32Array(length));
+        return {
+          sampleRate,
+          length,
+          duration: length / sampleRate,
+          numberOfChannels: channels,
+          getChannelData: (c: number) => data[c],
+        } as unknown as AudioBuffer;
+      },
+    } as unknown as AudioContext;
+
+    const out = createSeamlessLoopBuffer(fakeCtx, srcBuf, 0.05, 0.47, 0.12);
+    expect(out.length).toBe(300); // (470 - 50) - 120
+    expect(out.duration).toBeCloseTo(0.3);
+    const ch0 = out.getChannelData(0);
+    // Mid-crossfade of constant 1.0 signal: sin(pi/4) + cos(pi/4) = sqrt(2)
+    expect(ch0[60]).toBeCloseTo(Math.SQRT2, 3);
+    // After crossfade region: exact copy of source
+    expect(ch0[150]).toBe(1);
   });
 });
 
@@ -117,7 +234,7 @@ describe('createAudio', () => {
     expect(fake.sources[0].loop).toBe(true);
     expect(fake.sources[0].loopStart).toBe(AUDIO_CONFIG.boostLoopStartSec);
     expect(fake.sources[0].loopEnd).toBe(AUDIO_CONFIG.boostLoopEndSec);
-    expect(fake.sources[0].start).toHaveBeenCalledWith(1.0, 0);
+    expect(fake.sources[0].start).toHaveBeenCalledWith(1.0, AUDIO_CONFIG.boostLoopStartSec);
     expect(fake.gains[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       AUDIO_CONFIG.boostGain,
       1.0 + AUDIO_CONFIG.boostFadeInSec,
@@ -262,5 +379,56 @@ describe('createAudio', () => {
     audio.setBoost(true);
     audio.playRingHit(20);
     expect(fake.sources).toHaveLength(0);
+  });
+
+  it('synthesizes jump, double_jump, flip, and land car cues and respects mute', () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx });
+
+    audio.playCarAction('jump');
+    audio.playCarAction('double_jump');
+    audio.playCarAction('flip');
+    audio.playCarAction('land');
+
+    // Each of the 4 cues creates 2 oscillators + 1 filtered noise burst
+    expect(fake.oscillators).toHaveLength(8);
+    expect(fake.sources).toHaveLength(4);
+    expect(fake.filters).toHaveLength(4);
+
+    audio.setEnabled(false);
+    audio.playCarAction('jump');
+    expect(fake.oscillators).toHaveLength(8);
+    audio.dispose();
+  });
+
+  it('drives continuous engine pitch/filter with speed and throttle, and fades out when stopping or muting', () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx });
+
+    // Idle state does not spin up engine oscillators
+    audio.setDrive({ active: true, speedRatio: 0, throttle: 0 });
+    expect(fake.oscillators).toHaveLength(0);
+
+    // Accelerating starts the 3-oscillator engine + tire noise loop
+    audio.setDrive({ active: true, speedRatio: 0.2, throttle: 1 });
+    expect(fake.oscillators).toHaveLength(3);
+    expect(fake.sources).toHaveLength(1);
+    const lowFreq = fake.oscillators[0].frequency.value;
+
+    // Higher speed raises pitch without recreating the graph
+    audio.setDrive({ active: true, speedRatio: 0.9, throttle: 1 });
+    expect(fake.oscillators).toHaveLength(3);
+    expect(fake.oscillators[0].frequency.value).toBeGreaterThan(lowFreq);
+
+    // Going airborne stops the engine cleanly
+    audio.setDrive(null);
+    expect(fake.oscillators[0].stop).toHaveBeenCalledTimes(1);
+    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
+
+    // Driving again starts a fresh voice, which dispose stops immediately
+    audio.setDrive({ active: true, speedRatio: 0.5, throttle: 0.8 });
+    expect(fake.oscillators).toHaveLength(6);
+    audio.dispose();
+    expect(fake.oscillators[3].stop).toHaveBeenCalledTimes(1);
   });
 });

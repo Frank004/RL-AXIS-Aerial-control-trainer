@@ -59,6 +59,7 @@ export function openOverlay(id: OverlayId) {
   clearEnter(); // the re-render on close must not replay the entrance
   controller.clear(); // drop any held input while in a menu
   S.audio.setBoost(false);
+  S.audio.setDrive(null);
   renderOverlay();
 }
 

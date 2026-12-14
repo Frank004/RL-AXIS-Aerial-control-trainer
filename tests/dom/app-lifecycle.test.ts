@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { manualFrames, trackListeners, type Frames } from './lifecycle-helpers.ts';
 import { createApp, type App } from '../../src/app/game.ts';
-import type { AudioApi } from '../../src/app/audio.ts';
+import type { AudioApi, CarSoundAction, DriveAudioState } from '../../src/app/audio.ts';
 import { controller } from '../../src/app/controller.ts';
 import { createRingsRuntime, type RingsFrame, type RingsWorldLike } from '../../src/app/rings/index.ts';
 import type { RingsFactory } from '../../src/app/rings/lazy.ts';
@@ -67,13 +67,23 @@ const key = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(ne
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 function fakeAudio() {
-  const calls = { made: 0, dispose: 0, enabled: [] as boolean[], boost: [] as boolean[], ringHits: [] as (number | undefined)[] };
+  const calls = {
+    made: 0,
+    dispose: 0,
+    enabled: [] as boolean[],
+    boost: [] as boolean[],
+    drive: [] as (DriveAudioState | null)[],
+    actions: [] as CarSoundAction[],
+    ringHits: [] as (number | undefined)[],
+  };
   const make = (): AudioApi => {
     calls.made++;
     return {
       setEnabled: (v) => { calls.enabled.push(v); },
       unlock: () => {},
       setBoost: (v) => { calls.boost.push(v); },
+      setDrive: (v) => { calls.drive.push(v); },
+      playCarAction: (a) => { calls.actions.push(a); },
       playRingHit: (speed) => { calls.ringHits.push(speed); },
       dispose: () => { calls.dispose++; },
     };
@@ -517,15 +527,28 @@ describe('Rings from start to summary', () => {
     expect(act('menu', 'rings').querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${formatRingsTime(640.5)}`);
   });
 
-  it('plays ring collision sound on ring_hit events and drives boost audio while boosting', async () => {
+  it('plays ring collision, jump/flip/land, boost, and driving audio during Rings play', async () => {
     await start();
     act('menu', 'rings').click();
     act('overlay', 'rings-go').click();
     frames.step(2);
 
-    ringsEvents = [{ type: 'ring_hit', level: 1, ringIndex: 0, impactSpeed: 22.5 }];
+    ringsEvents = [
+      { type: 'ring_hit', level: 1, ringIndex: 0, impactSpeed: 22.5 },
+      { type: 'jump_action', action: 'jump' },
+      { type: 'jump_action', action: 'flip' },
+      { type: 'jump_action', action: 'land' },
+    ];
     frames.step();
     expect(audio.calls.ringHits).toEqual([22.5]);
+    expect(audio.calls.actions).toEqual(['jump', 'flip', 'land']);
+
+    // Gas on the start platform drives continuous engine audio
+    key('keydown', store.profile.keys.gas!);
+    frames.step(3);
+    expect(audio.calls.drive.at(-1)?.active).toBe(true);
+    expect(audio.calls.drive.at(-1)?.throttle).toBeGreaterThan(0);
+    key('keyup', store.profile.keys.gas!);
 
     key('keydown', store.profile.keys.boost!);
     frames.step(2);

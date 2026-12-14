@@ -10,6 +10,7 @@
  * takes is the `import()` in `importRings`.
  */
 import type * as THREE from 'three';
+import type { CarSoundAction, DriveAudioState } from '../audio.ts';
 import { html } from '../dom.ts';
 import { t } from '../i18n.ts';
 import type { RingsRuntime } from './index.ts';
@@ -19,6 +20,7 @@ export type RingsLoadState = 'idle' | 'loading' | 'ready' | 'failed';
 /** Optional callbacks the app wires into the Rings runtime once loaded. */
 export interface RingsHooks {
   onRingHit?: (impactSpeed: number) => void;
+  onCarAction?: (action: CarSoundAction) => void;
 }
 
 /** Makes the mode for a scene, once its code is in. */
@@ -102,6 +104,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     toggleCamera() { rt?.toggleCamera(); },
     frame(timeSec, dtSec, lowDetail) { return rt ? rt.frame(timeSec, dtSec, lowDetail) : null; },
     boosting() { return !!rt && rt.boosting(); },
+    driving(): DriveAudioState | null { return rt ? rt.driving() : null; },
 
     dispose() {
       if (disposed) return;

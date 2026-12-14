@@ -12,9 +12,10 @@
  * coordinator (modes/rings.ts) decides which screen is shown.
  */
 import type * as THREE from 'three';
-import { RingsSim, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
+import { FLIGHT, RingsSim, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
 import type { Effective } from '../../core/input.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
+import type { CarSoundAction, DriveAudioState } from '../audio.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
@@ -43,6 +44,7 @@ export interface RingsRuntimeParts {
   makeSim?: (cfg: RingsConfig) => RingsSim;
   makeWorld?: (scene: THREE.Scene) => RingsWorldLike;
   onRingHit?: (impactSpeed: number) => void;
+  onCarAction?: (action: CarSoundAction) => void;
 }
 
 export interface RingsRuntime {
@@ -76,11 +78,13 @@ export interface RingsRuntime {
   frame(timeSec: number, dtSec: number, lowDetail: boolean): RingsFrame | null;
   /** The boost flame is on. */
   boosting(): boolean;
+  /** Ground driving telemetry for engine audio, or null when airborne / idle. */
+  driving(): DriveAudioState | null;
   /** Free the world's own GPU resources and take it out of the scene. Models cached for the session stay. Idempotent. */
   dispose(): void;
 }
 
-interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null }
+interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number }
 
 export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts = {}): RingsRuntime {
   const world: RingsWorldLike = parts.makeWorld ? parts.makeWorld(scene) : new RingsWorld(scene);
@@ -102,7 +106,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
-      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null };
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0 };
     },
     stop() { ctx = null; },
 
@@ -136,6 +140,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       if (controller.took('ringsCam')) toggleCamera();
       if (controller.took('ringsReset')) run.sim.triggerReset('manual');
       const dodgeDeadzone = store.profile.dodgeDeadzone;
+      run.throttle = Math.max(controls.gas, controls.brake);
       run.alpha = run.sim.advance(dt, () => ({
         pitch: stick.pitch,
         yaw: stick.yaw,
@@ -157,6 +162,8 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       for (const ev of run.sim.drainEvents()) {
         if (ev.type === 'ring_hit') {
           parts.onRingHit?.(ev.impactSpeed);
+        } else if (ev.type === 'jump_action') {
+          parts.onCarAction?.(ev.action);
         } else if (ev.type === 'level_clear') {
           run.banner = { text: ev.title[getLang()], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
           run.bannerT = 2.4;
@@ -191,6 +198,13 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       return world.sync(ctx.sim, ctx.alpha, store.prefs.ringsCamera, timeSec, dtSec);
     },
     boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
+    driving() {
+      if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished' || !ctx.sim.state.grounded) return null;
+      const v = ctx.sim.state.vel;
+      const speedRatio = Math.min(1, Math.hypot(v[0], v[2]) / FLIGHT.maxThrottleSpeed);
+      if (speedRatio < 0.02 && ctx.throttle < 0.05) return null;
+      return { active: true, speedRatio, throttle: ctx.throttle };
+    },
 
     dispose() {
       if (disposed) return;

@@ -1,14 +1,27 @@
 /**
  * Game sound effects powered by the Web Audio API.
  *
- * Two cues live in `public/sounds/`:
- *  - `boost`: continuous rocket thrust that plays its ignition attack and loops cleanly through the
- *    sustained roar while the boost burns, then fades out when released.
- *  - `ringHit`: one-shot metallic impact scaled by collision speed when the car hits a ring rim in Rings.
+ * File-backed cues in `public/sounds/`:
+ *  - `boost`: continuous rocket thrust seamlessly crossfade-looped while boost is held, fading out on release.
+ *  - `ringHit`: one-shot metallic impact scaled by collision speed when hitting a ring rim in Rings.
+ *
+ * Synthesized car cues (delegated to `audio-synth.ts`):
+ *  - `playCarAction`: jump, double jump, flip/dodge, and platform landing impacts.
+ *  - `setDrive`: continuous RC-buggy engine + tire roll reactive to ground speed and throttle.
  *
  * Everything degrades silently where Web Audio is absent (headless DOM tests) or when a fetch/decode
  * fails, and every pending request or audio node is released on `dispose`.
  */
+import {
+  createDriveVoice,
+  createNoiseBuffer,
+  playCarAction as synthCarAction,
+  type CarSoundAction,
+  type DriveAudioState,
+  type DriveVoice,
+} from './audio-synth.ts';
+
+export type { CarSoundAction, DriveAudioState } from './audio-synth.ts';
 
 export const SOUND_FILES = {
   boost: 'Rocket Launch.mp3',
@@ -18,9 +31,10 @@ export const SOUND_FILES = {
 export type SoundId = keyof typeof SOUND_FILES;
 
 export const AUDIO_CONFIG = {
-  /** Sustained rocket roar loop bounds inside `Rocket Launch.mp3` (zero-crossing aligned). */
-  boostLoopStartSec: 0.2694,
-  boostLoopEndSec: 0.9606,
+  /** Sustained pure-rocket loop bounds inside `Rocket Launch.mp3` (with equal-power crossfade). */
+  boostLoopStartSec: 0.05,
+  boostLoopEndSec: 0.47,
+  boostCrossfadeSec: 0.12,
   boostGain: 0.35,
   boostFadeInSec: 0.03,
   boostFadeOutSec: 0.09,
@@ -37,12 +51,16 @@ export const AUDIO_CONFIG = {
 } as const;
 
 export interface AudioApi {
-  /** Enable or mute all sound effects. Muting immediately fades out any active boost. */
+  /** Enable or mute all sound effects. Muting immediately fades out active boost and engine sounds. */
   setEnabled(enabled: boolean): void;
   /** Create/resume the AudioContext on a user gesture and begin preloading sound buffers. */
   unlock(): void;
-  /** Continuous boost sound: fades in when turning on, fades out when turning off. */
+  /** Continuous boost sound: fades in and loops cleanly while held, fades out when released. */
   setBoost(active: boolean): void;
+  /** Continuous platform driving engine + tire roll; pass null when airborne, stopped, or paused. */
+  setDrive(state: DriveAudioState | null): void;
+  /** One-shot car mechanical cue (jump, double jump, flip/dodge, or platform landing). */
+  playCarAction(action: CarSoundAction): void;
   /** One-shot metallic impact when colliding with a ring rim in Rings mode. */
   playRingHit(impactSpeed?: number): void;
   /** Stop active voices, abort in-flight loads, and close the AudioContext. Idempotent. */
@@ -92,12 +110,49 @@ export function ringHitGain(impactSpeed: number = AUDIO_CONFIG.ringHitMaxSpeed):
   return AUDIO_CONFIG.ringHitMinGain + t * (AUDIO_CONFIG.ringHitMaxGain - AUDIO_CONFIG.ringHitMinGain);
 }
 
+/**
+ * Slice `[startSec, endSec]` from `src` and overlap-blend its tail into its head with an
+ * equal-power curve so looping produces a continuous thruster roar with no audible seam.
+ */
+export function createSeamlessLoopBuffer(
+  ctx: AudioContext,
+  src: AudioBuffer,
+  startSec: number,
+  endSec: number,
+  crossfadeSec: number,
+): AudioBuffer {
+  if (typeof ctx.createBuffer !== 'function' || typeof src.getChannelData !== 'function') return src;
+  const sr = src.sampleRate;
+  if (!Number.isFinite(sr) || sr <= 0 || src.duration <= endSec + 0.02) return src;
+
+  const start = Math.max(0, Math.floor(startSec * sr));
+  const end = Math.min(src.length, Math.floor(endSec * sr));
+  const xf = Math.floor(crossfadeSec * sr);
+  const bodyLen = end - start - xf;
+  if (bodyLen <= 0 || xf <= 0 || start + bodyLen + xf > src.length) return src;
+
+  const out = ctx.createBuffer(src.numberOfChannels, bodyLen, sr);
+  const halfPi = Math.PI * 0.5;
+  for (let ch = 0; ch < src.numberOfChannels; ch++) {
+    const inp = src.getChannelData(ch);
+    const dst = out.getChannelData(ch);
+    for (let i = 0; i < xf; i++) {
+      const t = i / xf;
+      dst[i] = inp[start + i] * Math.sin(t * halfPi) + inp[start + bodyLen + i] * Math.cos(t * halfPi);
+    }
+    dst.set(inp.subarray(start + xf, start + bodyLen), xf);
+  }
+  return out;
+}
+
 /** Silent stand-in for environments or tests without audio. */
 export function createNoopAudio(): AudioApi {
   return {
     setEnabled() {},
     unlock() {},
     setBoost() {},
+    setDrive() {},
+    playCarAction() {},
     playRingHit() {},
     dispose() {},
   };
@@ -111,6 +166,8 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
   const random = deps.random ?? Math.random;
 
   let ctx: AudioContext | null = null;
+  let noiseBuf: AudioBuffer | null = null;
+  let driveVoice: DriveVoice | null = null;
   let contextUnavailable = false;
   let enabled = true;
   let disposed = false;
@@ -130,6 +187,8 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
         contextUnavailable = true;
         return null;
       }
+      noiseBuf = createNoiseBuffer(ctx);
+      driveVoice = createDriveVoice(ctx, noiseBuf);
     }
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
@@ -150,8 +209,18 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       })
       .then((decoded) => {
         if (disposed || !decoded) return null;
-        buffers[id] = decoded;
-        return decoded;
+        const prepared =
+          id === 'boost'
+            ? createSeamlessLoopBuffer(
+                audioCtx,
+                decoded,
+                AUDIO_CONFIG.boostLoopStartSec,
+                AUDIO_CONFIG.boostLoopEndSec,
+                AUDIO_CONFIG.boostCrossfadeSec,
+              )
+            : decoded;
+        buffers[id] = prepared;
+        return prepared;
       })
       .catch(() => null)
       .finally(() => {
@@ -168,7 +237,8 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
     const source = audioCtx.createBufferSource();
     source.buffer = buf;
     source.loop = true;
-    if (buf.duration > AUDIO_CONFIG.boostLoopEndSec + 0.05) {
+    const useSubRegion = buf.duration > AUDIO_CONFIG.boostLoopEndSec + 0.05;
+    if (useSubRegion) {
       source.loopStart = AUDIO_CONFIG.boostLoopStartSec;
       source.loopEnd = AUDIO_CONFIG.boostLoopEndSec;
     }
@@ -188,7 +258,7 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       try { source.disconnect(); } catch { /* already disconnected */ }
       try { gain.disconnect(); } catch { /* already disconnected */ }
     };
-    source.start(t0, 0);
+    source.start(t0, useSubRegion ? AUDIO_CONFIG.boostLoopStartSec : 0);
   }
 
   function stopBoostVoice(immediate = false): void {
@@ -244,6 +314,7 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       if (!enabled) {
         boostWanted = false;
         stopBoostVoice(false);
+        driveVoice?.stop(false);
       }
     },
 
@@ -278,6 +349,28 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       }
     },
 
+    setDrive(state) {
+      if (disposed) return;
+      if (!enabled || !state || !state.active) {
+        driveVoice?.update(null);
+        return;
+      }
+      if (state.speedRatio < 0.02 && state.throttle < 0.05) {
+        driveVoice?.update(null);
+        return;
+      }
+      const audioCtx = ensureContext();
+      if (!audioCtx || !driveVoice) return;
+      driveVoice.update(state);
+    },
+
+    playCarAction(action) {
+      if (disposed || !enabled) return;
+      const audioCtx = ensureContext();
+      if (!audioCtx) return;
+      synthCarAction(audioCtx, noiseBuf, action);
+    },
+
     playRingHit(impactSpeed) {
       if (disposed || !enabled) return;
       const t = nowMs();
@@ -302,6 +395,9 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       boostWanted = false;
       abortCtrl.abort();
       stopBoostVoice(true);
+      driveVoice?.stop(true);
+      driveVoice = null;
+      noiseBuf = null;
       const audioCtx = ctx;
       ctx = null;
       if (audioCtx && audioCtx.state !== 'closed') {
