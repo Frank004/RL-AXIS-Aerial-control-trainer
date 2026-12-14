@@ -274,19 +274,53 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
   });
 
   const last = rings[rings.length - 1];
-  const endYawDeg = Math.atan2(-last.normal[0], last.normal[2]) / RAD;
-  const endSurfaceY = Math.max(RING_GEOM.waterY + 12, last.center[1] - 6);
+  const hx = last.normal[0];
+  const hz = last.normal[2];
+  const hlen = Math.hypot(hx, hz) || 1;
+  const ux = hx / hlen;
+  const uz = hz / hlen;
+  const endYawDeg = Math.atan2(-ux, uz) / RAD;
+  const endSurfaceY = Math.max(RING_GEOM.waterY + 8, last.center[1] - 8);
+  const halfWidth = PLATFORM_GEOM.endHalfWidth;
+  let halfLength = PLATFORM_GEOM.endHalfLength;
+  const nearGap = Math.max(12, last.radius + 2);
+  let centerDist = nearGap + halfLength;
+  // A tight spiral can curl back into a long deck. Shorten it until the deck is clear of earlier rings.
+  const padHitsRing = (dist: number, len: number) => {
+    const cx = last.center[0] + ux * dist;
+    const cz = last.center[2] + uz * dist;
+    const px = -uz;
+    const pz = ux;
+    for (let i = 0; i < rings.length - 1; i++) {
+      const r = rings[i];
+      if (r.center[1] - r.radius > endSurfaceY + 12) continue;
+      const dx = r.center[0] - cx;
+      const dz = r.center[2] - cz;
+      const lx = dx * px + dz * pz;
+      const lz = dx * ux + dz * uz;
+      const qx = Math.max(-halfWidth, Math.min(halfWidth, lx));
+      const qz = Math.max(-len, Math.min(len, lz));
+      const ex = lx - qx;
+      const ez = lz - qz;
+      if (ex * ex + ez * ez < (r.radius + 3) * (r.radius + 3)) return true;
+    }
+    return false;
+  };
+  while (halfLength > 24 && padHitsRing(centerDist, halfLength)) {
+    halfLength -= 2;
+    centerDist = nearGap + halfLength;
+  }
   const endCenter: Vec3 = [
-    last.center[0] + last.normal[0] * 38,
+    last.center[0] + ux * centerDist,
     endSurfaceY,
-    last.center[2] + last.normal[2] * 38,
+    last.center[2] + uz * centerDist,
   ];
   const endPlatform: RingPlatform = {
     kind: 'checkpoint',
     center: endCenter,
     surfaceY: endSurfaceY,
-    halfWidth: PLATFORM_GEOM.endHalfWidth,
-    halfLength: PLATFORM_GEOM.endHalfLength,
+    halfWidth,
+    halfLength,
     yawDeg: endYawDeg,
   };
   const beaconPos: Vec3 = [endCenter[0], endSurfaceY + 11, endCenter[2]];
@@ -353,6 +387,7 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
   // Distribute instanced scenic landmarks evenly along the full span, well clear of camera follow radius
   const propTarget = mapId === 'forest' ? 64 : mapId === 'fire' ? 54 : mapId === 'ice' ? 44 : 38;
   const props: WorldProp[] = [];
+  const endClear = Math.hypot(endPlatform.halfWidth, endPlatform.halfLength) + 16;
   for (let k = 0; k < propTarget; k++) {
     const anchor = rings[Math.floor((k / propTarget) * rings.length)].center;
     const ang = rng.range(0, Math.PI * 2);
@@ -360,7 +395,7 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     const ix = anchor[0] + Math.cos(ang) * dist;
     const iz = anchor[2] + Math.sin(ang) * dist;
     let clear = Math.hypot(ix - startPlatform.center[0], iz - startPlatform.center[2]) > 78
-      && Math.hypot(ix - endPlatform.center[0], iz - endPlatform.center[2]) > 78;
+      && Math.hypot(ix - endPlatform.center[0], iz - endPlatform.center[2]) > endClear;
     if (clear) {
       for (const r of rings) {
         if (Math.hypot(ix - r.center[0], iz - r.center[2]) < r.radius + 56) { clear = false; break; }

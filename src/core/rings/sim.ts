@@ -12,6 +12,7 @@ import {
   RocketFlightModel,
   cloneFlightState,
   makeFlightState,
+  platformUnder,
   speedOf,
   type FlightInput,
   type FlightModel,
@@ -49,7 +50,8 @@ export interface RingsConfig {
  * - Debounced `ResetDelay` cooldown between crash and respawn.
  * - The run clock only counts flight: it starts when the car crosses the start line (or leaves the
  *   start platform any other way) and pauses on every death and every level clear, until the car
- *   crosses the start line again. It stops for good on Level 20 completion.
+ *   crosses the start line again. It keeps running through the fall after the gold ring and stops
+ *   for good when the car lands on the Level 20 pad.
  */
 export class RingsSim {
   readonly mapId: RingsMapId;
@@ -78,6 +80,8 @@ export class RingsSim {
   private acc = 0;
   private resetDelayTicks = 0;
   private pendingEvents: RingsEvent[] = [];
+  /** Set once the gold checkpoint ring is passed, until the car lands on this level's pad. */
+  private awaitingPad = false;
 
   constructor(cfg: RingsConfig) {
     this.mapId = cfg.mapId ?? cfg.course?.[0]?.mapId ?? 'ice';
@@ -127,6 +131,7 @@ export class RingsSim {
     this.prev = cloneFlightState(this.state);
     this.phase = 'ready';
     this.launched = false;
+    this.awaitingPad = false;
     this.resetDelayTicks = 0;
   }
 
@@ -225,6 +230,11 @@ export class RingsSim {
       });
     }
 
+    if (this.awaitingPad) {
+      this.stepPadApproach(prevPos, lvl, !!rimImpact);
+      return;
+    }
+
     const ring = this.activeRing;
     const anchor: Vec3 = this.ringIndex === 0 ? lvl.startPlatform.center : lvl.rings[this.ringIndex - 1].center;
     const hit = evaluateStep(prevPos, this.state.pos, ring, lvl.obstacles, anchor, !!rimImpact);
@@ -241,32 +251,61 @@ export class RingsSim {
 
       if (this.ringIndex + 1 < lvl.rings.length) {
         this.ringIndex++;
-      } else if (this.level < this.course.length) {
-        const completed = this.level;
-        const nextLvl = this.course[completed];
-        this.level = completed + 1;
-        this.pendingEvents.push({
-          type: 'level_clear',
-          completedLevel: completed,
-          nextLevel: this.level,
-          title: nextLvl.title,
-        });
-        this.spawnAtLevel(this.level);
       } else {
-        this.timing = false;
-        this.phase = 'finished';
-        this.pendingEvents.push({
-          type: 'finish',
-          elapsedSec: this.elapsedSec,
-          deaths: this.deaths,
-          mapId: this.mapId,
-          mode: this.mode,
-          ranked: this.ranked,
-        });
+        // The gold ring is passed, but the level ends on the pad ahead of it.
+        this.ringIndex = lvl.rings.length;
+        this.awaitingPad = true;
+        if (this.landedOnPad(lvl)) this.resolvePadLanding();
       }
     } else if (hit.kind === 'reset') {
       this.triggerReset(hit.reason);
     }
+  }
+
+  /**
+   * After the gold ring the car is still in the air. Water, obstacles and the leash still apply.
+   * Crossing that ring again does not count: only touching its pad clears the level.
+   */
+  private stepPadApproach(prevPos: Vec3, lvl: RingsLevel, hadRimImpact: boolean): void {
+    const ring = lvl.rings[lvl.rings.length - 1];
+    const hit = evaluateStep(prevPos, this.state.pos, ring, lvl.obstacles, lvl.endPlatform.center, hadRimImpact);
+    if (hit.kind === 'reset') {
+      this.triggerReset(hit.reason);
+      return;
+    }
+    if (this.landedOnPad(lvl)) this.resolvePadLanding();
+  }
+
+  private landedOnPad(lvl: RingsLevel): boolean {
+    return this.state.grounded && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
+  }
+
+  /** Landing on the pad opens the next level, or ends the run on the last one. */
+  private resolvePadLanding(): void {
+    this.awaitingPad = false;
+    if (this.level < this.course.length) {
+      const completed = this.level;
+      const nextLvl = this.course[completed];
+      this.level = completed + 1;
+      this.pendingEvents.push({
+        type: 'level_clear',
+        completedLevel: completed,
+        nextLevel: this.level,
+        title: nextLvl.title,
+      });
+      this.spawnAtLevel(this.level);
+      return;
+    }
+    this.timing = false;
+    this.phase = 'finished';
+    this.pendingEvents.push({
+      type: 'finish',
+      elapsedSec: this.elapsedSec,
+      deaths: this.deaths,
+      mapId: this.mapId,
+      mode: this.mode,
+      ranked: this.ranked,
+    });
   }
 
   /** Fixed-timestep accumulator advance for frame loops; returns interpolation alpha in [0, 1). */

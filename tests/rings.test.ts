@@ -13,6 +13,7 @@ import {
   formatRingsTime,
   getRingsCourse,
   makeFlightState,
+  platformUnder,
   resolveRingImpacts,
   speedOf,
   type FlightInput,
@@ -331,13 +332,33 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
   /** Injectable deterministic straight-line flight model to test course state transitions cleanly. */
   const straightFlight: FlightModel = {
     id: 'test-straight',
-    step(state, input, _platforms, dt = DT) {
+    step(state, input, platforms = [], dt = DT) {
+      state.lastAction = null;
       state.grounded = false;
       state.vel[0] = input.yaw * 40;
       state.vel[1] = input.pitch * 40;
       state.vel[2] = 60;
       state.pos[0] += state.vel[0] * dt;
       state.pos[1] += state.vel[1] * dt;
+      state.pos[2] += state.vel[2] * dt;
+      const deck = platformUnder(state.pos[0], state.pos[2], platforms);
+      if (deck && state.pos[1] <= deck.surfaceY + FLIGHT.carRestHeight + 1.5) {
+        state.pos[1] = deck.surfaceY + FLIGHT.carRestHeight;
+        state.vel[1] = 0;
+        state.grounded = true;
+        state.lastAction = 'land';
+      }
+    },
+  };
+
+  /** Same straight flight, but it never settles, so a ring pass cannot fake a landing. */
+  const airborneFlight: FlightModel = {
+    id: 'test-airborne',
+    step(state, input, _platforms, dt = DT) {
+      state.lastAction = null;
+      state.grounded = false;
+      state.vel[2] = 60;
+      state.pos[1] += input.pitch * 40 * dt;
       state.pos[2] += state.vel[2] * dt;
     },
   };
@@ -358,6 +379,138 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(sim.elapsedSec).toBeGreaterThan(1);
     const events = sim.drainEvents();
     expect(events.some((e) => e.type === 'finish' && e.ranked)).toBe(true);
+  });
+
+  it('keeps flying after the gold ring until the car lands on the pad', () => {
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse(), flightModel: airborneFlight });
+    for (let tick = 0; tick < TICK_RATE * 3 && sim.ringsPassed < 2; tick++) {
+      sim.stepTick({ ...NEUTRAL, gas: 1 });
+    }
+    expect(sim.ringsPassed).toBe(2);
+    expect(sim.level).toBe(1);
+    expect(sim.phase).toBe('flying');
+    expect(sim.clockRunning).toBe(true);
+    const frozen = sim.elapsedTicks;
+    sim.stepTick(NEUTRAL);
+    expect(sim.elapsedTicks).toBe(frozen + 1);
+    expect(sim.drainEvents().some((e) => e.type === 'level_clear' || e.type === 'finish')).toBe(false);
+  });
+
+  it('opens the next level when the car lands on the pad, and resets if it misses', () => {
+    const settling: FlightModel = {
+      id: 'test-settle',
+      step(state, input, platforms = [], dt = DT) {
+        state.lastAction = null;
+        state.grounded = false;
+        if (input.brake > 0) {
+          const deck = platformUnder(state.pos[0], state.pos[2], platforms);
+          if (deck) {
+            state.pos[1] = deck.surfaceY + FLIGHT.carRestHeight;
+            state.vel[1] = 0;
+            state.grounded = true;
+            state.lastAction = 'land';
+          }
+          return;
+        }
+        state.vel[2] = 60;
+        state.pos[2] += state.vel[2] * dt;
+      },
+    };
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse(), flightModel: settling });
+    const land = () => {
+      const pad = sim.currentLevel.endPlatform;
+      sim.state.pos[0] = pad.center[0];
+      sim.state.pos[1] = pad.surfaceY + FLIGHT.carRestHeight;
+      sim.state.pos[2] = pad.center[2];
+      sim.stepTick({ ...NEUTRAL, brake: 1 });
+    };
+
+    for (let tick = 0; tick < TICK_RATE * 3 && sim.ringsPassed < 2; tick++) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.level).toBe(1);
+    land();
+    expect(sim.level).toBe(2);
+    expect(sim.phase).toBe('ready');
+    expect(sim.drainEvents().some((e) => e.type === 'level_clear' && e.completedLevel === 1)).toBe(true);
+
+    for (let tick = 0; tick < TICK_RATE * 3 && sim.ringsPassed < 4; tick++) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.state.pos[1] = -1;
+    sim.stepTick(NEUTRAL);
+    expect(sim.phase).toBe('resetting');
+    expect(sim.deaths).toBe(1);
+    expect(sim.drainEvents().some((e) => e.type === 'finish')).toBe(false);
+  });
+
+  it('lands a real fall onto the pad after the gold ring and finishes the run', () => {
+    const startPlatform: RingPlatform = { kind: 'start', center: [0, 36, 0], surfaceY: 36, halfWidth: 18, halfLength: 20, yawDeg: 0 };
+    const endPlatform: RingPlatform = { kind: 'checkpoint', center: [0, 32, 86], surfaceY: 32, halfWidth: 22, halfLength: 22, yawDeg: 0 };
+    const level: RingsLevel = {
+      mapId: 'ice',
+      number: 1,
+      id: 'finale',
+      patternKind: 'straight',
+      title: { en: 'Finale', es: 'Final' },
+      spawnPos: [0, 36 + FLIGHT.carRestHeight, 0],
+      spawnYawDeg: 0,
+      startPlatform,
+      endPlatform,
+      platforms: [startPlatform, endPlatform],
+      rings: [
+        { index: 0, level: 1, center: [0, 40, 24], normal: [0, 0, 1], radius: 14, isCheckpoint: false, hasPillar: false },
+        { index: 1, level: 1, center: [0, 40, 48], normal: [0, 0, 1], radius: 14, isCheckpoint: true, hasPillar: false },
+      ],
+      beaconPos: [0, 43, 86],
+      obstacles: [],
+      props: [],
+      icebergs: [],
+    };
+    const sim = new RingsSim({ mode: 'normal', course: [level], flightModel: new RocketFlightModel() });
+    sim.phase = 'flying';
+    sim.timing = true;
+    sim.launched = true;
+    sim.ringIndex = 1;
+    sim.state.grounded = false;
+    sim.state.pos = [0, 40, 46];
+    sim.state.vel = [0, 0, 32];
+
+    let flewAfterRing = false;
+    for (let tick = 0; tick < TICK_RATE * 4 && sim.phase !== 'finished'; tick++) {
+      sim.stepTick(NEUTRAL);
+      if (sim.ringsPassed === 1 && sim.phase === 'flying') flewAfterRing = true;
+    }
+    expect(flewAfterRing).toBe(true);
+    expect(sim.phase).toBe('finished');
+    expect(sim.deaths).toBe(0);
+    expect(sim.state.grounded).toBe(true);
+    expect(sim.drainEvents().some((e) => e.type === 'finish')).toBe(true);
+  });
+
+  it('lets the car fall from every gold ring onto that level pad', () => {
+    const flight = new RocketFlightModel();
+    const misses: string[] = [];
+    for (const mapId of RINGS_MAPS) {
+      const course = getRingsCourse(mapId);
+      for (const lvl of course) {
+        const ring = lvl.rings[lvl.rings.length - 1];
+        const speed = 36;
+        const sim = new RingsSim({ mapId, mode: 'normal', course, startLevel: lvl.number, flightModel: flight });
+        sim.phase = 'flying';
+        sim.timing = true;
+        sim.launched = true;
+        sim.ringIndex = ring.index;
+        sim.state.grounded = false;
+        sim.state.pos = [
+          ring.center[0] - ring.normal[0] * 2,
+          ring.center[1] - ring.normal[1] * 2,
+          ring.center[2] - ring.normal[2] * 2,
+        ];
+        sim.state.vel = [ring.normal[0] * speed, ring.normal[1] * speed, ring.normal[2] * speed];
+        for (let tick = 0; tick < TICK_RATE * 6 && sim.phase === 'flying'; tick++) sim.stepTick(NEUTRAL);
+        if (sim.deaths !== 0 || (sim.phase !== 'ready' && sim.phase !== 'finished')) {
+          misses.push(`${mapId} L${lvl.number} ${sim.phase} ${sim.lastResetReason}`);
+        }
+      }
+    }
+    expect(misses).toEqual([]);
   });
 
   it('holds the clock on the start platform and only counts past the start line', () => {

@@ -92,7 +92,8 @@ export const PLATFORM_GEOM = {
   startHalfWidth: 20,
   startHalfLength: 26,
   endHalfWidth: 22,
-  endHalfLength: 22,
+  /** Long enough that the fall after the gold ring still meets the deck at boost speed. */
+  endHalfLength: 48,
   thickness: 3.2,
   /** Distance of the painted start line from the front edge of the start platform. */
   startLineInset: 2.4,
