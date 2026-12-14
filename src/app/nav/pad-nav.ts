@@ -179,7 +179,8 @@ function ringsLand(group: HTMLElement[], from: HTMLElement | null, fromGroup: HT
 export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: number, horiz: number): HTMLElement | null {
   const groups = ringsGroups(items);
   if (!groups.length) return cur;
-  let gi = cur ? groups.findIndex((g) => g.includes(cur)) : -1;
+  const here = cur;
+  let gi = here ? groups.findIndex((g) => g.includes(here)) : -1;
   if (vert) {
     if (gi < 0) gi = vert > 0 ? -1 : 0;
     const from = cur;
