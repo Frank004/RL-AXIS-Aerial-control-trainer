@@ -90,7 +90,7 @@ function disposeObject(root: THREE.Object3D): void {
 }
 
 /**
- * Dedicated Three.js renderer for all 4 Rings worlds (Beach, Ice, Forest, Fire).
+ * Dedicated Three.js renderer for all 6 Rings worlds (Beach, Ice, Forest, Fire, Caves, Jungle).
  *
  * Uses `InstancedMesh` for environment landmarks, opaque ring toruses (zero full-screen
  * transparent overdraw when passing rings), a single `THREE.Points` ambient particle layer,
@@ -289,13 +289,15 @@ export class RingsWorld {
     };
     this.levelGroup.add(seg.group);
 
-    // 1. Drivable start & checkpoint pads (shared with the neighbouring levels on Endless)
+    // 1. Drivable start, break & checkpoint pads (shared with the neighbouring levels on Endless)
     seg.steps.push(() => {
       for (const plat of level.platforms) this.ensurePad(plat, th);
     });
 
     // 2. Rings (opaque toruses to avoid transparent overdraw when passing camera edges), a few per step
-    const pillarMat = new THREE.MeshStandardMaterial({ color: th.pillar, roughness: 0.65, metalness: 0.15 });
+    const pillarMat = level.rings.some((r) => r.hasPillar)
+      ? new THREE.MeshStandardMaterial({ color: th.pillar, roughness: 0.65, metalness: 0.15 })
+      : null;
     for (let from = 0; from < level.rings.length; from += RING_BATCH) {
       const to = Math.min(level.rings.length, from + RING_BATCH);
       seg.steps.push(() => {
@@ -329,7 +331,7 @@ export class RingsWorld {
     return seg;
   }
 
-  private buildRing(seg: Segment, r: RingsLevel['rings'][number], th: RingsWorldTheme, pillarMat: THREE.MeshStandardMaterial): void {
+  private buildRing(seg: Segment, r: RingsLevel['rings'][number], th: RingsWorldTheme, pillarMat: THREE.MeshStandardMaterial | null): void {
     const g = new THREE.Group();
     g.position.set(...r.center);
     const normal = new THREE.Vector3(...r.normal).normalize();
@@ -356,7 +358,7 @@ export class RingsWorld {
     g.add(outer, inner);
     seg.group.add(g);
 
-    if (r.hasPillar) {
+    if (r.hasPillar && pillarMat) {
       const bottomY = r.center[1] - r.radius;
       if (bottomY > RING_GEOM.waterY + 1) {
         const h = bottomY - RING_GEOM.waterY;
@@ -436,12 +438,14 @@ export class RingsWorld {
     const l = plat.halfLength * 2;
     const h = PLATFORM_GEOM.thickness;
     const isStart = plat.kind === 'start';
-    const rimHex = isStart ? th.padRimStart : th.padRimEnd;
+    const isBreak = plat.kind === 'break';
+    const rimHex = isStart ? th.padRimStart : isBreak ? th.padRimBreak : th.padRimEnd;
+    const deckHex = isStart ? th.padStart : isBreak ? th.padBreak : th.padEnd;
 
     const deck = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, l),
       new THREE.MeshStandardMaterial({
-        color: isStart ? th.padStart : th.padEnd,
+        color: deckHex,
         roughness: 0.45,
         metalness: 0.22,
       }),
@@ -467,6 +471,14 @@ export class RingsWorld {
       );
       lip.position.set(0, 0.06, plat.halfLength - PLATFORM_GEOM.startLineInset); // the start line: the run clock starts here
       g.add(lip);
+    } else if (isBreak) {
+      // Mid-course break/rest pad: twin takeoff strips so players spot the landing & relaunch direction immediately
+      const stripMat = new THREE.MeshBasicMaterial({ color: rimHex });
+      const frontStrip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.1, 1.4), stripMat);
+      frontStrip.position.set(0, 0.06, plat.halfLength - PLATFORM_GEOM.startLineInset);
+      const midStrip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.36, 0.08, 1.0), stripMat);
+      midStrip.position.set(0, 0.05, 0);
+      g.add(frontStrip, midStrip);
     }
 
     g.add(deck, edges, grid);

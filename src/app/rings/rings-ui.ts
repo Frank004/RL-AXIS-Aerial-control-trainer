@@ -48,9 +48,12 @@ const MAP_SHOT: Record<RingsMapId, string> = {
   ice: `${import.meta.env.BASE_URL}rings/ice.jpg`,
   forest: `${import.meta.env.BASE_URL}rings/forest.jpg`,
   fire: `${import.meta.env.BASE_URL}rings/fire.jpg`,
+  caves: `${import.meta.env.BASE_URL}rings/caves.jpg`,
+  jungle: `${import.meta.env.BASE_URL}rings/jungle.jpg`,
 };
 
-const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(4 - n);
+const MAX_TIER = RINGS_MAPS.length;
+const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(MAX_TIER - n);
 
 const isTouchOnly = () =>
   typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -76,7 +79,7 @@ function controlsSummary(): DocumentFragment {
 }
 
 /**
- * Builds the Rings setup modal with the 4 escalating maps, the route, and for the level-by-level
+ * Builds the Rings setup modal with the 6 escalating maps, the route, and for the level-by-level
  * route the checkpoint mode and start level. Endless always starts at Level 1 and the checkpoint
  * mode has no effect on it, so those two controls make way for its rules and its own best time.
  */
@@ -104,7 +107,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
           <span class="rings-map-shot">
             <img alt="" width="720" height="405" decoding="async">
             <span class="rings-map-check">${check()}</span>
-            <span class="rings-stars" aria-label="${meta.tier}/4">${stars(meta.tier)}</span>
+            <span class="rings-stars" aria-label="${meta.tier}/${MAX_TIER}">${stars(meta.tier)}</span>
           </span>
           <span class="rings-map-info">
             <span class="rings-map-head">${t(`rings.map.${m}` as Key)}</span>

@@ -12,7 +12,7 @@ import { GAMEPAD_INIT_SCRIPT, frames } from '../../tests/helpers/gamepad.ts';
 import type { PerfEnv, PerfMemory, PerfProbe } from '../../src/app/perf-probe.ts';
 import { CYCLES, DIST, MEASURE_S, PROBE_DIST, RESTARTS, WARMUP_S, hostInfo, stats, writeResult, type Stats } from './lib.ts';
 
-const MAPS = ['beach', 'ice', 'forest', 'fire'] as const;
+const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
 type PerfWindow = Window & { __axisPerf: PerfProbe; __longTasks: { start: number; duration: number }[] };
 
 interface Sample { frameMs: number[]; calls: number[]; triangles: number[]; longTasks: number[]; from: number; to: number }

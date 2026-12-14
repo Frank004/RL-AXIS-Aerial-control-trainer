@@ -11,7 +11,7 @@ import type { Key } from '../helpers/i18n.ts';
  * also checks that the resource the flow needs really arrived: a blocked font, image or style
  * does not always raise an error the page can see.
  */
-const MAPS = ['beach', 'ice', 'forest', 'fire'] as const;
+const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
 const FAMILIES = ['Saira Condensed', 'IBM Plex Sans', 'IBM Plex Mono'];
 
 test.describe('flows under the production headers', () => {
@@ -160,14 +160,14 @@ test.describe('flows under the production headers', () => {
     await expect(page.locator('#h-balltag')).toBeVisible();
   });
 
-  test('rings: the four map pictures load and a run starts on every map', async ({ page }) => {
-    test.setTimeout(180_000); // four worlds built one after another, in software WebGL
+  test('rings: the six map pictures load and a run starts on every map', async ({ page }) => {
+    test.setTimeout(240_000); // six worlds built one after another, in software WebGL
     await openApp(page);
     await act(page, 'menu', 'rings').click();
     const shots = page.locator('#overlay [data-act="rings-map"] img');
-    await expect(shots).toHaveCount(4);
+    await expect(shots).toHaveCount(6);
     await expect(async () => {
-      expect(await shots.evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0))).toEqual([true, true, true, true]);
+      expect(await shots.evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0))).toEqual([true, true, true, true, true, true]);
     }).toPass();
     // The accent colour is set from code (style.setProperty), which no style directive restricts.
     expect(await act(page, 'overlay', 'rings-map', 'beach').evaluate((el) => el.style.getPropertyValue('--map-accent'))).not.toBe('');

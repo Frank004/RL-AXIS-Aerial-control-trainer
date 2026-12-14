@@ -241,7 +241,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-banner[data-kind="ready"] small { font: 500 13.5px var(--body); letter-spacing: .01em; text-transform: none; color: var(--ink); opacity: .92; }
 .rings-setup { gap: 14px; }
 .rings-setup h3 { margin: 0 0 8px; font-size: 13px; }
-.rings-maps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rings-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .rings-map-btn { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0; overflow: hidden; border-radius: 8px; background: var(--hull-2); transition: border-color .15s, box-shadow .15s, transform .15s; }
 .rings-map-shot { position: relative; display: block; aspect-ratio: 16 / 10; background: color-mix(in srgb, var(--map-accent, var(--ghost)) 22%, var(--void)); overflow: hidden; }
 .rings-map-shot img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(.85) brightness(.88); transition: filter .2s, transform .3s; }
@@ -251,7 +251,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-map-check { position: absolute; top: 7px; left: 7px; z-index: 1; width: 22px; height: 22px; border-radius: 50%; background: var(--map-accent, var(--ghost)); display: none; place-items: center; }
 .rings-map-check svg { width: 13px; height: 13px; fill: none; stroke: #0a0e1c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .rings-map-btn.sel .rings-map-check { display: grid; }
-.rings-stars { position: absolute; top: 7px; right: 7px; z-index: 1; padding: 2px 7px; border-radius: 99px; background: rgba(10, 14, 28, .72); color: var(--map-accent, var(--amber)); font-size: 11px; letter-spacing: .06em; white-space: nowrap; }
+.rings-stars { position: absolute; top: 7px; right: 7px; z-index: 1; padding: 2px 6px; border-radius: 99px; background: rgba(10, 14, 28, .72); color: var(--map-accent, var(--amber)); font-size: 10px; letter-spacing: .04em; white-space: nowrap; }
 .rings-map-info { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 9px 11px 10px; min-width: 0; }
 .rings-map-head { font: 700 17px var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .rings-map-count { font-size: 11px; color: var(--dim); letter-spacing: .03em; white-space: nowrap; }

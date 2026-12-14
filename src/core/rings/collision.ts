@@ -158,9 +158,9 @@ export function evaluateStep(
     }
   }
 
-  // 3. Direct collision with spire/rock/tree obstacles (vertical tapered cone/cylinder approximation)
+  // 3. Direct collision with spire/rock/tree/hanging obstacles (vertical tapered cone approximation)
   for (const ob of obstacles) {
-    const yRel = nextPos[1] - ob.base[1];
+    const yRel = ob.hanging ? ob.base[1] - nextPos[1] : nextPos[1] - ob.base[1];
     if (yRel < -RING_GEOM.carRadius || yRel > ob.height + RING_GEOM.carRadius) continue;
     const frac = Math.max(0, Math.min(1, yRel / Math.max(1, ob.height)));
     const rAtY = ob.baseRadius * (1 - 0.85 * frac) + RING_GEOM.carRadius;

@@ -796,6 +796,458 @@ function redwood(_seed: number): THREE.BufferGeometry {
   return s.build();
 }
 
+// ───────────────────────── Caves ─────────────────────────
+
+const CAVES = {
+  rockDark: rgb(0x28213c), rockMid: rgb(0x4f4361), rockWarm: rgb(0x8e6f5c), rockFloor: rgb(0x322944),
+  crystalCyan: rgb(0x42e8ff), crystalGold: rgb(0xffd23f), crystalViolet: rgb(0xbe72ff),
+  shroomPink: rgb(0xe83b6e), shroomPurple: rgb(0x8a5cff), shroomStem: rgb(0xc4b8cf),
+  moss: rgb(0x4b7d5e), vine: rgb(0x3a4d3f),
+};
+
+function caveMushroom(s: Soup, r: () => number, x: number, y: number, z: number, h: number, capR: number, capCol: RGB): void {
+  const leanX = (r() - 0.5) * capR * 0.45;
+  const leanZ = (r() - 0.5) * capR * 0.45;
+  const mid: V3 = [x + leanX * 0.55, y + h * 0.5, z + leanZ * 0.55];
+  const top: V3 = [x + leanX, y + h * 0.84, z + leanZ];
+  frustum(s, [x, y - 0.02, z], mid, capR * 0.24, capR * 0.18, 6, CAVES.shroomStem);
+  frustum(s, mid, top, capR * 0.18, capR * 0.15, 6, CAVES.shroomStem);
+  // Faceted low-poly mushroom cap (flared bell + rounded top dome, inspired by glowing cavern fungi)
+  const capDark = mix(capCol, [0, 0, 0], 0.35);
+  const capHi = mix(capCol, [1, 1, 1], 0.2);
+  frustum(s, [top[0], top[1] - h * 0.06, top[2]], [top[0], top[1] + h * 0.2, top[2]], capR, capR * 0.62, 7,
+    (kk) => mix(capCol, kk % 2 ? capHi : capDark, 0.28), { capTop: capHi, radii: outline(r, 7, 0.1) });
+  // Gill underside
+  frustum(s, [top[0], top[1] - h * 0.06, top[2]], [top[0], top[1] - h * 0.09, top[2]], capR * 0.94, capR * 0.2, 7, CAVES.shroomStem);
+}
+
+function cavernCrag(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const peaks: Peak[] = [
+    { x: (r() - 0.5) * 0.16, z: (r() - 0.5) * 0.16, h: 1.0, w: 0.96, p: 1.3 },
+    { x: 0.38, z: -0.25, h: 0.62, w: 0.58, p: 1.2 },
+    { x: -0.36, z: 0.32, h: 0.52, w: 0.52, p: 1.35 },
+  ];
+  const surface = massif(s, {
+    seed, radii: ringRadii(6, 0.82), segs: 11, peaks, lobe: 0.24, rough: 0.18,
+    color: (y, ny, _rad, _ang, rnd) => {
+      if (y > 0.52 && ny > 0.45 && rnd > 0.45) return mix(CAVES.rockMid, CAVES.rockWarm, 0.5 + rnd * 0.45);
+      return mix(CAVES.rockDark, CAVES.rockMid, y * 0.65 + ny * 0.35);
+    },
+  });
+  // Embedded bioluminescent crystal shards jutting out of the rock flank
+  const cols = [CAVES.crystalViolet, CAVES.crystalCyan, CAVES.crystalGold];
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * 6.28 + r() * 0.8, d = 0.25 + r() * 0.38;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    const y0 = Math.max(0.05, surface(x, z) * 0.82);
+    const col = cols[i % cols.length];
+    const h = 0.18 + r() * 0.16;
+    frustum(s, [x, y0, z], [x + Math.cos(ang) * 0.1, y0 + h, z + Math.sin(ang) * 0.1], 0.075, 0.055, 5, col, { tip: { h: h * 0.35, color: mix(col, [1, 1, 1], 0.35) } });
+  }
+  return s.build();
+}
+
+function caveCrystalCluster(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  frustum(s, [0, 0, 0], [0, 0.08, 0], 0.88, 0.72, 9, CAVES.rockDark, { capTop: CAVES.rockMid, radii: outline(r, 9, 0.18) });
+  const palette = [CAVES.crystalViolet, CAVES.crystalCyan, CAVES.crystalGold];
+  const mainCol = palette[seed % palette.length];
+  const accentCol = palette[(seed + 1) % palette.length];
+  const count = 7;
+  for (let i = 0; i < count; i++) {
+    const main = i === 0;
+    const ang = (i / (count - 1)) * 6.28 + r() * 0.5;
+    const d = main ? 0 : 0.22 + r() * 0.3;
+    const h = main ? 0.86 : 0.28 + r() * 0.42;
+    const w = main ? 0.19 : 0.08 + r() * 0.07;
+    const tilt = main ? 0.05 : 0.12 + r() * 0.14;
+    const col = i % 3 === 2 ? accentCol : mainCol;
+    const colDeep = mix(col, CAVES.rockDark, 0.35);
+    const base: V3 = [Math.cos(ang) * d, 0.04, Math.sin(ang) * d];
+    const topP: V3 = [base[0] + Math.cos(ang) * tilt, h, base[2] + Math.sin(ang) * tilt];
+    frustum(s, base, topP, w, w * 0.72, 6, (kk) => mix(colDeep, col, (kk % 3) / 2), { tip: { h: h * 0.2, color: mix(col, [1, 1, 1], 0.35) }, radii: outline(r, 6, 0.14) });
+  }
+  for (let i = 0; i < 4; i++) {
+    const ang = r() * 6.28, d = 0.55 + r() * 0.28;
+    boulder(s, r, Math.cos(ang) * d, 0.02, Math.sin(ang) * d, 0.08 + r() * 0.06, CAVES.rockMid, CAVES.rockDark, 0.5);
+  }
+  return s.build();
+}
+
+function caveMushroomGrove(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  frustum(s, [0, 0, 0], [0, 0.05, 0], 0.92, 0.8, 9, CAVES.rockFloor, { capTop: CAVES.rockMid, radii: outline(r, 9, 0.16) });
+  caveMushroom(s, r, -0.14, 0.04, 0.06, 0.92, 0.38, CAVES.shroomPink);
+  caveMushroom(s, r, 0.38, 0.04, -0.22, 0.66, 0.28, CAVES.shroomPurple);
+  caveMushroom(s, r, 0.18, 0.04, 0.42, 0.48, 0.22, CAVES.shroomPink);
+  caveMushroom(s, r, -0.46, 0.04, -0.28, 0.36, 0.17, CAVES.shroomPurple);
+  for (let i = 0; i < 3; i++) {
+    const ang = r() * 6.28, d = 0.56 + r() * 0.24;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    frustum(s, [x, 0.03, z], [x + Math.cos(ang) * 0.06, 0.22 + r() * 0.14, z + Math.sin(ang) * 0.06], 0.05, 0.035, 5, CAVES.crystalGold, { tip: { h: 0.06, color: mix(CAVES.crystalGold, [1, 1, 1], 0.3) } });
+  }
+  for (let i = 0; i < 3; i++) {
+    const ang = r() * 6.28, d = 0.35 + r() * 0.45;
+    boulder(s, r, Math.cos(ang) * d, 0.03, Math.sin(ang) * d, 0.08 + r() * 0.06, CAVES.rockWarm, CAVES.rockDark, 0.45);
+  }
+  return s.build();
+}
+
+function stalagmiteFormation(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const count = 5;
+  for (let i = 0; i < count; i++) {
+    const main = i === 0;
+    const ang = (i / (count - 1)) * 6.28 + r() * 0.6;
+    const d = main ? 0 : 0.36 + r() * 0.24;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    const h = main ? 0.96 : 0.38 + r() * 0.4;
+    const w = main ? 0.28 : 0.14 + r() * 0.09;
+    const layers = main ? 4 : 3;
+    let rad = w, cx = x, cz = z;
+    for (let l = 0; l < layers; l++) {
+      const y0 = (l / layers) * h, y1 = ((l + 1) / layers) * h;
+      const next = rad * 0.72;
+      const nx = cx + (r() - 0.5) * 0.04, nz = cz + (r() - 0.5) * 0.04;
+      const band = l % 2 ? CAVES.rockMid : CAVES.rockWarm;
+      const top = l === layers - 1;
+      frustum(s, [cx, y0, cz], [nx, y1, nz], rad, top ? next * 0.5 : next, 6,
+        (kk) => mix(CAVES.rockDark, band, (kk % 3) * 0.4 + 0.2), { tip: top ? { h: h * 0.14, color: CAVES.rockWarm } : undefined, radii: outline(r, 6, 0.16), twist: 0.18 });
+      rad = next; cx = nx; cz = nz;
+    }
+  }
+  return s.build();
+}
+
+/** Overhead cavern stalactites hanging downward from y = 0 to y = -1. */
+function stalactiteCluster(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  // Wide rocky ceiling base plate
+  frustum(s, [0, 0.06, 0], [0, -0.14, 0], 0.96, 0.78, 9, CAVES.rockDark, { capTop: CAVES.rockMid, radii: outline(r, 9, 0.2) });
+  const fangs = 7;
+  for (let i = 0; i < fangs; i++) {
+    const main = i === 0;
+    const ang = (i / (fangs - 1)) * 6.28 + r() * 0.6;
+    const d = main ? 0.05 : 0.28 + r() * 0.42;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    const len = main ? 0.88 : 0.34 + r() * 0.46;
+    const w = main ? 0.22 : 0.1 + r() * 0.08;
+    const crystalTip = i === 2 || i === 5;
+    frustum(s, [x, -0.04, z], [x + (r() - 0.5) * 0.06, -len, z + (r() - 0.5) * 0.06], w, w * 0.22, 6,
+      (kk) => mix(CAVES.rockDark, kk % 2 ? CAVES.rockMid : CAVES.rockWarm, 0.55),
+      { tip: { h: len * 0.16, color: crystalTip ? CAVES.crystalCyan : CAVES.rockWarm }, radii: outline(r, 6, 0.16), twist: 0.15 });
+  }
+  // Thin hanging cave root tendrils
+  for (let i = 0; i < 4; i++) {
+    const ang = r() * 6.28, d = 0.4 + r() * 0.42;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    frustum(s, [x, -0.06, z], [x + (r() - 0.5) * 0.08, -(0.45 + r() * 0.42), z + (r() - 0.5) * 0.08], 0.025, 0.008, 4, CAVES.vine);
+  }
+  return s.build();
+}
+
+/** Broad overhanging cavern roof rib hanging from y = 0 to y = -1. */
+function cavernRoofRib(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  blob(s, [0, -0.1, 0], [0.95, 0.26, 0.68], 1, seed, 0.22, (ny) => mix(CAVES.rockMid, CAVES.rockDark, ny * 0.5 + 0.5));
+  for (let i = 0; i < 5; i++) {
+    const t = (i / 4) * 2 - 1;
+    const x = t * 0.65, z = (r() - 0.5) * 0.34;
+    const len = 0.42 + (1 - Math.abs(t) * 0.5) * (0.3 + r() * 0.25);
+    const w = 0.16 - Math.abs(t) * 0.04;
+    frustum(s, [x, -0.16, z], [x + (r() - 0.5) * 0.08, -len, z + (r() - 0.5) * 0.08], w, w * 0.18, 5,
+      (kk) => mix(CAVES.rockDark, kk % 2 ? CAVES.rockWarm : CAVES.rockMid, 0.5),
+      { tip: { h: 0.12, color: i === 2 ? CAVES.crystalViolet : CAVES.rockMid }, radii: outline(r, 5, 0.16) });
+  }
+  return s.build();
+}
+
+function caveScatter(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  boulder(s, r, 0, 0, 0, 0.38, CAVES.rockMid, CAVES.rockDark, 1.4);
+  boulder(s, r, 0.54, 0, 0.26, 0.24, CAVES.rockWarm, CAVES.rockDark, 1.3);
+  frustum(s, [-0.36, 0, 0.34], [-0.42, 0.9, 0.38], 0.11, 0.06, 5, CAVES.crystalViolet, { tip: { h: 0.25, color: CAVES.crystalCyan } });
+  caveMushroom(s, r, -0.25, 0, -0.45, 0.85, 0.24, CAVES.shroomPink);
+  return s.build();
+}
+
+function stalagmiteSpire(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const top = lathe(s, r, [0, 0.15, 0.34, 0.55, 0.78, 1], 6, 0.09, (y, k, lvl) =>
+    hash3(k * 0.43 + seed, lvl * 0.57, y) > 0.82 && y > 0.2
+      ? (k % 2 ? CAVES.crystalViolet : CAVES.crystalCyan)
+      : mix(CAVES.rockDark, y > 0.55 ? CAVES.rockWarm : CAVES.rockMid, (k % 3) * 0.35 + y * 0.25));
+  closeTop(s, top, [0, 1.04, 0], CAVES.crystalViolet);
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + r() * 0.4, d = 0.76 + r() * 0.16, h = 0.05 + r() * 0.07;
+    frustum(s, [Math.cos(ang) * d, 0, Math.sin(ang) * d], [Math.cos(ang) * (d + 0.08), h, Math.sin(ang) * (d + 0.08)], 0.22, 0.14, 5,
+      i % 2 ? CAVES.rockMid : CAVES.crystalGold, { tip: { h: h * 0.4, color: CAVES.rockWarm } });
+  }
+  return s.build();
+}
+
+/** Downward-pointing stalactite hazard (y from 0 down to -1) matching the inverted collision cone. */
+function stalactiteSpire(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const levels = [0, -0.15, -0.34, -0.56, -0.78, -1];
+  const tipRing = lathe(s, r, levels, 6, 0.09, (y, k, lvl) => {
+    const f = Math.abs(y);
+    return hash3(k * 0.51 + seed, lvl * 0.41, f) > 0.8 && f > 0.25
+      ? (k % 2 ? CAVES.crystalCyan : CAVES.crystalViolet)
+      : mix(CAVES.rockDark, f > 0.55 ? CAVES.rockWarm : CAVES.rockMid, (k % 3) * 0.35 + f * 0.25);
+  }, (y) => 1 - 0.85 * Math.abs(y));
+  for (let k = 0; k < tipRing.length; k++) {
+    s.tri(tipRing[k], tipRing[(k + 1) % tipRing.length], [0, -1.04, 0], CAVES.crystalCyan, [0, -0.82, 0]);
+  }
+  // Flared rocky ceiling anchor collar at y = 0
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + r() * 0.4, d = 0.78 + r() * 0.15, h = 0.06 + r() * 0.08;
+    frustum(s, [Math.cos(ang) * d, 0.02, Math.sin(ang) * d], [Math.cos(ang) * (d + 0.06), -h, Math.sin(ang) * (d + 0.06)], 0.24, 0.12, 5,
+      CAVES.rockMid, { tip: { h: h * 0.35, color: CAVES.rockWarm } });
+  }
+  return s.build();
+}
+
+// ───────────────────────── Jungle ─────────────────────────
+
+const JUNGLE = {
+  bark: rgb(0x5c3e26), barkDark: rgb(0x3a2516), vine: rgb(0x3b6e29), vineDark: rgb(0x23471a),
+  leafDeep: rgb(0x285c24), leafMid: rgb(0x4e8c2c), leafSun: rgb(0x98cc38), leafGold: rgb(0xc4d448),
+  flower: rgb(0xff7838), rock: rgb(0x7c7a6c), rockDark: rgb(0x484b41),
+};
+
+/** Broad tropical drooping leaf blade radiating outward & downward from `(x, y, z)`. */
+function tropicalLeaf(s: Soup, x: number, y: number, z: number, ang: number, len: number, w: number, droop: number, col: RGB): void {
+  const dx = Math.cos(ang), dz = Math.sin(ang);
+  const px = -dz, pz = dx;
+  const base: V3 = [x, y, z];
+  const midL: V3 = [x + dx * len * 0.48 + px * w, y - droop * 0.28, z + dz * len * 0.48 + pz * w];
+  const midR: V3 = [x + dx * len * 0.48 - px * w, y - droop * 0.28, z + dz * len * 0.48 - pz * w];
+  const midC: V3 = [x + dx * len * 0.5, y - droop * 0.15, z + dz * len * 0.5];
+  const tip: V3 = [x + dx * len, y - droop, z + dz * len];
+  const dark = mix(col, [0, 0, 0], 0.24);
+  s.sheet(base, midL, midC, col);
+  s.sheet(midC, midL, tip, col);
+  s.sheet(base, midC, midR, dark);
+  s.sheet(midC, tip, midR, dark);
+}
+
+/** Flat-crowned low-poly umbrella jungle tree (inspired by stylized low-poly jungle cliffs). */
+function umbrellaTree(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, seed: number): void {
+  const leanX = (r() - 0.5) * rad * 0.45, leanZ = (r() - 0.5) * rad * 0.45;
+  const mid: V3 = [x + leanX * 0.5, y + h * 0.48, z + leanZ * 0.5];
+  const top: V3 = [x + leanX, y + h * 0.84, z + leanZ];
+  frustum(s, [x, y - 0.02, z], mid, rad * 0.18, rad * 0.12, 6, JUNGLE.barkDark);
+  frustum(s, mid, top, rad * 0.12, rad * 0.08, 5, JUNGLE.bark);
+  // Broad flat-faceted layered canopy pads
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * 6.28 + r() * 1.1;
+    const out = i === 0 ? 0 : rad * (0.38 + r() * 0.18);
+    const cr = rad * (i === 0 ? 0.72 : 0.48 + r() * 0.12);
+    const cy = top[1] + (i === 0 ? 0.04 : -0.02 + r() * 0.06);
+    const cx = top[0] + Math.cos(ang) * out, cz = top[2] + Math.sin(ang) * out;
+    if (i > 0) frustum(s, mid, [cx, cy - 0.04, cz], rad * 0.06, rad * 0.035, 4, JUNGLE.bark);
+    const tone = mix(JUNGLE.leafMid, JUNGLE.leafSun, r() * 0.8);
+    blob(s, [cx, cy, cz], [cr, cr * 0.34, cr], i === 0 ? 1 : 0, seed + i * 11, 0.16,
+      (ny) => mix(JUNGLE.leafDeep, mix(tone, JUNGLE.leafGold, 0.35), ny * 0.5 + 0.5));
+  }
+}
+
+/** Hanging vine curtain descending from y = 0 down to y = -1 (overhead jungle canopy + leafy creepers). */
+function hangingVineCurtain(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  // Overarching mossy vine bough & layered foliage crown at y = 0
+  frustum(s, [-0.72, -0.04, -0.15], [0.72, -0.08, 0.18], 0.1, 0.075, 5, JUNGLE.vineDark);
+  for (let i = 0; i < 3; i++) {
+    const bx = (i - 1) * 0.42, bz = (r() - 0.5) * 0.3;
+    const tone = mix(JUNGLE.leafMid, JUNGLE.leafSun, r());
+    blob(s, [bx, -0.08, bz], [0.44 + r() * 0.14, 0.14 + r() * 0.05, 0.42 + r() * 0.12], 0, seed + i * 13, 0.18,
+      (ny) => mix(JUNGLE.leafDeep, tone, ny * 0.5 + 0.5));
+  }
+  // 7 cascading leafy hanging vines dropping downward
+  const vines = 7;
+  for (let i = 0; i < vines; i++) {
+    const ang = (i / vines) * 6.28 + r() * 0.5;
+    const d = i === 0 ? 0.08 : 0.24 + r() * 0.56;
+    const sx = Math.cos(ang) * d, sz = Math.sin(ang) * d;
+    const totalLen = i === 0 ? 0.96 : 0.5 + r() * 0.48;
+    const segs = 4;
+    let px = sx, py = -0.06, pz = sz;
+    for (let k = 0; k < segs; k++) {
+      const t1 = (k + 1) / segs;
+      const nx = sx + Math.sin(t1 * 4.5 + i) * 0.09;
+      const ny = -0.06 - totalLen * t1;
+      const nz = sz + Math.cos(t1 * 4.0 + i) * 0.09;
+      const rad = 0.036 * (1 - t1 * 0.65);
+      frustum(s, [px, py, pz], [nx, ny, nz], rad, rad * 0.72, 4, k % 2 ? JUNGLE.vine : JUNGLE.vineDark);
+      // Paired hanging tropical leaves sprouting along each vine segment
+      const leafCol = mix(JUNGLE.leafMid, JUNGLE.leafSun, t1 * 0.75 + r() * 0.25);
+      tropicalLeaf(s, nx, ny + 0.02, nz, ang + k * 1.6, 0.16 + (1 - t1) * 0.08, 0.065, 0.11, leafCol);
+      if (k < segs - 1) {
+        tropicalLeaf(s, nx, ny + 0.02, nz, ang + k * 1.6 + Math.PI, 0.14, 0.055, 0.1, JUNGLE.leafDeep);
+      }
+      px = nx; py = ny; pz = nz;
+    }
+  }
+  return s.build();
+}
+
+/** Lush hanging canopy chandelier (flat umbrella foliage crown + hanging ferns, aerial roots & tropical blooms). */
+function canopyChandelier(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  // Broad multi-lobed flat canopy dome at y = 0..-0.22
+  blob(s, [0, -0.08, 0], [0.88, 0.18, 0.84], 1, seed, 0.18, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * 6.28 + r() * 0.7;
+    const cx = Math.cos(ang) * 0.5, cz = Math.sin(ang) * 0.5;
+    blob(s, [cx, -0.14, cz], [0.4, 0.13, 0.38], 0, seed + i * 19, 0.2, (ny) => mix(JUNGLE.leafMid, JUNGLE.leafGold, ny * 0.5 + 0.5));
+  }
+  // Radiating hanging fern fronds around the underside rim
+  const fronds = 10;
+  for (let i = 0; i < fronds; i++) {
+    const ang = (i / fronds) * 6.28 + r() * 0.3;
+    const d = 0.25 + r() * 0.32;
+    const col = i % 3 === 0 ? JUNGLE.leafSun : JUNGLE.leafMid;
+    tropicalLeaf(s, Math.cos(ang) * d, -0.18, Math.sin(ang) * d, ang, 0.42 + r() * 0.16, 0.11, 0.34 + r() * 0.14, col);
+  }
+  // Central drooping hanging vine & exotic blossom tendrils reaching y = -0.96
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + r() * 0.6;
+    const d = i === 0 ? 0 : 0.2 + r() * 0.28;
+    const len = i === 0 ? 0.94 : 0.54 + r() * 0.36;
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    frustum(s, [x, -0.14, z], [x * 0.8, -len, z * 0.8], 0.042, 0.012, 5, i % 2 === 0 ? JUNGLE.vine : JUNGLE.vineDark);
+    if (i % 2 === 0) {
+      blob(s, [x * 0.8, -len, z * 0.8], [0.065, 0.09, 0.065], 0, seed + i * 7, 0.18, () => JUNGLE.flower);
+    }
+  }
+  return s.build();
+}
+
+/** Swooping draped liana arches hanging between upper jungle branches (y = 0..-1). */
+function drapingLianaArch(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  // Two opposing upper canopy clumps
+  for (const side of [-1, 1] as const) {
+    blob(s, [side * 0.62, -0.08, 0], [0.36, 0.15, 0.36], 0, seed + side * 17, 0.2,
+      (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
+  }
+  // 3 catenary liana ropes swooping low between the two canopy clumps
+  for (let v = 0; v < 3; v++) {
+    const sag = 0.48 + v * 0.2;
+    const zOff = (v - 1) * 0.26;
+    const segs = 6;
+    let prev: V3 | null = null;
+    for (let k = 0; k <= segs; k++) {
+      const u = k / segs;
+      const x = -0.66 + u * 1.32;
+      const y = -0.08 - Math.sin(u * Math.PI) * sag;
+      const z = zOff + Math.sin(u * Math.PI * 2 + v) * 0.08;
+      const cur: V3 = [x, y, z];
+      if (prev) {
+        frustum(s, prev, cur, 0.028, 0.024, 4, v === 1 ? JUNGLE.vine : JUNGLE.vineDark);
+        if (k > 1 && k < segs) {
+          // Small hanging moss/leaf streamers dropping off the swooping liana
+          const drop = 0.18 + r() * 0.22;
+          frustum(s, cur, [x, y - drop, z], 0.016, 0.005, 3, JUNGLE.vine);
+          tropicalLeaf(s, x, y - drop * 0.5, z, r() * 6.28, 0.15, 0.055, 0.11, mix(JUNGLE.leafMid, JUNGLE.leafSun, r()));
+        }
+      }
+      prev = cur;
+    }
+  }
+  return s.build();
+}
+
+function jungleCliffBluff(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const peaks: Peak[] = [
+    { x: -0.1, z: 0.04, h: 0.62, w: 0.88, p: 0.65 },
+    { x: 0.38, z: -0.22, h: 0.44, w: 0.55, p: 0.7 },
+  ];
+  const surface = massif(s, {
+    seed, radii: ringRadii(5, 0.72), segs: 10, peaks, lobe: 0.25, rough: 0.18,
+    color: (y, ny, _rad, _ang, rnd) => (ny > 0.72 && y > 0.14 ? mix(JUNGLE.leafDeep, JUNGLE.leafMid, rnd) : mix(JUNGLE.rockDark, JUNGLE.rock, ny * 0.7 + rnd * 0.3)),
+  });
+  umbrellaTree(s, r, -0.1, surface(-0.1, 0.04) * 0.86, 0.04, 0.44, 0.36, seed + 5);
+  umbrellaTree(s, r, 0.38, surface(0.38, -0.22) * 0.86, -0.22, 0.36, 0.28, seed + 17);
+  return s.build();
+}
+
+function buttressTree(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  frustum(s, [0, 0, 0], [0, 0.02, 0], 0.92, 0.86, 9, JUNGLE.leafDeep, { capTop: JUNGLE.leafMid, radii: outline(r, 9, 0.14) });
+  // Sprawling buttress roots radiating from the trunk base (inspired by Image 9)
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + r() * 0.4;
+    frustum(s, [Math.cos(ang) * 0.08, 0.28, Math.sin(ang) * 0.08], [Math.cos(ang) * 0.56, 0.01, Math.sin(ang) * 0.56], 0.09, 0.045, 4, JUNGLE.barkDark);
+  }
+  umbrellaTree(s, r, 0, 0.02, 0, 0.96, 0.64, seed);
+  return s.build();
+}
+
+function jungleFernMound(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  boulder(s, r, 0, 0, 0, 0.52, JUNGLE.rock, JUNGLE.rockDark, 0.55);
+  boulder(s, r, 0.45, 0, -0.25, 0.32, JUNGLE.rock, JUNGLE.rockDark, 0.5);
+  for (let i = 0; i < 9; i++) {
+    const ang = (i / 9) * 6.28 + r() * 0.4;
+    const col = mix(JUNGLE.leafMid, JUNGLE.leafSun, r());
+    tropicalLeaf(s, Math.cos(ang) * 0.18, 0.22, Math.sin(ang) * 0.18, ang, 0.55 + r() * 0.25, 0.16, -0.18, col);
+  }
+  return s.build();
+}
+
+function jungleScatter(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  boulder(s, r, 0, 0, 0, 0.32, JUNGLE.rock, JUNGLE.rockDark, 1.3);
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + r() * 0.5;
+    tropicalLeaf(s, 0.1, 0.25, 0.1, ang, 0.62, 0.2, -0.45, i % 2 ? JUNGLE.leafSun : JUNGLE.leafMid);
+  }
+  frustum(s, [-0.6, 0.14, 0.25], [0.2, 0.16, 0.58], 0.12, 0.1, 5, JUNGLE.barkDark, { capTop: JUNGLE.bark });
+  return s.build();
+}
+
+/** Downward-hanging braided jungle vine & epiphyte hazard (y = 0..-1) matching the inverted collision cone. */
+function hangingJungleVine(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const levels = [0, -0.14, -0.32, -0.52, -0.74, -1];
+  const tipRing = lathe(s, r, levels, 6, 0.1, (y, k, lvl) => {
+    const f = Math.abs(y);
+    return (k + lvl) % 3 === 0
+      ? mix(JUNGLE.vineDark, JUNGLE.leafDeep, 0.4 + f * 0.4)
+      : mix(JUNGLE.vine, JUNGLE.leafMid, f * 0.7 + (k % 2) * 0.25);
+  }, (y) => 1 - 0.85 * Math.abs(y));
+  for (let k = 0; k < tipRing.length; k++) {
+    s.tri(tipRing[k], tipRing[(k + 1) % tipRing.length], [0, -1.04, 0], JUNGLE.leafSun, [0, -0.82, 0]);
+  }
+  // Lush canopy foliage collar at y = 0 and drooping tropical leaf tiers down the hanging column
+  blob(s, [0, -0.02, 0], [1.22, 0.1, 1.22], 0, seed, 0.18, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
+  for (let tier = 0; tier < 4; tier++) {
+    const ty = -(0.14 + tier * 0.21);
+    const rad = 1 - 0.85 * Math.abs(ty);
+    const leaves = 5;
+    for (let i = 0; i < leaves; i++) {
+      const ang = (i / leaves) * 6.28 + tier * 0.65 + r() * 0.25;
+      const col = tier >= 2 ? JUNGLE.leafSun : mix(JUNGLE.leafMid, JUNGLE.leafSun, 0.45);
+      tropicalLeaf(s, Math.cos(ang) * rad * 0.85, ty, Math.sin(ang) * rad * 0.85, ang, 0.45 * rad + 0.16, 0.14 * rad + 0.05, 0.12, col);
+    }
+  }
+  return s.build();
+}
+
+/** Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone. */
+function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k) =>
+    mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.45 + (k % 2) * 0.25));
+  closeTop(s, top, [0, 1.02, 0], JUNGLE.bark);
+  blob(s, [0, 1.04, 0], [1.15, 0.1, 1.15], 0, seed + 5, 0.18, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
+  return s.build();
+}
+
 // ───────────────────────── Catalogue ─────────────────────────
 
 export interface PropModel {
@@ -810,9 +1262,13 @@ export interface PropModel {
 
 export interface WorldKit {
   props: PropModel[];
+  /** Optional overhead hanging models (y in [0, -1]) for worlds with ceilings or hanging canopies. */
+  ceilingProps?: PropModel[];
   /** Low clutter spread on the ground near the course; real units tall, scaled in X/Z only. */
   scatter: THREE.BufferGeometry;
   obstacles: THREE.BufferGeometry[];
+  /** Optional hanging obstacle models (y in [0, -1]) for stalactites / hanging jungle vines. */
+  hangingObstacles?: THREE.BufferGeometry[];
   material: THREE.Material;
 }
 
@@ -828,6 +1284,22 @@ function sceneryMaterial(mapId: RingsMapId): THREE.Material {
       );
     };
     mat.customProgramCacheKey = () => 'rings-lava-glow';
+  }
+  if (mapId === 'caves') {
+    // Saturated bioluminescent crystals and glowing mushroom caps self-illuminate while cavern stone stays matte.
+    mat.emissive.setHex(0x110c21);
+    mat.emissiveIntensity = 0.45;
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n\tfloat _cMax = max( vColor.r, max( vColor.g, vColor.b ) );\n\tfloat _cMin = min( vColor.r, min( vColor.g, vColor.b ) );\n\ttotalEmissiveRadiance += vColor.rgb * smoothstep( 0.30, 0.62, _cMax - _cMin ) * 1.05;',
+      );
+    };
+    mat.customProgramCacheKey = () => 'rings-cave-glow';
+  }
+  if (mapId === 'jungle') {
+    mat.emissive.setHex(0x0c1a0a);
+    mat.emissiveIntensity = 0.35;
   }
   mat.userData.shared = true;
   return mat;
@@ -873,6 +1345,36 @@ const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
     ],
     scatter: beachScatter(14),
     obstacles: [seaStackSpire(6), seaStackSpire(25)],
+  }),
+  caves: () => ({
+    props: [
+      { geometry: cavernCrag(13), spread: 1, aspect: [1.1, 2.1], upTo: 0.32 },
+      { geometry: caveCrystalCluster(21), spread: 0.85, aspect: [1.0, 1.9], upTo: 0.58 },
+      { geometry: caveMushroomGrove(35), spread: 0.9, aspect: [0.85, 1.4], upTo: 0.82 },
+      { geometry: stalagmiteFormation(47), spread: 0.85, aspect: [1.1, 2.0], upTo: 1.01 },
+    ],
+    ceilingProps: [
+      { geometry: stalactiteCluster(53), spread: 0.95, aspect: [1.1, 2.1], upTo: 0.55 },
+      { geometry: cavernRoofRib(61), spread: 1.0, aspect: [0.8, 1.5], upTo: 1.01 },
+    ],
+    scatter: caveScatter(7),
+    obstacles: [stalagmiteSpire(11), stalagmiteSpire(29)],
+    hangingObstacles: [stalactiteSpire(17), stalactiteSpire(43)],
+  }),
+  jungle: () => ({
+    props: [
+      { geometry: jungleCliffBluff(16), spread: 1, aspect: [0.9, 1.5], upTo: 0.38 },
+      { geometry: buttressTree(28), spread: 0.95, aspect: [0.9, 1.35], upTo: 0.72 },
+      { geometry: jungleFernMound(44), spread: 0.85, aspect: [0.55, 0.9], upTo: 1.01 },
+    ],
+    ceilingProps: [
+      { geometry: hangingVineCurtain(19), spread: 0.95, aspect: [1.2, 2.3], upTo: 0.42 },
+      { geometry: canopyChandelier(37), spread: 1.0, aspect: [1.0, 1.85], upTo: 0.74 },
+      { geometry: drapingLianaArch(59), spread: 1.0, aspect: [0.95, 1.75], upTo: 1.01 },
+    ],
+    scatter: jungleScatter(9),
+    obstacles: [jungleTrunkSpire(14), jungleTrunkSpire(39)],
+    hangingObstacles: [hangingJungleVine(23), hangingJungleVine(51)],
   }),
 };
 

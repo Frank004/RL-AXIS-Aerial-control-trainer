@@ -44,7 +44,7 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
     expect(getEndlessCourse('ice')).toBe(getEndlessCourse('ice'));
   });
 
-  it('starts every level on the pad that ends the one before, front edge on front edge, in all 4 maps', () => {
+  it('starts every level on the pad that ends the one before, front edge on front edge, in all 6 maps', () => {
     for (const mapId of RINGS_MAPS) {
       const course = getEndlessCourse(mapId);
       const original = getRingsCourse(mapId);
@@ -54,7 +54,9 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
         const prev = course[i - 1];
         const tag = `${mapId} L${lvl.number}`;
         expect(lvl.startPlatform, tag).toBe(prev.endPlatform);
-        expect(lvl.platforms, tag).toEqual([prev.endPlatform, lvl.endPlatform]);
+        expect(lvl.platforms[0], tag).toBe(prev.endPlatform);
+        expect(lvl.platforms[lvl.platforms.length - 1], tag).toBe(lvl.endPlatform);
+        expect(lvl.platforms, tag).toHaveLength(original[i].platforms.length);
         expect(lvl.endPlatform.kind).toBe('checkpoint');
         expect(lvl.number).toBe(i + 1);
         expect(lvl.title).toEqual(original[i].title);
@@ -115,13 +117,20 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
         expect(lvl.obstacles.length, tag).toBeGreaterThanOrEqual(original[i].obstacles.length - 1);
         const lift = lvl.startPlatform.surfaceY - original[i].startPlatform.surfaceY;
         for (const ob of lvl.obstacles) {
-          expect(ob.base[1], tag).toBe(RING_GEOM.waterY);
-          // The tip reaches the same height above the (lifted) corridor as in the original.
-          const twin = original[i].obstacles.find((o) => o.baseRadius === ob.baseRadius && Math.abs(o.height + lift - ob.height) < 1e-6);
-          expect(twin, tag).toBeDefined();
+          if (ob.hanging) {
+            const twin = original[i].obstacles.find((o) => o.hanging && o.baseRadius === ob.baseRadius && Math.abs(o.base[1] + lift - ob.base[1]) < 1e-6);
+            expect(twin, tag).toBeDefined();
+          } else {
+            expect(ob.base[1], tag).toBe(RING_GEOM.waterY);
+            // The tip reaches the same height above the (lifted) corridor as in the original.
+            const twin = original[i].obstacles.find((o) => !o.hanging && o.baseRadius === ob.baseRadius && Math.abs(Math.max(10, o.height + lift) - ob.height) < 1e-6);
+            expect(twin, tag).toBeDefined();
+          }
         }
-        for (const p of lvl.props) expect(p.pos[1], tag).toBe(RING_GEOM.waterY - 1.5);
-        expect(lvl.props.length, tag).toBeGreaterThanOrEqual(original[i].props.length - 3);
+        for (const p of lvl.props) {
+          if (!p.hanging) expect(p.pos[1], tag).toBe(RING_GEOM.waterY - 1.5);
+        }
+        expect(lvl.props.length, tag).toBeGreaterThanOrEqual(original[i].props.length - 5);
       }
     }
   });
@@ -146,6 +155,7 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
           if (!clearOfDeck(ob.base, ob.baseRadius)) problems.push(`${mapId} L${prev.number}: obstacle on its own end pad`);
         }
         for (const p of lvl.props) {
+          if (p.hanging && p.pos[1] - p.height > pad.surfaceY + 20) continue;
           if (!clearOfDeck(p.pos, p.radius)) problems.push(`${mapId} L${lvl.number}: landmark on the shared pad`);
         }
         // Ring openings of the two levels never overlap each other.

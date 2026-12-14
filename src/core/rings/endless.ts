@@ -101,10 +101,22 @@ function moveLevel(level: RingsLevel, m: RigidMove, pad: RingPlatform): RingsLev
     halfLength: end.halfLength,
     yawDeg: end.yawDeg + m.yawDeg,
   };
+  const breakPlatforms = level.platforms
+    .filter((p) => p.kind === 'break')
+    .map((p): RingPlatform => {
+      const c = movePoint(m, p.center);
+      return { ...p, center: c, surfaceY: c[1], yawDeg: p.yawDeg + m.yawDeg };
+    });
   const props = level.props.flatMap((p) => {
     const moved = movePoint(m, p.pos);
+    if (p.hanging) {
+      // Overhead hanging props ride with the lifted corridor; only drop them if they intrude near the shared deck.
+      const bottomY = moved[1] - p.height;
+      if (bottomY <= pad.surfaceY + 20 && distToDeck(moved[0], moved[2], pad) < p.radius + PAD_CLEARANCE) return [];
+      return [{ ...p, pos: moved, yaw: p.yaw - m.yawDeg * RAD }];
+    }
     if (distToDeck(moved[0], moved[2], pad) < p.radius + PAD_CLEARANCE) return [];
-    // Scenery stands on the floor of the whole run, not on the level's lifted frame.
+    // Ground scenery stands on the floor of the whole run, not on the level's lifted frame.
     return [{ ...p, pos: [moved[0], p.pos[1], moved[2]] as Vec3, yaw: p.yaw - m.yawDeg * RAD }];
   });
   return {
@@ -113,14 +125,17 @@ function moveLevel(level: RingsLevel, m: RigidMove, pad: RingPlatform): RingsLev
     spawnYawDeg: level.spawnYawDeg + m.yawDeg,
     startPlatform: pad,
     endPlatform,
-    platforms: [pad, endPlatform],
+    platforms: [pad, ...breakPlatforms, endPlatform],
     rings: level.rings.map((r) => ({ ...r, center: movePoint(m, r.center), normal: rotateDir(m, r.normal) })),
     beaconPos: movePoint(m, level.beaconPos),
-    // An obstacle keeps its base on the floor and reaches the lifted corridor by growing taller.
+    // Floor obstacles keep their base on waterY and grow to meet the lifted corridor; hanging ones move with the canopy.
     obstacles: level.obstacles.flatMap((o) => {
       const moved = movePoint(m, o.base);
       if (distToDeck(moved[0], moved[2], pad) < o.baseRadius + PAD_CLEARANCE) return [];
-      return [{ base: [moved[0], o.base[1], moved[2]] as Vec3, height: o.height + m.dy, baseRadius: o.baseRadius }];
+      if (o.hanging) {
+        return [{ base: moved, height: o.height, baseRadius: o.baseRadius, hanging: true }];
+      }
+      return [{ base: [moved[0], o.base[1], moved[2]] as Vec3, height: Math.max(10, o.height + m.dy), baseRadius: o.baseRadius }];
     }),
     props,
     icebergs: props,

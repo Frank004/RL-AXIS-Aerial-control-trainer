@@ -268,7 +268,7 @@ describe('decodeStats', () => {
     const stats = decodeStats({ rings: { ...old, 'ice:hard': { timeSec: 300, deaths: 9, date: '2026-01-01T00:00:00.000Z' }, 'forest:normal': { timeSec: 222, deaths: 1, date: '2026-01-02T00:00:00.000Z' } } });
     expect(stats.rings.normal).toEqual(old.normal);
     expect(stats.rings.impossible).toEqual(old.impossible);
-    expect(RINGS_KEYS).toHaveLength(19); // 4 maps × 3 modes, 4 Endless maps, 3 bare modes
+    expect(RINGS_KEYS).toHaveLength(27); // 6 maps × 3 modes, 6 Endless maps, 3 bare modes
 
     // through the store: a bare key is still the ice map's best, and only the ice map's
     const s = await boot(makeStorage({ [KEYS.stats]: JSON.stringify({ rings: { ...old, 'ice:hard': { timeSec: 300, deaths: 9, date: 'd' } } }) }));
