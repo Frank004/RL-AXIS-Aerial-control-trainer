@@ -1057,8 +1057,8 @@ function umbrellaTree(s: Soup, r: () => number, x: number, y: number, z: number,
 /** Hanging vine curtain descending from y = 0 down to y = -1 (overhead jungle canopy + leafy creepers). */
 function hangingVineCurtain(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
-  // Overarching woody canopy bough & layered foliage crown at y = 0
-  frustum(s, [-0.72, -0.04, -0.15], [0.72, -0.08, 0.18], 0.1, 0.075, 5, JUNGLE.barkDark);
+  // Overarching mossy vine bough & layered foliage crown at y = 0
+  frustum(s, [-0.72, -0.04, -0.15], [0.72, -0.08, 0.18], 0.1, 0.075, 5, JUNGLE.vineDark);
   for (let i = 0; i < 3; i++) {
     const bx = (i - 1) * 0.42, bz = (r() - 0.5) * 0.3;
     const tone = mix(JUNGLE.leafMid, JUNGLE.leafSun, r());
@@ -1111,13 +1111,13 @@ function canopyChandelier(seed: number): THREE.BufferGeometry {
     const col = i % 3 === 0 ? JUNGLE.leafSun : JUNGLE.leafMid;
     tropicalLeaf(s, Math.cos(ang) * d, -0.18, Math.sin(ang) * d, ang, 0.42 + r() * 0.16, 0.11, 0.34 + r() * 0.14, col);
   }
-  // Central drooping aerial root & exotic blossom tendrils reaching y = -0.96
+  // Central drooping hanging vine & exotic blossom tendrils reaching y = -0.96
   for (let i = 0; i < 5; i++) {
     const ang = (i / 5) * 6.28 + r() * 0.6;
     const d = i === 0 ? 0 : 0.2 + r() * 0.28;
     const len = i === 0 ? 0.94 : 0.54 + r() * 0.36;
     const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
-    frustum(s, [x, -0.14, z], [x * 0.8, -len, z * 0.8], 0.042, 0.012, 5, JUNGLE.bark);
+    frustum(s, [x, -0.14, z], [x * 0.8, -len, z * 0.8], 0.042, 0.012, 5, i % 2 === 0 ? JUNGLE.vine : JUNGLE.vineDark);
     if (i % 2 === 0) {
       blob(s, [x * 0.8, -len, z * 0.8], [0.065, 0.09, 0.065], 0, seed + i * 7, 0.18, () => JUNGLE.flower);
     }
@@ -1146,7 +1146,7 @@ function drapingLianaArch(seed: number): THREE.BufferGeometry {
       const z = zOff + Math.sin(u * Math.PI * 2 + v) * 0.08;
       const cur: V3 = [x, y, z];
       if (prev) {
-        frustum(s, prev, cur, 0.028, 0.024, 4, v === 1 ? JUNGLE.vine : JUNGLE.barkDark);
+        frustum(s, prev, cur, 0.028, 0.024, 4, v === 1 ? JUNGLE.vine : JUNGLE.vineDark);
         if (k > 1 && k < segs) {
           // Small hanging moss/leaf streamers dropping off the swooping liana
           const drop = 0.18 + r() * 0.22;
@@ -1217,8 +1217,8 @@ function hangingJungleVine(seed: number): THREE.BufferGeometry {
   const tipRing = lathe(s, r, levels, 6, 0.1, (y, k, lvl) => {
     const f = Math.abs(y);
     return (k + lvl) % 3 === 0
-      ? mix(JUNGLE.barkDark, JUNGLE.bark, f * 0.6)
-      : mix(JUNGLE.vineDark, JUNGLE.leafMid, f * 0.7 + (k % 2) * 0.25);
+      ? mix(JUNGLE.vineDark, JUNGLE.leafDeep, 0.4 + f * 0.4)
+      : mix(JUNGLE.vine, JUNGLE.leafMid, f * 0.7 + (k % 2) * 0.25);
   }, (y) => 1 - 0.85 * Math.abs(y));
   for (let k = 0; k < tipRing.length; k++) {
     s.tri(tipRing[k], tipRing[(k + 1) % tipRing.length], [0, -1.04, 0], JUNGLE.leafSun, [0, -0.82, 0]);
@@ -1238,11 +1238,11 @@ function hangingJungleVine(seed: number): THREE.BufferGeometry {
   return s.build();
 }
 
-/** Floor-anchored vine-wrapped jungle trunk hazard (y = 0..1) matching the collision cone. */
+/** Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone. */
 function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
-  const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k, lvl) =>
-    (k + lvl) % 4 === 0 ? JUNGLE.vine : mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.5 + (k % 2) * 0.3));
+  const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k) =>
+    mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.45 + (k % 2) * 0.25));
   closeTop(s, top, [0, 1.02, 0], JUNGLE.bark);
   blob(s, [0, 1.04, 0], [1.15, 0.1, 1.15], 0, seed + 5, 0.18, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
   return s.build();
