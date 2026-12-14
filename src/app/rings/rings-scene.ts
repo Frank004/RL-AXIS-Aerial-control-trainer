@@ -4,10 +4,12 @@ import { stateQuat } from '../../core/physics.ts';
 import {
   PLATFORM_GEOM,
   RING_GEOM,
+  platformUnder,
   type RingPlatform,
   type RingsCamera,
   type RingsLevel,
   type RingsMapId,
+  type RingsRoute,
   type RingsSim,
 } from '../../core/rings/index.ts';
 import {
@@ -30,9 +32,37 @@ interface RingMeshBundle {
   visualState: 'none' | 'passed' | 'active' | 'upcoming';
 }
 
+/**
+ * One level's geometry in the scene: its rings, guide, beacon, obstacles and scenery. Its pads
+ * are not here: a pad can belong to two levels at once (see `pads`), so they live apart.
+ */
+interface Segment {
+  key: string;
+  level: RingsLevel;
+  group: THREE.Group;
+  ringBundles: RingMeshBundle[];
+  occluders: CameraOccluder[];
+  beaconMesh: THREE.Mesh | null;
+  beaconHalo: THREE.Mesh | null;
+  /** Build steps still to run, in order; empty once the segment is complete. */
+  steps: (() => void)[];
+}
+
+interface PadEntry {
+  group: THREE.Group;
+  occluder: CameraOccluder | null;
+}
+
 const PARTICLE_COUNT = 140;
 const PARTICLE_SPAN = 180;
 const PARTICLE_HEIGHT = 95;
+
+/** Rings built per step when a level is prepared in the background, so no frame builds a whole level. */
+const RING_BATCH = 6;
+/** Build steps run per frame for a level prepared in the background. */
+const STEPS_PER_FRAME = 1;
+/** On Endless, the next level is prepared once the car is this many rings from the gold one. */
+const PREPARE_AHEAD_RINGS = 3;
 
 /** Rocket League Car Cam / Ring Cam parameters (rigidly anchored to the car, zero position lag). */
 const RL_CAM = {
@@ -47,12 +77,31 @@ const RL_CAM = {
   teleportSq: 225,
 } as const;
 
+/** Frees what a scene object owns on the GPU, leaving the models cached for the session (`userData.shared`). */
+function disposeObject(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh) o.dispose(); // frees the per-instance buffers
+    if (o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points) {
+      if (!o.geometry.userData.shared) o.geometry.dispose();
+      const m = o.material;
+      for (const x of Array.isArray(m) ? m : [m]) if (!x.userData.shared) x.dispose();
+    }
+  });
+}
+
 /**
  * Dedicated Three.js renderer for all 6 Rings worlds (Beach, Ice, Forest, Fire, Caves, Jungle).
  *
  * Uses `InstancedMesh` for environment landmarks, opaque ring toruses (zero full-screen
  * transparent overdraw when passing rings), a single `THREE.Points` ambient particle layer,
  * and pre-allocated scratch vectors for silky 60-120 FPS in the browser.
+ *
+ * Level by level, one level is in the scene at a time and is built the frame it is needed. On
+ * Endless the levels are joined, so up to three are in the scene: the current one, the next one,
+ * prepared in small steps over several frames from the last rings of the current one so it is
+ * complete before the car lands on the pad, and the previous one, kept until the car has passed
+ * the first ring ahead and left the shared pad. Pads are shared between neighbouring levels and
+ * have their own lifetime: one is built once and goes when no level in the scene stands on it.
  */
 export class RingsWorld {
   readonly root = new THREE.Group();
@@ -65,13 +114,11 @@ export class RingsWorld {
   private floorMat!: THREE.MeshStandardMaterial;
   private floorGrid: THREE.GridHelper | null = null;
 
-  private ringBundles: RingMeshBundle[] = [];
+  private segments = new Map<string, Segment>();
+  private pads = new Map<RingPlatform, PadEntry>();
+  /** The occluders of every segment and pad in the scene, joined; rebuilt when that set changes. */
   private occluders: CameraOccluder[] = [];
-  private beaconMesh: THREE.Mesh | null = null;
-  private beaconHalo: THREE.Mesh | null = null;
-  private guideLine: THREE.Line | null = null;
 
-  private builtKey = '';
   private activeMap: RingsMapId = 'ice';
   private lowDetail = false;
 
@@ -171,8 +218,10 @@ export class RingsWorld {
   setLowDetail(low: boolean): void {
     if (low === this.lowDetail) return;
     this.lowDetail = low;
-    const clutter = this.levelGroup.getObjectByName(GROUND_CLUTTER);
-    if (clutter) clutter.visible = !low;
+    for (const seg of this.segments.values()) {
+      const clutter = seg.group.getObjectByName(GROUND_CLUTTER);
+      if (clutter) clutter.visible = !low;
+    }
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
@@ -181,92 +230,167 @@ export class RingsWorld {
     return { bg: th.sky, fogNear: th.fogNear, fogFar: th.fogFar };
   }
 
-  /** Rebuild 3D geometry for `level` in its themed biome. */
-  loadLevel(level: RingsLevel): void {
-    const key = `${level.mapId}:${level.number}`;
-    if (this.builtKey === key) return;
-    this.clearLevel();
-    this.builtKey = key;
-    this.camInit = false;
+  /** Levels of the two routes never share a key: a joined level sits elsewhere than the original. */
+  private static keyOf(route: RingsRoute, level: RingsLevel): string {
+    return `${route}:${level.mapId}:${level.number}`;
+  }
 
+  /** The levels in the scene by number, how many of them are complete, and the pads. For tests and tuning. */
+  get loaded(): { levels: number[]; complete: number; pads: number } {
+    const levels: number[] = [];
+    let complete = 0;
+    for (const s of this.segments.values()) {
+      levels.push(s.level.number);
+      if (!s.steps.length) complete++;
+    }
+    return { levels: levels.sort((a, b) => a - b), complete, pads: this.pads.size };
+  }
+
+  private useMap(mapId: RingsMapId): void {
+    if (this.activeMap === mapId) return;
+    this.activeMap = mapId;
+    this.buildFloor(mapId);
+    this.particleMat.color.setHex(RINGS_THEMES[mapId].particleColor);
+  }
+
+  /**
+   * The segment of `level`, in the scene and complete when `immediate`, otherwise with its build
+   * steps queued (or as far along as earlier frames got it).
+   */
+  private ensureSegment(route: RingsRoute, level: RingsLevel, immediate: boolean): Segment {
+    const key = RingsWorld.keyOf(route, level);
+    let seg = this.segments.get(key);
+    if (!seg) {
+      this.useMap(level.mapId);
+      seg = this.makeSegment(key, level);
+      this.segments.set(key, seg);
+    }
+    if (immediate) while (seg.steps.length) this.runStep(seg);
+    return seg;
+  }
+
+  private runStep(seg: Segment): void {
+    const step = seg.steps.shift();
+    if (step) step();
+  }
+
+  /** A segment with its group in the scene and every build step queued, none run. */
+  private makeSegment(key: string, level: RingsLevel): Segment {
     const th = RINGS_THEMES[level.mapId];
-    if (this.activeMap !== level.mapId) {
-      this.activeMap = level.mapId;
-      this.buildFloor(level.mapId);
-      this.particleMat.color.setHex(th.particleColor);
-    }
+    const seg: Segment = {
+      key,
+      level,
+      group: new THREE.Group(),
+      ringBundles: [],
+      occluders: [],
+      beaconMesh: null,
+      beaconHalo: null,
+      steps: [],
+    };
+    this.levelGroup.add(seg.group);
 
-    // 1. Drivable Start & Checkpoint Platforms
-    for (const plat of level.platforms) {
-      this.buildPlatformMesh(plat, th);
-    }
+    // 1. Drivable start, break & checkpoint pads (shared with the neighbouring levels on Endless)
+    seg.steps.push(() => {
+      for (const plat of level.platforms) this.ensurePad(plat, th);
+    });
 
-    // 2. Rings (opaque toruses to avoid transparent overdraw when passing camera edges)
-    const zAxis = new THREE.Vector3(0, 0, 1);
+    // 2. Rings (opaque toruses to avoid transparent overdraw when passing camera edges), a few per step
     const pillarMat = level.rings.some((r) => r.hasPillar)
-      ? new THREE.MeshStandardMaterial({
-          color: th.pillar,
-          roughness: 0.65,
-          metalness: 0.15,
-        })
+      ? new THREE.MeshStandardMaterial({ color: th.pillar, roughness: 0.65, metalness: 0.15 })
       : null;
-
-    for (const r of level.rings) {
-      const g = new THREE.Group();
-      g.position.set(...r.center);
-      const normal = new THREE.Vector3(...r.normal).normalize();
-      g.quaternion.setFromUnitVectors(zAxis, normal);
-
-      const tube = Math.max(RING_GEOM.minTubeRadius, r.radius * RING_GEOM.tubeRatio);
-      const outerMat = new THREE.MeshStandardMaterial({
-        color: r.isCheckpoint ? th.ringCheckpoint : th.ringUpcoming,
-        emissive: r.isCheckpoint ? 0x553300 : th.ringUpcomingEmissive,
-        emissiveIntensity: 0.65,
-        roughness: 0.28,
-        metalness: 0.22,
-      });
-      const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 10, 34), outerMat);
-
-      const innerMat = new THREE.MeshBasicMaterial({
-        color: r.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow,
-      });
-      const inner = new THREE.Mesh(
-        new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 34),
-        innerMat,
-      );
-
-      g.add(outer, inner);
-      this.levelGroup.add(g);
-
-      if (r.hasPillar && pillarMat) {
-        const bottomY = r.center[1] - r.radius;
-        if (bottomY > RING_GEOM.waterY + 1) {
-          const h = bottomY - RING_GEOM.waterY;
-          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, h, 8), pillarMat);
-          p.position.set(r.center[0], RING_GEOM.waterY + h / 2, r.center[2]);
-          this.levelGroup.add(p);
-          this.occluders.push({ obj: p, x: r.center[0], z: r.center[2], minY: RING_GEOM.waterY, maxY: bottomY, radius: 1.2 });
-        }
-      }
-
-      this.ringBundles.push({
-        group: g,
-        outer,
-        inner,
-        outerMat,
-        innerMat,
-        radius: r.radius,
-        isCheckpoint: r.isCheckpoint,
-        visualState: 'none',
+    for (let from = 0; from < level.rings.length; from += RING_BATCH) {
+      const to = Math.min(level.rings.length, from + RING_BATCH);
+      seg.steps.push(() => {
+        for (let i = from; i < to; i++) this.buildRing(seg, level.rings[i], th, pillarMat);
       });
     }
 
-    // 3. Smooth flight guide line
+    // 3. Smooth flight guide line and the goal beacon orb on the pad
+    seg.steps.push(() => this.buildGuideAndBeacon(seg, th));
+
+    // 4. Themed hazard pillars & instanced world landmarks
+    seg.steps.push(() => {
+      buildWorldObstacles(level, seg.group, seg.occluders);
+      this.refreshOccluders();
+    });
+    seg.steps.push(() => {
+      buildWorldScenery(level, seg.group);
+      const clutter = seg.group.getObjectByName(GROUND_CLUTTER);
+      if (clutter) clutter.visible = !this.lowDetail;
+    });
+
+    // 5. Everything in a level is fixed in place except the spinning beacon: freeze the rest so
+    //    the renderer stops recomputing some hundred transforms every frame.
+    seg.steps.push(() => {
+      seg.group.traverse((o) => {
+        if (o === seg.group || o === seg.beaconMesh || o === seg.beaconHalo) return;
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      });
+    });
+    return seg;
+  }
+
+  private buildRing(seg: Segment, r: RingsLevel['rings'][number], th: RingsWorldTheme, pillarMat: THREE.MeshStandardMaterial | null): void {
+    const g = new THREE.Group();
+    g.position.set(...r.center);
+    const normal = new THREE.Vector3(...r.normal).normalize();
+    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+
+    const tube = Math.max(RING_GEOM.minTubeRadius, r.radius * RING_GEOM.tubeRatio);
+    const outerMat = new THREE.MeshStandardMaterial({
+      color: r.isCheckpoint ? th.ringCheckpoint : th.ringUpcoming,
+      emissive: r.isCheckpoint ? 0x553300 : th.ringUpcomingEmissive,
+      emissiveIntensity: 0.65,
+      roughness: 0.28,
+      metalness: 0.22,
+    });
+    const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 10, 34), outerMat);
+
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: r.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow,
+    });
+    const inner = new THREE.Mesh(
+      new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 34),
+      innerMat,
+    );
+
+    g.add(outer, inner);
+    seg.group.add(g);
+
+    if (r.hasPillar && pillarMat) {
+      const bottomY = r.center[1] - r.radius;
+      if (bottomY > RING_GEOM.waterY + 1) {
+        const h = bottomY - RING_GEOM.waterY;
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, h, 8), pillarMat);
+        p.position.set(r.center[0], RING_GEOM.waterY + h / 2, r.center[2]);
+        seg.group.add(p);
+        seg.occluders.push({ obj: p, x: r.center[0], z: r.center[2], minY: RING_GEOM.waterY, maxY: bottomY, radius: 1.2 });
+        this.refreshOccluders();
+      }
+    }
+
+    seg.ringBundles.push({
+      group: g,
+      outer,
+      inner,
+      outerMat,
+      innerMat,
+      radius: r.radius,
+      isCheckpoint: r.isCheckpoint,
+      visualState: 'none',
+    });
+  }
+
+  private buildGuideAndBeacon(seg: Segment, th: RingsWorldTheme): void {
+    const level = seg.level;
+    const start = level.startPlatform;
+    const fwd = -start.yawDeg * RAD; // the pad's heading, as platformUnder and the sim read it
     const pts: THREE.Vector3[] = [
       new THREE.Vector3(
-        level.startPlatform.center[0],
-        level.startPlatform.surfaceY + 4,
-        level.startPlatform.center[2] + level.startPlatform.halfLength * 0.7,
+        start.center[0] + Math.sin(fwd) * start.halfLength * 0.7,
+        start.surfaceY + 4,
+        start.center[2] + Math.cos(fwd) * start.halfLength * 0.7,
       ),
       ...level.rings.map((r) => new THREE.Vector3(...r.center)),
       new THREE.Vector3(...level.beaconPos),
@@ -280,12 +404,11 @@ export class RingsWorld {
       transparent: true,
       opacity: 0.35,
     });
-    this.guideLine = new THREE.Line(guideGeo, guideMat);
-    this.guideLine.computeLineDistances();
-    this.levelGroup.add(this.guideLine);
+    const guideLine = new THREE.Line(guideGeo, guideMat);
+    guideLine.computeLineDistances();
+    seg.group.add(guideLine);
 
-    // 4. Goal Beacon Orb
-    this.beaconMesh = new THREE.Mesh(
+    seg.beaconMesh = new THREE.Mesh(
       new THREE.IcosahedronGeometry(3.8, 1),
       new THREE.MeshStandardMaterial({
         color: th.beacon,
@@ -294,32 +417,19 @@ export class RingsWorld {
         roughness: 0.2,
       }),
     );
-    this.beaconMesh.position.set(...level.beaconPos);
+    seg.beaconMesh.position.set(...level.beaconPos);
 
-    this.beaconHalo = new THREE.Mesh(
+    seg.beaconHalo = new THREE.Mesh(
       new THREE.TorusGeometry(6.4, 0.22, 8, 36),
       new THREE.MeshBasicMaterial({ color: th.beacon, transparent: true, opacity: 0.7 }),
     );
-    this.beaconHalo.position.set(...level.beaconPos);
-    this.levelGroup.add(this.beaconMesh, this.beaconHalo);
-
-    // 5. Themed hazard pillars & instanced world landmarks
-    buildWorldObstacles(level, this.levelGroup, this.occluders);
-    buildWorldScenery(level, this.levelGroup);
-
-    const clutter = this.levelGroup.getObjectByName(GROUND_CLUTTER);
-    if (clutter) clutter.visible = !this.lowDetail;
-
-    // Everything in a level is fixed in place except the spinning beacon: freeze the rest so
-    // the renderer stops recomputing some hundred transforms every frame.
-    this.levelGroup.traverse((o) => {
-      if (o === this.levelGroup || o === this.beaconMesh || o === this.beaconHalo) return;
-      o.updateMatrix();
-      o.matrixAutoUpdate = false;
-    });
+    seg.beaconHalo.position.set(...level.beaconPos);
+    seg.group.add(seg.beaconMesh, seg.beaconHalo);
   }
 
-  private buildPlatformMesh(plat: RingPlatform, th: RingsWorldTheme): void {
+  /** The pad's mesh, built on first use; a pad shared by two levels is built once. */
+  private ensurePad(plat: RingPlatform, th: RingsWorldTheme): void {
+    if (this.pads.has(plat)) return;
     const g = new THREE.Group();
     g.position.set(plat.center[0], plat.surfaceY, plat.center[2]);
     g.rotation.y = -plat.yawDeg * RAD;
@@ -372,6 +482,7 @@ export class RingsWorld {
     }
 
     g.add(deck, edges, grid);
+    let occluder: CameraOccluder | null = null;
     // Only the start pad stands on a column; the finish pad floats.
     if (isStart) {
       const colH = Math.max(2, plat.surfaceY - h - RING_GEOM.waterY);
@@ -381,32 +492,123 @@ export class RingsWorld {
         new THREE.MeshStandardMaterial({ color: th.padCol, roughness: 0.7, metalness: 0.1 }),
       );
       col.position.y = -h - colH / 2;
-      this.occluders.push({ obj: col, x: plat.center[0], z: plat.center[2], minY: RING_GEOM.waterY, maxY: plat.surfaceY - h, radius: colR });
+      occluder = { obj: col, x: plat.center[0], z: plat.center[2], minY: RING_GEOM.waterY, maxY: plat.surfaceY - h, radius: colR };
       g.add(col);
     }
+    g.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
     this.levelGroup.add(g);
+    this.pads.set(plat, { group: g, occluder });
+    this.refreshOccluders();
   }
 
-  private clearLevel(): void {
-    while (this.levelGroup.children.length) {
-      const child = this.levelGroup.children[0];
-      this.levelGroup.remove(child);
-      child.traverse((o) => {
-        if (o instanceof THREE.InstancedMesh) o.dispose(); // frees the per-instance buffers
-        if (o instanceof THREE.Mesh || o instanceof THREE.Line) {
-          // Scenery models and their material are cached for the session (see rings-props.ts).
-          if (!o.geometry.userData.shared) o.geometry.dispose();
-          const m = o.material;
-          for (const x of Array.isArray(m) ? m : [m]) if (!x.userData.shared) x.dispose();
-        }
-      });
+  /** Takes a level out of the scene, and with it any pad no remaining level stands on. */
+  private dropSegment(key: string): void {
+    const seg = this.segments.get(key);
+    if (!seg) return;
+    this.segments.delete(key);
+    this.levelGroup.remove(seg.group);
+    disposeObject(seg.group);
+    for (const [plat, pad] of this.pads) {
+      let used = false;
+      for (const s of this.segments.values()) if (s.level.platforms.includes(plat)) { used = true; break; }
+      if (used) continue;
+      this.pads.delete(plat);
+      this.levelGroup.remove(pad.group);
+      disposeObject(pad.group);
     }
-    this.ringBundles = [];
-    this.occluders = [];
-    this.beaconMesh = null;
-    this.beaconHalo = null;
-    this.guideLine = null;
-    this.builtKey = '';
+    this.refreshOccluders();
+  }
+
+  private clearAll(): void {
+    for (const key of this.segments.keys()) this.dropSegment(key); // a Map iterates safely over its own deletions
+  }
+
+  private refreshOccluders(): void {
+    const all: CameraOccluder[] = [];
+    for (const seg of this.segments.values()) for (const o of seg.occluders) all.push(o);
+    for (const pad of this.pads.values()) if (pad.occluder) all.push(pad.occluder);
+    this.occluders = all;
+  }
+
+  /**
+   * Which levels the scene holds this frame, and how far the background build of the next one
+   * gets. Returns the current level's segment.
+   */
+  private syncSegments(sim: RingsSim): Segment {
+    const route = sim.route;
+    const lvl = sim.currentLevel;
+    const curKey = RingsWorld.keyOf(route, lvl);
+
+    if (route !== 'endless') {
+      // One level at a time, built whole the frame it is first shown. A new level means a spawn.
+      const have = this.segments.get(curKey);
+      if (have) return have;
+      this.clearAll();
+      this.camInit = false;
+      return this.ensureSegment(route, lvl, true);
+    }
+
+    const cur = this.ensureSegment(route, lvl, true);
+    const keep = new Set([curKey]);
+
+    const next = sim.level < sim.course.length ? sim.course[sim.level] : null;
+    if (next) {
+      const nextKey = RingsWorld.keyOf(route, next);
+      const due = sim.awaitingPad || sim.ringIndex >= lvl.rings.length - PREPARE_AHEAD_RINGS;
+      if (due || this.segments.has(nextKey)) {
+        keep.add(nextKey);
+        const seg = this.ensureSegment(route, next, false);
+        for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
+      }
+    }
+
+    // The previous level stays while the car leaves the shared pad: its gold ring, right behind,
+    // is still solid in the simulation. After a respawn on that pad it is brought back the same
+    // way, in background steps, so nothing solid is ever invisible.
+    const prev = sim.previousLevel;
+    if (prev) {
+      const prevKey = RingsWorld.keyOf(route, prev);
+      const leaving = sim.ringIndex < 1 || platformUnder(sim.state.pos[0], sim.state.pos[2], [lvl.startPlatform]) !== null;
+      if (leaving) {
+        keep.add(prevKey);
+        const seg = this.ensureSegment(route, prev, false);
+        for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
+      }
+    }
+
+    for (const key of this.segments.keys()) if (!keep.has(key)) this.dropSegment(key);
+    return cur;
+  }
+
+  /** Colours a segment's rings for the active ring index: before it passed, after it upcoming. */
+  private paintRings(seg: Segment, activeIndex: number, th: RingsWorldTheme, pulse: number): void {
+    for (let i = 0; i < seg.ringBundles.length; i++) {
+      const b = seg.ringBundles[i];
+      const want: RingMeshBundle['visualState'] =
+        i < activeIndex ? 'passed' : i === activeIndex ? 'active' : 'upcoming';
+      if (b.visualState !== want) {
+        b.visualState = want;
+        if (want === 'passed') {
+          b.outerMat.color.setHex(th.ringPassed);
+          b.outerMat.emissive.setHex(th.ringPassedEmissive);
+          b.outerMat.emissiveIntensity = 0.35;
+          b.innerMat.color.setHex(th.ringPassed);
+        } else if (want === 'active') {
+          const col = b.isCheckpoint ? th.ringCheckpoint : th.ringNext;
+          b.outerMat.color.setHex(col);
+          b.outerMat.emissive.setHex(col);
+          b.innerMat.color.setHex(b.isCheckpoint ? 0xffe49e : th.ringNextGlow);
+        } else {
+          b.outerMat.color.setHex(b.isCheckpoint ? th.ringCheckpoint : th.ringUpcoming);
+          b.outerMat.emissive.setHex(b.isCheckpoint ? 0x3b2600 : th.ringUpcomingEmissive);
+          b.outerMat.emissiveIntensity = 0.35;
+          b.innerMat.color.setHex(b.isCheckpoint ? th.ringCheckpoint : th.ringNext);
+        }
+      }
+      if (want === 'active') {
+        b.outerMat.emissiveIntensity = 0.55 + pulse * 0.4;
+      }
+    }
   }
 
   sync(
@@ -417,7 +619,7 @@ export class RingsWorld {
     dtSec = 1 / 60,
   ): { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number } {
     const lvl = sim.currentLevel;
-    this.loadLevel(lvl);
+    const cur = this.syncSegments(sim);
     const th = RINGS_THEMES[lvl.mapId];
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
 
@@ -444,48 +646,30 @@ export class RingsWorld {
     }
     pAttr.needsUpdate = true;
 
-    // Update ring materials only on state changes + gentle emissive pulse on active ring
+    // Update ring materials only on state changes + gentle emissive pulse on the active ring.
+    // A level already cleared shows all its rings passed; one still ahead shows them all upcoming.
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.2);
-    for (let i = 0; i < this.ringBundles.length; i++) {
-      const b = this.ringBundles[i];
-      const want: RingMeshBundle['visualState'] =
-        i < sim.ringIndex ? 'passed' : i === sim.ringIndex ? 'active' : 'upcoming';
-      if (b.visualState !== want) {
-        b.visualState = want;
-        if (want === 'passed') {
-          b.outerMat.color.setHex(th.ringPassed);
-          b.outerMat.emissive.setHex(th.ringPassedEmissive);
-          b.outerMat.emissiveIntensity = 0.35;
-          b.innerMat.color.setHex(th.ringPassed);
-        } else if (want === 'active') {
-          const col = b.isCheckpoint ? th.ringCheckpoint : th.ringNext;
-          b.outerMat.color.setHex(col);
-          b.outerMat.emissive.setHex(col);
-          b.innerMat.color.setHex(b.isCheckpoint ? 0xffe49e : th.ringNextGlow);
-        } else {
-          b.outerMat.color.setHex(b.isCheckpoint ? th.ringCheckpoint : th.ringUpcoming);
-          b.outerMat.emissive.setHex(b.isCheckpoint ? 0x3b2600 : th.ringUpcomingEmissive);
-          b.outerMat.emissiveIntensity = 0.35;
-          b.innerMat.color.setHex(b.isCheckpoint ? th.ringCheckpoint : th.ringNext);
-        }
+    for (const seg of this.segments.values()) {
+      const activeIndex = seg === cur ? sim.ringIndex : seg.level.number < lvl.number ? seg.ringBundles.length : -1;
+      this.paintRings(seg, activeIndex, RINGS_THEMES[seg.level.mapId], pulse);
+      if (seg.beaconMesh && seg.beaconHalo) {
+        seg.beaconMesh.rotation.y = timeSec * 1.1;
+        seg.beaconMesh.rotation.x = timeSec * 0.6;
+        seg.beaconHalo.rotation.y = -timeSec * 0.9;
+        seg.beaconHalo.rotation.x = Math.PI * 0.35;
       }
-      if (want === 'active') {
-        b.outerMat.emissiveIntensity = 0.55 + pulse * 0.4;
-      }
-    }
-
-    if (this.beaconMesh && this.beaconHalo) {
-      this.beaconMesh.rotation.y = timeSec * 1.1;
-      this.beaconMesh.rotation.x = timeSec * 0.6;
-      this.beaconHalo.rotation.y = -timeSec * 0.9;
-      this.beaconHalo.rotation.x = Math.PI * 0.35;
     }
 
     // Rocket League-style camera: always locked directly to the car (zero position lag),
     // only smoothing horizontal swivel / beacon aim direction so the car never drifts out of frame.
+    // Past the gold ring the target is the pad ahead, not the ring just left behind.
     const carVec = this.tmpCar.set(px, py, pz);
-    const curRing = this.tmpCur.set(...sim.activeRing.center);
-    const nextPos = sim.ringIndex + 1 < lvl.rings.length ? lvl.rings[sim.ringIndex + 1].center : lvl.beaconPos;
+    const next = sim.route === 'endless' && sim.level < sim.course.length ? sim.course[sim.level] : null;
+    const curPos = sim.awaitingPad ? lvl.beaconPos : sim.activeRing.center;
+    const nextPos = sim.awaitingPad
+      ? (next ? next.rings[0].center : lvl.beaconPos)
+      : sim.ringIndex + 1 < lvl.rings.length ? lvl.rings[sim.ringIndex + 1].center : lvl.beaconPos;
+    const curRing = this.tmpCur.set(...curPos);
     const nextRing = this.tmpNext.set(...nextPos);
     const nose = qRotate(playerQuat, [0, 0, 1]);
     const vel = sim.state.vel;
@@ -613,19 +797,15 @@ export class RingsWorld {
 
   private disposed = false;
   /**
-   * Take the world out of the scene and free what it owns on the GPU: the level in place, the
-   * floor and the particles. Scenery models cached for the session (`userData.shared`, see
-   * rings-props.ts) are left for the next world. Idempotent; the world must not be used afterwards.
+   * Take the world out of the scene and free what it owns on the GPU: the levels and pads in
+   * place, the floor and the particles. Scenery models cached for the session (`userData.shared`,
+   * see rings-props.ts) are left for the next world. Idempotent; the world must not be used afterwards.
    */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.clearLevel();
-    this.root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return;
-      if (!o.geometry.userData.shared) o.geometry.dispose();
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (!m.userData.shared) m.dispose();
-    });
+    this.clearAll();
+    disposeObject(this.root);
     this.floorGrid = null;
     this.root.clear();
     this.scene.remove(this.root);

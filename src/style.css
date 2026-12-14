@@ -260,7 +260,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-options { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; padding-top: 14px; border-top: 1px solid rgba(44, 55, 101, .5); }
 .rings-opt { min-width: 0; display: grid; gap: 0; }
 .rings-opt .msg { margin: 8px 0 0; line-height: 1.4; }
+.rings-opt-route, .rings-opt-endless { grid-column: 1 / -1; }
 .rings-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--void); }
+.rings-routes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rings-endless-rules { color: var(--ink); }
 .rings-mode-btn { justify-content: center; text-align: center; padding: 10px 8px; border: 0; border-radius: 0; background: transparent; color: var(--dim); }
 .rings-mode-btn + .rings-mode-btn { border-left: 1px solid var(--line); }
 .rings-mode-btn.sel { background: var(--ghost); color: #06121c; box-shadow: none; }

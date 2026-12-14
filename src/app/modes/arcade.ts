@@ -12,7 +12,7 @@ import { touchKind } from '../ui-views.ts';
 import { renderResult, renderSummary } from '../ui/cards.ts';
 import { show } from '../ui/dom-util.ts';
 import { drawPad, renderHud, updateHud } from '../ui/hud.ts';
-import { endlessLevel, runOver } from '../../core/endless.ts';
+import { endlessLevel, rateInfinite, runOver } from '../../core/endless.ts';
 import { processInput } from '../../core/input.ts';
 import { SIM_VERSION, TICK_RATE, makeState, stateQuat } from '../../core/physics.ts';
 import { Rng } from '../../core/rng.ts';
@@ -58,7 +58,7 @@ export function startEndless(touch = false) {
   const first = touch ? nextTouch(rng, level, makeState(), 0, rolls, store.profile.tuning, { free: run === 'touchFree', seconds }) : nextWave(rng, level, makeState(), 0, rolls, store.profile.tuning, seconds);
   S.scene.clearBallFx();
   S.match = { spec: { seed, level, generator: GENERATOR_VERSION, rounds: [first] }, scorer: new Scorer(level), idx: 0, mode: p.guideMode,
-    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives } };
+    record: store.endlessBest(p.guideMode, run), isNewRecord: false, rolls, endless: { rng, flash: null, misses: 0, levelUp: 0, rank: -1, touch, run, start: p.level, seconds, lives, rating: rateInfinite([], p.level) } };
   beginRound('arcade', first, first.thresholdPct);
   setScreen('arcade');
 }
@@ -67,6 +67,7 @@ export function nextEndlessWave() {
   const m = S.match!, e = m.endless!, r = S.round!;
   m.scorer.level = m.spec.level; // each wave scores with the level it was played at
   const res = m.scorer.apply(m.idx, r.sim.finalErrorDeg);
+  if (e.lives === 0) e.rating = rateInfinite(m.scorer.results, e.start);
   e.flash = { hit: res.hit, pct: res.pct, t: 0 };
   S.scene.ringFx(res.hit, store.prefs.reducedMotion);
   const b = r.setup.ball;
@@ -121,9 +122,9 @@ export function showSummary() {
   const sum = m.scorer.summary();
   const log = {
     date: new Date().toISOString(), seed: m.spec.seed, generator: GENERATOR_VERSION, simVersion: SIM_VERSION,
-    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds,
+    level: m.spec.level, guideMode: m.mode, score: sum.score, bestStreak: sum.bestStreak, rounds: m.scorer.results.slice(-60), rolls: m.rolls, endless: !!m.endless, run: m.endless?.run, seconds: m.endless ? m.endless.seconds : m.spec.seconds, lives: m.endless?.lives, hits: sum.hits, poses: sum.rounds,
   };
-  const ranked = !m.endless || m.endless.lives > 0; // infinite tries never take a place on the board
+  const ranked = !m.endless || m.endless.lives > 0; // infinite tries never take a place on the board: the run is rated on accuracy instead
   if (m.endless) { m.endless.rank = store.finishEndless(log, sum.rounds, ranked); m.isNewRecord = m.endless.rank === 0 && sum.score > 0; }
   else m.isNewRecord = store.finishSession(log);
   const board = m.endless ? store.endlessBoard(m.mode, m.endless.run) : [];

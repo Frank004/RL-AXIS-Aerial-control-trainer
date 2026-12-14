@@ -6,8 +6,10 @@ import {
   RESET_DELAY_SEC,
   type RingsMapId,
   type RingsMode,
+  type RingsRoute,
 } from './constants.ts';
 import { getRingsCourse, type RingGate, type RingsLevel } from './course.ts';
+import { getEndlessCourse } from './endless.ts';
 import {
   RocketFlightModel,
   cloneFlightState,
@@ -29,11 +31,13 @@ export type RingsEvent =
   | { type: 'ring_hit'; level: number; ringIndex: number; impactSpeed: number }
   | { type: 'level_clear'; completedLevel: number; nextLevel: number; title: { en: string; es: string } }
   | { type: 'reset'; reason: ResetReason; deaths: number; nextLevel: number }
-  | { type: 'finish'; elapsedSec: number; deaths: number; mapId: RingsMapId; mode: RingsMode; ranked: boolean };
+  | { type: 'finish'; elapsedSec: number; deaths: number; mapId: RingsMapId; mode: RingsMode; route: RingsRoute; ranked: boolean };
 
 export interface RingsConfig {
   mapId?: RingsMapId;
   mode: RingsMode;
+  /** `course` (the default) plays level by level; `endless` joins the 20 levels into one run. */
+  route?: RingsRoute;
   startLevel?: number;
   course?: readonly RingsLevel[];
   flightModel?: FlightModel;
@@ -52,10 +56,18 @@ export interface RingsConfig {
  *   start platform any other way) and pauses on every death and every level clear, until the car
  *   crosses the start line again. It keeps running through the fall after the gold ring and stops
  *   for good when the car lands on the Level 20 pad.
+ *
+ * On the Endless route the levels are joined (see endless.ts) and the rules above change in three
+ * places: landing on a pad opens the next level without moving the car, so the run goes on from
+ * the deck it landed on; the clock keeps counting on the pads and between levels, pausing only
+ * through a death and its respawn; and a death puts the car back, stopped, on the last pad it
+ * landed on, with that level's rings pending again. Hard and Impossible drop no levels on Endless.
+ * Before the first pad is reached, a death goes back to the start platform as in any route.
  */
 export class RingsSim {
   readonly mapId: RingsMapId;
   readonly mode: RingsMode;
+  readonly route: RingsRoute;
   readonly course: readonly RingsLevel[];
   readonly flight: FlightModel;
 
@@ -81,12 +93,13 @@ export class RingsSim {
   private resetDelayTicks = 0;
   private pendingEvents: RingsEvent[] = [];
   /** Set once the gold checkpoint ring is passed, until the car lands on this level's pad. */
-  private awaitingPad = false;
+  private padPending = false;
 
   constructor(cfg: RingsConfig) {
     this.mapId = cfg.mapId ?? cfg.course?.[0]?.mapId ?? 'ice';
     this.mode = cfg.mode;
-    this.course = cfg.course ?? getRingsCourse(this.mapId);
+    this.route = cfg.route ?? 'course';
+    this.course = cfg.course ?? (this.route === 'endless' ? getEndlessCourse(this.mapId) : getRingsCourse(this.mapId));
     this.flight = cfg.flightModel ?? new RocketFlightModel();
     const start = Math.max(1, Math.min(this.course.length, cfg.startLevel ?? 1));
     this.level = start;
@@ -107,6 +120,16 @@ export class RingsSim {
 
   get elapsedSec(): number {
     return this.elapsedTicks / TICK_RATE;
+  }
+
+  /** The gold ring is passed and the level waits for the car to land on its pad. */
+  get awaitingPad(): boolean {
+    return this.padPending;
+  }
+
+  /** On Endless, the level before the current one: its rings are still solid while the car leaves the shared pad. */
+  get previousLevel(): RingsLevel | null {
+    return this.route === 'endless' && this.level > 1 ? this.course[this.level - 2] : null;
   }
 
   get speed(): number {
@@ -130,8 +153,9 @@ export class RingsSim {
     this.state = makeFlightState(lvl.spawnPos, [0, 0, 0], q, true);
     this.prev = cloneFlightState(this.state);
     this.phase = 'ready';
-    this.launched = false;
-    this.awaitingPad = false;
+    // A shared pad has no start line: a run resumed from one is already past it.
+    this.launched = lvl.startPlatform.kind !== 'start';
+    this.padPending = false;
     this.resetDelayTicks = 0;
   }
 
@@ -163,7 +187,9 @@ export class RingsSim {
     if (this.phase === 'resetting' || this.phase === 'finished') return;
     this.deaths++;
     this.lastResetReason = reason;
-    if (this.mode === 'hard') {
+    if (this.route === 'endless') {
+      // The current level's start pad is the last checkpoint landed on (or the start platform).
+    } else if (this.mode === 'hard') {
       this.level = Math.max(1, this.level - 1);
     } else if (this.mode === 'impossible') {
       this.level = 1;
@@ -219,7 +245,13 @@ export class RingsSim {
     if (!this.launched && this.pastStartLine()) this.launched = true;
     if (this.clockRunning) this.elapsedTicks++;
 
-    const rimImpact = resolveRingImpacts(this.state.pos, this.state.vel, lvl.rings);
+    let rimImpact = resolveRingImpacts(this.state.pos, this.state.vel, lvl.rings);
+    // Leaving a shared pad, the gold ring just passed is still right behind the car: keep it solid.
+    const prevLvl = this.ringIndex === 0 && !this.padPending ? this.previousLevel : null;
+    if (prevLvl) {
+      const behind = resolveRingImpacts(this.state.pos, this.state.vel, prevLvl.rings);
+      if (behind && (!rimImpact || behind.impactSpeed > rimImpact.impactSpeed)) rimImpact = { ...behind, ringIndex: -1 };
+    }
     if (rimImpact && rimImpact.impactSpeed > 1) {
       this.state.flipActiveTime = 0;
       this.pendingEvents.push({
@@ -230,7 +262,7 @@ export class RingsSim {
       });
     }
 
-    if (this.awaitingPad) {
+    if (this.padPending) {
       this.stepPadApproach(prevPos, lvl, !!rimImpact);
       return;
     }
@@ -254,7 +286,7 @@ export class RingsSim {
       } else {
         // The gold ring is passed, but the level ends on the pad ahead of it.
         this.ringIndex = lvl.rings.length;
-        this.awaitingPad = true;
+        this.padPending = true;
         if (this.landedOnPad(lvl)) this.resolvePadLanding();
       }
     } else if (hit.kind === 'reset') {
@@ -280,9 +312,12 @@ export class RingsSim {
     return this.state.grounded && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
   }
 
-  /** Landing on the pad opens the next level, or ends the run on the last one. */
+  /**
+   * Landing on the pad opens the next level, or ends the run on the last one. On Endless the car
+   * stays where it landed: the pad is the next level's start, and the clock keeps counting.
+   */
   private resolvePadLanding(): void {
-    this.awaitingPad = false;
+    this.padPending = false;
     if (this.level < this.course.length) {
       const completed = this.level;
       const nextLvl = this.course[completed];
@@ -293,7 +328,8 @@ export class RingsSim {
         nextLevel: this.level,
         title: nextLvl.title,
       });
-      this.spawnAtLevel(this.level);
+      if (this.route === 'endless') this.ringIndex = 0;
+      else this.spawnAtLevel(this.level);
       return;
     }
     this.timing = false;
@@ -304,6 +340,7 @@ export class RingsSim {
       deaths: this.deaths,
       mapId: this.mapId,
       mode: this.mode,
+      route: this.route,
       ranked: this.ranked,
     });
   }

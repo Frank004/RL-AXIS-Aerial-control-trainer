@@ -13,7 +13,7 @@ import { DEFAULT_TUNING, type InputTuning } from '../core/input.ts';
 import { GUIDE_MODES, LEVELS, type GuideMode, type Level, type RoundResult } from '../core/scoring.ts';
 import { ENDLESS_BOARD_SIZE, ENDLESS_LIVES, ENDLESS_LIVES_OPTIONS, type BoardEntry } from '../core/endless.ts';
 import { TIMER_SECONDS } from '../core/rounds.ts';
-import { RINGS_CAMERAS, RINGS_MAPS, RINGS_MODES, type RingsCamera, type RingsMapId, type RingsMode } from '../core/rings/constants.ts';
+import { RINGS_CAMERAS, RINGS_MAPS, RINGS_MODES, RINGS_ROUTES, type RingsCamera, type RingsMapId, type RingsMode, type RingsRoute } from '../core/rings/constants.ts';
 import type { RollSet } from '../core/guide.ts';
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
@@ -87,6 +87,8 @@ export interface Prefs {
   /** Rings mode settings. */
   ringsMap: RingsMapId;
   ringsMode: RingsMode;
+  /** Level by level, or the 20 levels joined into one Endless run. */
+  ringsRoute: RingsRoute;
   ringsCamera: RingsCamera;
   ringsStartLevel: number;
 }
@@ -103,13 +105,17 @@ export const defaultPrefs = (): Prefs => ({
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
-  ringsMap: 'beach', ringsMode: 'normal', ringsCamera: 'chase', ringsStartLevel: 1,
+  ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
 export interface SessionLog {
   date: string; seed: number; generator: string; simVersion: string; level: Level; guideMode: GuideMode;
   score: number; bestStreak: number; rounds: RoundResult[]; rolls?: RollSet; endless?: boolean; run?: RunKind; seconds?: number;
+  /** Endless runs: tries the run had, 0 for infinite. An infinite run is rated on accuracy, not score. */
+  lives?: number;
+  /** Hits and poses of the whole run: `rounds` keeps only the last 60, so a long run's accuracy comes from these. */
+  hits?: number; poses?: number;
 }
 export interface RingsBest { timeSec: number; deaths: number; date: string }
 export type Boards = Partial<Record<GuideMode, BoardEntry[]>>;
@@ -206,6 +212,7 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     endlessLives: pick(LIVES_VALUES, get(raw, 'endlessLives'), d.endlessLives),
     ringsMap: pick(RINGS_MAPS, get(raw, 'ringsMap'), d.ringsMap),
     ringsMode: pick(RINGS_MODES, get(raw, 'ringsMode'), d.ringsMode),
+    ringsRoute: pick(RINGS_ROUTES, get(raw, 'ringsRoute'), d.ringsRoute),
     ringsCamera: pick(RINGS_CAMERAS, get(raw, 'ringsCamera'), d.ringsCamera),
     ringsStartLevel: inRange(startLevel, LIMITS.ringsStartLevel.min, LIMITS.ringsStartLevel.max) && Number.isInteger(startLevel) ? startLevel : d.ringsStartLevel,
   };
@@ -297,6 +304,10 @@ export function decodeSession(raw: unknown): SessionLog | undefined {
   if (typeof endless === 'boolean') log.endless = endless;
   if (oneOf(RUN_KINDS, run)) log.run = run;
   if (isCount(seconds)) log.seconds = seconds;
+  const lives = get(raw, 'lives'), hits = get(raw, 'hits'), poses = get(raw, 'poses');
+  if (isCount(lives)) log.lives = lives;
+  if (isCount(hits)) log.hits = hits;
+  if (isCount(poses)) log.poses = poses;
   return log;
 }
 
@@ -334,8 +345,18 @@ function decodeRecords(raw: unknown): Record<string, RecordEntry> {
   return out;
 }
 
-/** Keys a Rings best time can be stored under: `map:mode`, plus the bare mode older builds used for the ice map. */
-export const RINGS_KEYS: readonly string[] = [...RINGS_MAPS.flatMap((map) => RINGS_MODES.map((mode) => `${map}:${mode}`)), ...RINGS_MODES];
+/** The key of an Endless best time: one per map, as the checkpoint mode has no effect on that route. */
+export const ringsEndlessKey = (mapId: RingsMapId): string => `endless:${mapId}`;
+
+/**
+ * Keys a Rings best time can be stored under: `map:mode` for the level-by-level route, `endless:map`
+ * for the Endless route, plus the bare mode older builds used for the ice map.
+ */
+export const RINGS_KEYS: readonly string[] = [
+  ...RINGS_MAPS.flatMap((map) => RINGS_MODES.map((mode) => `${map}:${mode}`)),
+  ...RINGS_MAPS.map(ringsEndlessKey),
+  ...RINGS_MODES,
+];
 
 function decodeRings(raw: unknown): Record<string, RingsBest> {
   const out: Record<string, RingsBest> = {};

@@ -128,6 +128,14 @@ export const RINGS_MAP_META: Record<RingsMapId, { tier: 1 | 2 | 3 | 4 | 5 | 6; a
   jungle: { tier: 6, accent: '#a8e838' },
 };
 
+/**
+ * The two ways through a map. `course` plays the 20 levels one at a time, each from its own start
+ * platform. `endless` joins them into a single run: the pad that ends a level is the start of the
+ * next, and the last pad landed on is the checkpoint a death returns to.
+ */
+export const RINGS_ROUTES = ['course', 'endless'] as const;
+export type RingsRoute = (typeof RINGS_ROUTES)[number];
+
 /** Game modes extracted directly from `Resets` in `LethIceRings.udk`. */
 export const RINGS_MODES = ['normal', 'hard', 'impossible'] as const;
 export type RingsMode = (typeof RINGS_MODES)[number];

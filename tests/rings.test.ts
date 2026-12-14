@@ -530,7 +530,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
       icebergs: [],
     };
     const sim = new RingsSim({ mode: 'normal', course: [level], flightModel: new RocketFlightModel() });
-    sim.phase = 'flying' as RingsPhase;
+    sim.phase = 'flying' as RingsPhase; // the loop below compares the phase the compiler just saw set
     sim.timing = true;
     sim.launched = true;
     sim.ringIndex = 1;
@@ -559,7 +559,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
         const ring = lvl.rings[lvl.rings.length - 1];
         const speed = 36;
         const sim = new RingsSim({ mapId, mode: 'normal', course, startLevel: lvl.number, flightModel: flight });
-        sim.phase = 'flying';
+        sim.phase = 'flying' as RingsPhase;
         sim.timing = true;
         sim.launched = true;
         sim.ringIndex = ring.index;

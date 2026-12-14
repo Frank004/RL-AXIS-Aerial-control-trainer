@@ -6,7 +6,7 @@ import { t, fmt, type Key } from '../i18n.ts';
 import { S } from '../state.ts';
 import { StickWidget } from '../stick.ts';
 import { store, BALL_SKINS } from '../store.ts';
-import { settingsView, touchKind } from '../ui-views.ts';
+import { recordTag, settingsView, touchKind } from '../ui-views.ts';
 import { $, show, focusFirst } from './dom-util.ts';
 import { processInput } from '../../core/input.ts';
 import { LEVEL_CONFIG } from '../../core/scoring.ts';
@@ -56,7 +56,7 @@ export function renderOverlay() {
       <h3>${t('skin.title')}</h3>
       <div class="grid3">${BALL_SKINS.map((k) => html`<button class="vp skinpick${p.ballSkin === k ? ' sel' : ''}" data-act="set-skin" data-v="${k}" data-skin="${k}" aria-pressed="${p.ballSkin === k}" aria-label="${t(`skin.${k}` as Key)}" title="${t(`skin.${k}` as Key)}"></button>`)}</div>
       <p class="msg mt-14">${t('touch.using', now)}</p>
-      <div class="row"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${t('menu.record')} ${store.endlessBest(p.guideMode, touchKind())}</span></button></div></div>`);
+      <div class="row"><button class="btn primary" data-act="touch-go" data-focus>${t('menu.start')}<span class="val">${recordTag(touchKind())}</span></button></div></div>`);
   } else if (top === 'cars') {
     mount(el, html`<div class="card wide"><header><h2>${t('menu.car')}</h2>${back}</header>
       <div class="grid2">${CAR_KINDS.map((k) => html`<div class="carpick"><div class="vp" data-car="${k}"></div>

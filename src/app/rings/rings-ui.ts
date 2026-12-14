@@ -2,6 +2,7 @@ import {
   RINGS_MAPS,
   RINGS_MAP_META,
   RINGS_MODES,
+  RINGS_ROUTES,
   TOTAL_RINGS_LEVELS,
   formatRingsTime,
   getRingsCourse,
@@ -9,6 +10,7 @@ import {
   type RingsCamera,
   type RingsMapId,
   type RingsMode,
+  type RingsRoute,
   type RingsSim,
 } from '../../core/rings/index.ts';
 import { controller } from '../controller.ts';
@@ -19,11 +21,19 @@ import type { RingsBest } from '../store.ts';
 export interface RingsSetupOpts {
   mapId: RingsMapId;
   mode: RingsMode;
+  /** Level by level, or Endless. Defaults to level by level. */
+  route?: RingsRoute;
   startLevel: number;
   levelPickerOpen?: boolean;
+  /** The best time of the chosen map on the chosen route. */
   best: RingsBest | undefined;
   /** The overlay's back button, already built. */
   backButton: Node;
+}
+
+/** What the HUD and the summary call a run: its map and its mode, or its map and Endless. */
+export function ringsRunLabel(mapId: RingsMapId, mode: RingsMode, route: RingsRoute = 'course'): string {
+  return `${t(`rings.map.${mapId}` as Key)} · ${route === 'endless' ? t('rings.route.endless') : t(`rings.mode.${mode}` as Key)}`;
 }
 
 const HUD_ICONS = {
@@ -68,12 +78,18 @@ function controlsSummary(): DocumentFragment {
   return html`<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'))}</p>`;
 }
 
-/** Builds the Rings setup modal with the 6 escalating maps, checkpoint mode, and start level. */
+/**
+ * Builds the Rings setup modal with the 6 escalating maps, the route, and for the level-by-level
+ * route the checkpoint mode and start level. Endless always starts at Level 1 and the checkpoint
+ * mode has no effect on it, so those two controls make way for its rules and its own best time.
+ */
 export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
   const lang = getLang();
+  const route = o.route ?? 'course';
+  const endless = route === 'endless';
   const course = getRingsCourse(o.mapId);
   const currentLvl = course[Math.max(0, Math.min(course.length - 1, o.startLevel - 1))];
-  const pickerOpen = !!o.levelPickerOpen;
+  const pickerOpen = !endless && !!o.levelPickerOpen;
   const bestLine = o.best
     ? t('rings.bestVal', formatRingsTime(o.best.timeSec), o.best.deaths)
     : t('rings.noBest');
@@ -107,7 +123,22 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
     <p class="rings-map-blurb">${t(`rings.map.${o.mapId}.d` as Key)}</p>
 
     <div class="rings-options">
-      <section class="rings-opt">
+      <section class="rings-opt rings-opt-route">
+        <h3>${t('rings.route.title')}</h3>
+        <div class="rings-modes rings-routes" role="group" aria-label="${t('rings.route.title')}">
+          ${RINGS_ROUTES.map((r) => {
+            const selected = route === r;
+            return html`<button class="btn rings-mode-btn${selected ? ' sel' : ''}" data-act="rings-route" data-v="${r}" aria-pressed="${selected}">${t(`rings.route.${r}` as Key)}</button>`;
+          })}
+        </div>
+        <p class="msg rings-route-desc">${t(`rings.route.${route}.d` as Key)}</p>
+      </section>
+
+      ${endless ? html`<section class="rings-opt rings-opt-endless">
+        <h3>${t('rings.route.endless')}</h3>
+        <p class="msg rings-endless-rules">${t('rings.endless.rules')}</p>
+        <p class="msg rings-lvl-note">${t('rings.best')}: ${bestLine}</p>
+      </section>` : html`<section class="rings-opt">
         <h3>${t('rings.mode.title')}</h3>
         <div class="rings-modes" role="group" aria-label="${t('rings.mode.title')}">
           ${RINGS_MODES.map((m) => {
@@ -125,7 +156,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
           <span class="val rings-lvl-chev" aria-hidden="true">${pickerOpen ? '▴' : '▾'}</span>
         </button>
         <p class="msg rings-lvl-note${o.startLevel > 1 ? ' warn' : ''}">${o.startLevel > 1 ? t('rings.practiceNote') : `${t('rings.best')}: ${bestLine}`}</p>
-      </section>
+      </section>`}
     </div>
     ${pickerOpen ? html`<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
       ${course.map((lvl) => {
@@ -142,7 +173,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
     <footer class="rings-setup-foot">
       <button class="btn primary rings-launch-btn" data-act="rings-go" ?data-focus="${!pickerOpen}">
         <span>${t('rings.launch')}</span>
-        <span class="val">${t(`rings.map.${o.mapId}` as Key)} · ${t(`rings.mode.${o.mode}` as Key)}${o.startLevel > 1 ? ` · ${currentLvl.number}` : ''}</span>
+        <span class="val">${ringsRunLabel(o.mapId, o.mode, route)}${!endless && o.startLevel > 1 ? ` · ${currentLvl.number}` : ''}</span>
       </button>
       <button class="btn rings-controls-btn" data-act="rings-controls">
         <span class="rings-btn-full">${t('rings.remapControls')}</span>
@@ -155,7 +186,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
 }
 
 /** Static shell for the in-game Rings HUD. */
-export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCamera): DocumentFragment {
+export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCamera, route: RingsRoute = 'course'): DocumentFragment {
   const accent = RINGS_MAP_META[mapId].accent;
   const camFull = t(`rings.cam.${cam}` as Key);
   const camShort = t(`rings.cam.${cam}.short` as Key);
@@ -167,7 +198,7 @@ export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCam
       <div class="stat rings-stat rings-stat-level"><label>${t('hud.level')}</label><b id="r-level" class="rings-lvl"></b></div>
       <div class="stat rings-stat rings-stat-ring"><label>${t('rings.hud.ring')}</label><b id="r-ring"></b></div>
       <div class="clock rings-clock">
-        <div class="stat"><label>${t(`rings.map.${mapId}` as Key)} · ${t(`rings.mode.${mode}` as Key)}</label></div>
+        <div class="stat"><label>${ringsRunLabel(mapId, mode, route)}</label></div>
         <b id="r-time" class="num">00:00.0</b>
         <div class="bar rings-boost-bar"><i id="r-boost"></i></div>
       </div>
@@ -302,6 +333,7 @@ export function renderRingsSummary(o: {
   deaths: number;
   ringsPassed: number;
   mode: RingsMode;
+  route?: RingsRoute;
   ranked: boolean;
   isNewBest: boolean;
   best: RingsBest | undefined;
@@ -310,17 +342,19 @@ export function renderRingsSummary(o: {
   const tile = (label: string, v: string, cls = '') =>
     html`<div class="tile ${cls}"><label>${label}</label><b>${v}</b></div>`;
   const bestLabel = o.best ? formatRingsTime(o.best.timeSec) : '—';
+  const route = o.route ?? 'course';
+  const modeName = route === 'endless' ? t('rings.route.endless') : t(`rings.mode.${o.mode}` as Key);
   return html`<div class="card wide rings-summary">
     <header>
       <h2>${t('rings.sum.title')} · ${t(`rings.map.${o.mapId}` as Key)}</h2>
-      <span class="dim">${t(`rings.mode.${o.mode}` as Key)}${o.ranked ? '' : ` · ${t('rings.unrankedTag')}`}</span>
+      <span class="dim">${modeName}${o.ranked ? '' : ` · ${t('rings.unrankedTag')}`}</span>
     </header>
     <div class="tiles rings-summary-tiles">
       ${tile(t('rings.hud.time'), formatRingsTime(o.elapsedSec), `rings-tile-hero ${o.isNewBest ? 'new' : ''}`)}
       ${tile(t('rings.hud.deaths'), String(o.deaths))}
       ${tile(o.isNewBest ? t('sum.newRecord') : t('rings.best'), bestLabel, o.isNewBest ? 'new' : '')}
     </div>
-    <p class="msg">${t('rings.sum.congrats', `${t(`rings.map.${o.mapId}` as Key)} (${t(`rings.mode.${o.mode}` as Key)})`, formatRingsTime(o.elapsedSec), o.ringsPassed)}</p>
+    <p class="msg">${t('rings.sum.congrats', `${t(`rings.map.${o.mapId}` as Key)} (${modeName})`, formatRingsTime(o.elapsedSec), o.ringsPassed)}</p>
     ${!o.ranked ? html`<p class="msg warn">${t('rings.practiceNote')}</p>` : ''}
     <div class="row rings-summary-actions">
       <button class="btn primary rings-again-btn" data-act="rings-again" data-focus>${t('rings.sum.again')}</button>

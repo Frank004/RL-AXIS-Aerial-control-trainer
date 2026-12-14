@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/fixtures.ts';
 import { act, openApp, sampleText, startRings } from '../helpers/app.ts';
+import { frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 import type { Key } from '../helpers/i18n.ts';
 
@@ -39,6 +40,46 @@ test.describe('rings', () => {
 
     await act(page, 'overlay', 'close').click();
     await expect(act(page, 'menu', 'rings').locator('.val')).toContainText(en('rings.map.forest'));
+  });
+
+  test('Endless route: the setup keeps the map and drops mode and start level; the run is named after it', async ({ page }) => {
+    await act(page, 'menu', 'rings').click();
+    const overlay = page.locator('#overlay');
+    await expect(overlay.locator('[data-act="rings-route"]')).toHaveCount(2);
+    await expect(act(page, 'overlay', 'rings-route', 'course')).toHaveAttribute('aria-pressed', 'true');
+    await act(page, 'overlay', 'rings-route', 'endless').click();
+    await expect(act(page, 'overlay', 'rings-route', 'endless')).toHaveAttribute('aria-pressed', 'true');
+    await expect(overlay.locator('.rings-route-desc')).toHaveText(en('rings.route.endless.d'));
+    await expect(overlay.locator('[data-act="rings-mode"]')).toHaveCount(0);
+    await expect(page.locator('#rings-lvl-btn')).toHaveCount(0);
+    await expect(overlay.locator('.rings-endless-rules')).toHaveText(en('rings.endless.rules'));
+    await expect(overlay.locator('.rings-lvl-note')).toContainText(en('rings.noBest'));
+    await expect(act(page, 'overlay', 'rings-go').locator('.val')).toHaveText(`${en('rings.map.beach')} · ${en('rings.route.endless')}`);
+
+    await act(page, 'overlay', 'rings-go').click();
+    await expect(overlay).toBeHidden();
+    await expect(page.locator('#hud .rings-clock label')).toHaveText(`${en('rings.map.beach')} · ${en('rings.route.endless')}`);
+    await expect(page.locator('#r-level')).toHaveText('1/20');
+    await expect(page.locator('#r-time')).toHaveClass(/\bheld\b/);
+    await expect(page.locator('#r-banner')).toHaveAttribute('data-kind', 'ready');
+
+    // A death on Endless keeps the level: it goes back to the last pad, here the start platform.
+    await frames(page, 3); // the run first waits for a frame with nothing held (see startRings)
+    await page.keyboard.down('KeyW');
+    await expect(page.locator('#r-banner')).toBeHidden();
+    await expect(page.locator('#r-deaths')).toHaveText('1', { timeout: 30_000 });
+    await page.keyboard.up('KeyW');
+    await expect(page.locator('#r-banner')).toContainText(en('rings.resetSub.same', 1));
+    await expect(page.locator('#r-banner')).toHaveAttribute('data-kind', 'ready', { timeout: 15_000 });
+    await expect(page.locator('#r-level')).toHaveText('1/20');
+
+    await page.keyboard.press('Escape');
+    await act(page, 'overlay', 'menu').click();
+    await expect(act(page, 'menu', 'rings').locator('.val')).toHaveText(`${en('rings.map.beach')} · ${en('rings.route.endless')}`);
+    // The route is remembered.
+    await page.reload();
+    await act(page, 'menu', 'rings').click();
+    await expect(act(page, 'overlay', 'rings-route', 'endless')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('a run on every map starts on its platform with the clock held', async ({ page }) => {

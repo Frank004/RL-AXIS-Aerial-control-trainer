@@ -17,6 +17,7 @@ import { NEUTRAL_RAW, type Effective, type RawInput } from '../core/input.ts';
 import { makeState, type RotState } from '../core/physics.ts';
 import { makeBoost, type BoostState } from '../core/boost.ts';
 import { qFromPYR, type Quat } from '../core/math.ts';
+import type { InfiniteRating } from '../core/endless.ts';
 import type { GuideMode, Level, RoundResult, Scorer } from '../core/scoring.ts';
 import { POSE_LIBRARY, type SessionSpec } from '../core/rounds.ts';
 import type { Rng } from '../core/rng.ts';
@@ -42,6 +43,8 @@ export interface ReviewCtx {
 export interface EndlessCtx {
   rng: Rng; flash: { hit: boolean; pct: number; t: number } | null; misses: number; levelUp: number; rank: number;
   touch: boolean; run: RunKind; start: Level; seconds: number; lives: number;
+  /** Set for the whole run. With infinite tries (`lives === 0`) the HUD and the summary read this instead of the score. */
+  rating: InfiniteRating;
 }
 /** A ten-round match, or an endless run when `endless` is set. */
 export interface MatchCtx {

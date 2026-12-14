@@ -12,7 +12,7 @@
  * coordinator (modes/rings.ts) decides which screen is shown.
  */
 import type * as THREE from 'three';
-import { RingsSim, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode } from '../../core/rings/index.ts';
+import { RingsSim, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
 import type { Effective } from '../../core/input.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import { controller } from '../controller.ts';
@@ -24,7 +24,7 @@ import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, 
 /** Sky and fog of a Rings map, for the scene that draws it. */
 export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
 /** A finished course, as the summary shows it. */
-export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; ranked: boolean; isNewBest: boolean }
+export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; route: RingsRoute; ranked: boolean; isNewBest: boolean }
 /** Where the car and the camera are this frame. */
 export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number }
 /** What the driving controls read this frame. */
@@ -99,7 +99,9 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
     start() {
       const p = store.prefs;
-      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, startLevel: p.ringsStartLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null };
+      // Endless is the whole map from Level 1; the start level is for the level-by-level route.
+      const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null };
     },
     stop() { ctx = null; },
 
@@ -113,17 +115,18 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       return renderRingsSetup({
         mapId: p.ringsMap,
         mode: p.ringsMode,
+        route: p.ringsRoute,
         startLevel: p.ringsStartLevel,
         levelPickerOpen: o.levelPickerOpen,
-        best: store.ringsBest(p.ringsMode, p.ringsMap),
+        best: store.ringsBest(p.ringsMode, p.ringsMap, p.ringsRoute),
         backButton: o.backButton,
       });
     },
-    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, store.prefs.ringsCamera) : null; },
+    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, store.prefs.ringsCamera, ctx.sim.route) : null; },
     refreshHud,
     summaryView(navHint) {
       const r = ctx?.lastRun;
-      return r ? renderRingsSummary({ ...r, best: store.ringsBest(r.mode, r.mapId), navHint }) : null;
+      return r ? renderRingsSummary({ ...r, best: store.ringsBest(r.mode, r.mapId, r.route), navHint }) : null;
     },
 
     update(dt, stick, controls) {
@@ -155,7 +158,8 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
           run.banner = { text: ev.title[getLang()], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
           run.bannerT = 2.4;
         } else if (ev.type === 'reset') {
-          const dropped = run.sim.mode !== 'normal' && ev.nextLevel < run.sim.level + 1 && ev.reason !== 'manual';
+          // Endless never drops a level: a death goes back to the last pad landed on.
+          const dropped = run.sim.route !== 'endless' && run.sim.mode !== 'normal' && ev.nextLevel < run.sim.level + 1 && ev.reason !== 'manual';
           run.banner = {
             text: resetReasonText(ev.reason, run.sim.mapId),
             sub: t(dropped ? 'rings.resetSub.drop' : 'rings.resetSub.same', ev.nextLevel),
@@ -163,10 +167,10 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
           };
           run.bannerT = 1.4;
         } else if (ev.type === 'finish') {
-          const isNewBest = store.finishRings(ev.mode, ev.elapsedSec, ev.deaths, ev.ranked, ev.mapId);
+          const isNewBest = store.finishRings(ev.mode, ev.elapsedSec, ev.deaths, ev.ranked, ev.mapId, ev.route);
           run.lastRun = {
             mapId: ev.mapId, elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: run.sim.ringsPassed,
-            mode: ev.mode, ranked: ev.ranked, isNewBest,
+            mode: ev.mode, route: ev.route, ranked: ev.ranked, isNewBest,
           };
           return run.lastRun;
         }
