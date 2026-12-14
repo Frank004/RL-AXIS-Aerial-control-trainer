@@ -123,10 +123,10 @@ Checks que conviene marcar como obligatorios (los nombres aparecen para elegir d
 - `End-to-end (Playwright, webkit)`
 - `CodeQL (javascript-typescript)`
 
-Pendientes conocidos antes de marcar checks como obligatorios:
+Notas sobre estos checks antes de marcarlos como obligatorios:
 
-- `End-to-end (Playwright, <navegador>)`: un job por navegador, bajo `xvfb-run`, porque el runner no tiene GPU y WebGL se dibuja por software (los tres en un solo job agotaban el límite de tiempo). Corre `npm run test:e2e` y después `npm run test:e2e:headers`. Firefox y WebKit pasan. **No marcar todavía el de Chromium como obligatorio:** queda una prueba inestable en Chromium sobre el runner sin GPU: `tests/e2e/lifecycle.spec.ts`, «stopped and started five times» (tras cinco reinicios, una pulsación del mando simulado no mueve el foco). Falló en cuatro de cinco ejecuciones y pasó en una; pasa en local en los tres navegadores y en Firefox y WebKit en CI. Sin causa confirmada; el reinicio solo lo usan las pruebas. El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena.
-- `Secret scan (gitleaks)` no se pudo ejecutar en local al preparar este cambio, y el 2026-12-13 sigue sin haberse ejecutado nunca, ni en local ni en GitHub. Su primera ejecución dirá si el historial está limpio y si hay que ajustar algo.
+- `End-to-end (Playwright, <navegador>)`: un job por navegador, bajo `xvfb-run`, porque el runner no tiene GPU y WebGL se dibuja por software (los tres en un solo job agotaban el límite de tiempo). Corre `npm run test:e2e` y después `npm run test:e2e:headers`. La inestabilidad de las pruebas de una sola pulsación en Chromium y WebKit venía del `tap()` del mando simulado, que duraba dos fotogramas y en el runner lento disparaba la repetición del D-pad (420 ms); se corrigió en el PR #3 (ver el registro de hallazgos, H-04). El job no lleva ninguna condición que lo salte a propósito, para que una suite vacía no pase por buena. Si el paso `npx playwright install --with-deps` falla por un error de red del runner (por ejemplo un `403` de `packages.microsoft.com`), no es un fallo de la suite: se vuelve a lanzar solo el job fallido.
+- `Secret scan (gitleaks)` corre en GitHub desde el PR #1 y pasa sobre el historial completo.
 
 Notas:
 

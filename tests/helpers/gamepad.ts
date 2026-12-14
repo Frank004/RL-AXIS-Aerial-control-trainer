@@ -90,8 +90,22 @@ export class FakePad {
   /** Press and keep holding. */
   hold(button: number): Promise<void> { return this.setButton(button, 1); }
   release(button: number): Promise<void> { return this.setButton(button, 0); }
-  /** Press, let the app see it for a couple of frames, release. */
-  async tap(button: number): Promise<void> { await this.hold(button); await this.release(button); }
+  /**
+   * One press: down for exactly one frame of the app, then up. The release is queued with
+   * requestAnimationFrame right after the press, so it runs after the app's own frame callback
+   * (queued earlier) has read the button. A longer hold would not be "one press" on a slow
+   * machine: with software WebGL two frames can be more than 420 ms apart, and the D-pad repeat
+   * would step twice.
+   */
+  async tap(button: number): Promise<void> {
+    await this.page.evaluate(([index, b]) => new Promise<void>((resolve, reject) => {
+      const p = (window as unknown as HostWindow).__fakePads.slots[index];
+      if (!p) { reject(new Error('fake gamepad is not connected')); return; }
+      p.buttons[b] = 1;
+      requestAnimationFrame(() => { p.buttons[b] = 0; requestAnimationFrame(() => resolve()); });
+    }), [this.index, button] as const);
+    await frames(this.page);
+  }
 
   async setAxis(axis: number, value: number): Promise<void> {
     await this.page.evaluate(([index, a, v]) => {
