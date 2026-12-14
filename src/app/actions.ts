@@ -21,7 +21,7 @@ import { renderOverlay } from './ui/overlays.ts';
 import { estimate, renderPractice } from './ui/practice-panel.ts';
 import { pyrFromQ } from '../core/math.ts';
 import { TICK_RATE, makeState, stateQuat } from '../core/physics.ts';
-import { RINGS_MAPS, RINGS_MODES } from '../core/rings/constants.ts';
+import { RINGS_MAPS, RINGS_MODES, RINGS_ROUTES } from '../core/rings/constants.ts';
 import { POSE_LIBRARY } from '../core/rounds.ts';
 import type { RoundSetup } from '../core/roundsim.ts';
 import { LEVELS, GUIDE_MODES } from '../core/scoring.ts';
@@ -46,6 +46,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },
+  'rings-route': (el) => { const v = choice(el, RINGS_ROUTES); if (!v) return; store.prefs.ringsRoute = v; S.ringsLevelOpen = false; store.savePrefs(); renderOverlay(); },
   'rings-lvl-toggle': () => {
     S.ringsLevelOpen = !S.ringsLevelOpen;
     renderOverlay();

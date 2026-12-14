@@ -445,7 +445,7 @@ describe('Rings from start to summary', () => {
     frames.step(3);
     expect(store.ringsBest('normal', 'beach')).toBeUndefined();
 
-    ringsEvents = [{ type: 'finish', elapsedSec: 83.4, deaths: 2, mapId: 'beach', mode: 'normal', ranked: true }];
+    ringsEvents = [{ type: 'finish', elapsedSec: 83.4, deaths: 2, mapId: 'beach', mode: 'normal', route: 'course', ranked: true }];
     frames.step();
     expect($('ui').dataset.screen).toBe('summary');
     const card = $('summary').querySelector('.rings-summary')!;
@@ -468,7 +468,7 @@ describe('Rings from start to summary', () => {
     expect(S.rings.lastRun).toBeNull();
 
     // A slower finish is not a record: the best time stays.
-    ringsEvents = [{ type: 'finish', elapsedSec: 99, deaths: 0, mapId: 'beach', mode: 'normal', ranked: true }];
+    ringsEvents = [{ type: 'finish', elapsedSec: 99, deaths: 0, mapId: 'beach', mode: 'normal', route: 'course', ranked: true }];
     frames.step();
     const second = [...$('summary').querySelectorAll('.tile')].map((x) => x.querySelector('b')!.textContent);
     expect(second).toEqual([formatRingsTime(99), '0', formatRingsTime(83.4)]);

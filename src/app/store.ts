@@ -1,8 +1,8 @@
 import type { GuideMode, Level } from '../core/scoring.ts';
 import { insertScore, type BoardEntry } from '../core/endless.ts';
-import type { RingsMapId, RingsMode } from '../core/rings/index.ts';
+import type { RingsMapId, RingsMode, RingsRoute } from '../core/rings/index.ts';
 import {
-  decodePrefs, decodeProfile, decodeStats, defaultPrefs, defaultProfile, defaultStats, parseStored, LIMITS,
+  decodePrefs, decodeProfile, decodeStats, defaultPrefs, defaultProfile, defaultStats, parseStored, ringsEndlessKey, LIMITS,
   type Prefs, type Profile, type RingsBest, type RunKind, type SessionLog, type Stats,
 } from './store-decode.ts';
 
@@ -72,15 +72,17 @@ export const store = {
     save('stats', this.stats);
     return isNew;
   },
-  ringsBest(mode: RingsMode, mapId: RingsMapId = 'ice'): RingsBest | undefined {
+  /** The best time of a map on a route. Endless keeps one best per map, whatever the mode; the other route one per map and mode. */
+  ringsBest(mode: RingsMode, mapId: RingsMapId = 'ice', route: RingsRoute = 'course'): RingsBest | undefined {
+    if (route === 'endless') return this.stats.rings?.[ringsEndlessKey(mapId)];
     const key = `${mapId}:${mode}`;
     return this.stats.rings?.[key] ?? (mapId === 'ice' ? this.stats.rings?.[mode] : undefined);
   },
-  finishRings(mode: RingsMode, timeSec: number, deaths: number, ranked: boolean, mapId: RingsMapId = 'ice'): boolean {
+  finishRings(mode: RingsMode, timeSec: number, deaths: number, ranked: boolean, mapId: RingsMapId = 'ice', route: RingsRoute = 'course'): boolean {
     if (!ranked || timeSec <= 0) return false;
     if (!this.stats.rings) this.stats.rings = {};
-    const key = `${mapId}:${mode}`;
-    const prev = this.ringsBest(mode, mapId);
+    const key = route === 'endless' ? ringsEndlessKey(mapId) : `${mapId}:${mode}`;
+    const prev = this.ringsBest(mode, mapId, route);
     const isNew = !prev || timeSec < prev.timeSec;
     if (isNew) {
       this.stats.rings[key] = { timeSec, deaths, date: new Date().toISOString() };
