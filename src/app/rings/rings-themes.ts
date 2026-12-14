@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { RING_GEOM, type RingsLevel, type RingsMapId } from '../../core/rings/index.ts';
-import { REDWOOD_TOP, worldKit } from './rings-props.ts';
+import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
+import { REDWOOD_TOP, worldKit, type PropModel } from './rings-props.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -13,8 +13,10 @@ export interface RingsWorldTheme {
   gridMain: number;
   gridSub: number;
   padStart: number;
+  padBreak: number;
   padEnd: number;
   padRimStart: number;
+  padRimBreak: number;
   padRimEnd: number;
   padCol: number;
   ringNext: number;
@@ -43,8 +45,10 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     gridMain: 0x52e5d5,
     gridSub: 0x0d5066,
     padStart: 0x7d6042,
+    padBreak: 0x4f6d6a,
     padEnd: 0x8f6b43,
     padRimStart: 0x2ee6c5,
+    padRimBreak: 0x7ae8ff,
     padRimEnd: 0xffc857,
     padCol: 0x5c4835,
     ringNext: 0x2ee6c5,
@@ -71,8 +75,10 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     gridMain: 0x2e6f9e,
     gridSub: 0x133457,
     padStart: 0x162b48,
+    padBreak: 0x1a3548,
     padEnd: 0x1e2b42,
     padRimStart: 0x4fe3ff,
+    padRimBreak: 0x7cf5d4,
     padRimEnd: 0xffb238,
     padCol: 0x152c47,
     ringNext: 0x4fe3ff,
@@ -99,8 +105,10 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     gridMain: 0x347849,
     gridSub: 0x163622,
     padStart: 0x3b2c1e,
+    padBreak: 0x243b30,
     padEnd: 0x423322,
     padRimStart: 0x56e37a,
+    padRimBreak: 0x6ce8e0,
     padRimEnd: 0xffcc4d,
     padCol: 0x2e2116,
     ringNext: 0x56e37a,
@@ -127,8 +135,10 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     gridMain: 0xff6229,
     gridSub: 0x2b0a06,
     padStart: 0x21191d,
+    padBreak: 0x2d1e29,
     padEnd: 0x2c1b1d,
     padRimStart: 0xff6b35,
+    padRimBreak: 0x70d6ff,
     padRimEnd: 0xffd54f,
     padCol: 0x1c1215,
     ringNext: 0xff6b35,
@@ -144,6 +154,66 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     particleColor: 0xff8a33,
     particleRise: 7.5,
   },
+  caves: {
+    id: 'caves',
+    sky: 0x110d20,
+    fogNear: 85,
+    fogFar: 470,
+    floorColor: 0x1b162b,
+    floorEmissive: 0x080514,
+    floorRoughness: 0.55,
+    gridMain: 0x7c52cc,
+    gridSub: 0x221a3b,
+    padStart: 0x262038,
+    padBreak: 0x1c2b3d,
+    padEnd: 0x322645,
+    padRimStart: 0xb37aff,
+    padRimBreak: 0x4fe3ff,
+    padRimEnd: 0xffd54f,
+    padCol: 0x211a33,
+    ringNext: 0xb37aff,
+    ringNextGlow: 0xe4ccff,
+    ringCheckpoint: 0xffd54f,
+    ringUpcoming: 0x5c488f,
+    ringUpcomingEmissive: 0x1e133b,
+    ringPassed: 0x4de6b0,
+    ringPassedEmissive: 0x0d3d2c,
+    pillar: 0x3b3154,
+    beacon: 0xffe066,
+    guideLine: 0xc8a2ff,
+    particleColor: 0xc49cff,
+    particleRise: 1.2,
+  },
+  jungle: {
+    id: 'jungle',
+    sky: 0x16291c,
+    fogNear: 90,
+    fogFar: 480,
+    floorColor: 0x1a3019,
+    floorEmissive: 0x061206,
+    floorRoughness: 0.82,
+    gridMain: 0x78c439,
+    gridSub: 0x1e381c,
+    padStart: 0x3d2f1e,
+    padBreak: 0x213b36,
+    padEnd: 0x4a3820,
+    padRimStart: 0xa8e838,
+    padRimBreak: 0x4fe3ff,
+    padRimEnd: 0xffd54f,
+    padCol: 0x2e2214,
+    ringNext: 0xa8e838,
+    ringNextGlow: 0xe6ff9e,
+    ringCheckpoint: 0xffd54f,
+    ringUpcoming: 0x467836,
+    ringUpcomingEmissive: 0x10290c,
+    ringPassed: 0x4de6c4,
+    ringPassedEmissive: 0x0c3b30,
+    pillar: 0x4a341e,
+    beacon: 0xffe066,
+    guideLine: 0xc8f76e,
+    particleColor: 0xe8ff80,
+    particleRise: -0.9,
+  },
 };
 
 /** Name of the ground-clutter mesh: the first thing dropped when a machine struggles. */
@@ -155,30 +225,30 @@ function hash2(a: number, b: number): number {
   return s - Math.floor(s);
 }
 
-/**
- * Populates the instanced scenery of a level: four detailed landmark models per world plus one
- * layer of low ground clutter (5 draw calls in all, whatever the number of props). The models
- * are cached per world, so a level load only writes instance matrices.
- */
-export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void {
-  const kit = worldKit(level.mapId);
-  const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
-
-  // 1. Landmarks: each prop picks a model by its variant and is clamped to a natural proportion.
-  const groups: (typeof level.props)[] = kit.props.map(() => []);
-  for (const p of level.props) {
-    const idx = kit.props.findIndex((m) => p.variant < m.upTo);
-    groups[idx < 0 ? kit.props.length - 1 : idx].push(p);
+/** Shared instancing helper for both ground and overhead hanging landmark props. */
+function addInstancedProps(
+  props: readonly WorldProp[],
+  models: readonly PropModel[],
+  material: THREE.Material,
+  target: THREE.Group,
+  dummy: THREE.Object3D,
+  tint: THREE.Color,
+  hanging: boolean,
+): void {
+  if (!props.length || !models.length) return;
+  const groups: WorldProp[][] = models.map(() => []);
+  for (const p of props) {
+    const idx = models.findIndex((m) => p.variant < m.upTo);
+    groups[idx < 0 ? models.length - 1 : idx].push(p);
   }
-  kit.props.forEach((model, m) => {
+  models.forEach((model, m) => {
     const list = groups[m];
     if (!list.length) return;
-    const inst = new THREE.InstancedMesh(model.geometry, kit.material, list.length);
+    const inst = new THREE.InstancedMesh(model.geometry, material, list.length);
     list.forEach((p, i) => {
       const r = p.radius * model.spread; // never wider than the prop's cleared footprint
       const h = Math.max(r * model.aspect[0], Math.min(r * model.aspect[1], p.height));
-      dummy.position.set(p.pos[0], RING_GEOM.waterY - 0.25, p.pos[2]);
+      dummy.position.set(p.pos[0], hanging ? p.pos[1] : RING_GEOM.waterY - 0.25, p.pos[2]);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.set(r, h, r);
       dummy.updateMatrix();
@@ -191,9 +261,32 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void 
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     target.add(inst);
   });
+}
 
-  // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars). It stays
-  //    under a couple of units tall, below the camera floor, and clear of the platform columns.
+/**
+ * Populates the instanced scenery of a level: detailed landmark models (plus overhead hanging
+ * formations for Caves and Jungle) and one layer of low ground clutter. Models are cached per
+ * world, so a level load only writes instance matrices.
+ */
+export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void {
+  const kit = worldKit(level.mapId);
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+
+  // 1. Ground and overhead hanging landmarks
+  const groundProps: WorldProp[] = [];
+  const hangingProps: WorldProp[] = [];
+  for (const p of level.props) {
+    if (p.hanging) hangingProps.push(p);
+    else groundProps.push(p);
+  }
+  addInstancedProps(groundProps, kit.props, kit.material, target, dummy, tint, false);
+  if (kit.ceilingProps?.length) {
+    addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
+  }
+
+  // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
+  //    It stays under a couple of units tall, below the camera floor, and clear of the platform columns.
   const spots: [number, number, number, number][] = [];
   level.rings.forEach((ring, i) => {
     for (let k = 0; k < 4; k++) {
@@ -203,7 +296,7 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void 
       const z = ring.center[2] + Math.sin(ang) * dist;
       const size = 4.5 + hash2(x, z) * 7;
       const blocked = level.platforms.some((pl) => Math.hypot(x - pl.center[0], z - pl.center[2]) < Math.hypot(pl.halfWidth, pl.halfLength) + size + 4)
-        || level.obstacles.some((ob) => Math.hypot(x - ob.base[0], z - ob.base[2]) < ob.baseRadius * 1.3 + size);
+        || level.obstacles.some((ob) => !ob.hanging && Math.hypot(x - ob.base[0], z - ob.base[2]) < ob.baseRadius * 1.3 + size);
       if (!blocked) spots.push([x, z, size, ang * 3]);
     }
   });
@@ -232,16 +325,17 @@ export interface CameraOccluder {
 }
 
 /**
- * Builds the themed hazard spires (sea stacks, ice crystals, redwoods, lava spikes). Each one is
- * its own mesh, because the camera hides them one by one, but they all share two cached
- * models and one material. The models follow the collision cone (see `lathe`).
+ * Builds the themed hazard spires (sea stacks, ice crystals, redwoods, lava spikes, stalactites,
+ * hanging jungle vines). Each one is its own mesh, because the camera hides them one by one, but
+ * they all share cached models and one material.
  */
 export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occluders: CameraOccluder[]): void {
   if (!level.obstacles.length) return;
   const kit = worldKit(level.mapId);
   const forest = level.mapId === 'forest';
   level.obstacles.forEach((ob, i) => {
-    const mesh = new THREE.Mesh(kit.obstacles[i % kit.obstacles.length], kit.material);
+    const pool = ob.hanging && kit.hangingObstacles?.length ? kit.hangingObstacles : kit.obstacles;
+    const mesh = new THREE.Mesh(pool[i % pool.length], kit.material);
     mesh.position.set(ob.base[0], ob.base[1], ob.base[2]);
     mesh.rotation.y = hash2(ob.base[0], ob.base[2]) * Math.PI * 2;
     mesh.scale.set(ob.baseRadius, ob.height, ob.baseRadius);
@@ -250,9 +344,9 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
       obj: mesh,
       x: ob.base[0],
       z: ob.base[2],
-      minY: ob.base[1],
-      maxY: ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
-      radius: ob.baseRadius * (forest ? 1.5 : 1.15),
+      minY: ob.hanging ? ob.base[1] - ob.height * 1.05 : ob.base[1],
+      maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
+      radius: ob.baseRadius * (forest || ob.hanging ? 1.45 : 1.15),
     });
   });
 }

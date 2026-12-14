@@ -20,6 +20,7 @@ import {
   type FlightModel,
   type RingPlatform,
   type RingsLevel,
+  type RingsPhase,
 } from '../src/core/rings/index.ts';
 
 const NEUTRAL: FlightInput = {
@@ -44,13 +45,15 @@ const TEST_PLAT: RingPlatform = {
 };
 
 describe('Rings maps, courses & escalating difficulty', () => {
-  it('builds 4 original maps with exact ring counts (Beach 6-9, Ice 15, Forest 20, Fire 25), zero duplicates, and zero overlapping rings', () => {
+  it('builds 6 original maps with exact ring counts (Beach 6-9, Ice 15, Forest 20, Fire 25, Caves 30, Jungle 35), zero duplicates, zero overlapping rings, break pads & no poles on Caves/Jungle', () => {
     const avgRadius: Record<string, number> = {};
     const totalObstacles: Record<string, number> = {};
     const seenIds = new Set<string>();
     const seenEn = new Set<string>();
     const seenEs = new Set<string>();
     const seenPaths = new Set<string>();
+    let jungleHangingObs = 0, jungleFloorObs = 0;
+    let jungleHangingProps = 0, jungleFloorProps = 0;
 
     for (const mapId of RINGS_MAPS) {
       const course = getRingsCourse(mapId);
@@ -60,9 +63,16 @@ describe('Rings maps, courses & escalating difficulty', () => {
         const lvl = course[i];
         expect(lvl.mapId).toBe(mapId);
         expect(lvl.number).toBe(i + 1);
-        expect(lvl.platforms).toHaveLength(2);
         expect(lvl.startPlatform.kind).toBe('start');
         expect(lvl.endPlatform.kind).toBe('checkpoint');
+
+        const breakPads = lvl.platforms.filter((p) => p.kind === 'break');
+        if (mapId === 'caves' || mapId === 'jungle') {
+          expect(breakPads.length, `${mapId} L${lvl.number} break platforms`).toBeGreaterThanOrEqual(1);
+          expect(lvl.platforms.length).toBe(2 + breakPads.length);
+        } else {
+          expect(lvl.platforms).toHaveLength(2);
+        }
 
         // Exact ring counts per map
         if (mapId === 'beach') {
@@ -74,25 +84,53 @@ describe('Rings maps, courses & escalating difficulty', () => {
           expect(lvl.rings).toHaveLength(20);
         } else if (mapId === 'fire') {
           expect(lvl.rings).toHaveLength(25);
+        } else if (mapId === 'caves') {
+          expect(lvl.rings).toHaveLength(30);
+        } else if (mapId === 'jungle') {
+          expect(lvl.rings).toHaveLength(35);
         }
 
-        // Strict uniqueness across all 80 levels (IDs, EN titles, ES titles, and 3D trajectories)
+        // Strict uniqueness across all 120 levels (IDs, EN titles, ES titles, and 3D trajectories)
         expect(seenIds.has(lvl.id)).toBe(false); seenIds.add(lvl.id);
         expect(seenEn.has(lvl.title.en)).toBe(false); seenEn.add(lvl.title.en);
         expect(seenEs.has(lvl.title.es)).toBe(false); seenEs.add(lvl.title.es);
         const pathSig = lvl.rings.map((r) => `${Math.round(r.center[0])},${Math.round(r.center[1])},${Math.round(r.center[2])}`).join(';');
         expect(seenPaths.has(pathSig)).toBe(false); seenPaths.add(pathSig);
 
+        // Caves & Jungle: roller-coaster ups and downs + zero poles on rings
+        if (mapId === 'caves' || mapId === 'jungle') {
+          const ys = lvl.rings.map((r) => r.center[1]);
+          const minY = Math.min(...ys), maxY = Math.max(...ys);
+          expect(maxY - minY, `${mapId} L${lvl.number} rollercoaster altitude range`).toBeGreaterThanOrEqual(35);
+          let hasClimb = false, hasDrop = false;
+          for (let k = 1; k < ys.length; k++) {
+            if (ys[k] - ys[k - 1] > 4) hasClimb = true;
+            if (ys[k] - ys[k - 1] < -4) hasDrop = true;
+          }
+          expect(hasClimb && hasDrop, `${mapId} L${lvl.number} must both climb and drop`).toBe(true);
+          expect(lvl.rings.every((r) => !r.hasPillar), `${mapId} L${lvl.number} must have no poles`).toBe(true);
+        }
+
+        if (mapId === 'jungle') {
+          for (const ob of lvl.obstacles) {
+            if (ob.hanging) jungleHangingObs++;
+            else jungleFloorObs++;
+          }
+          for (const pr of lvl.props) {
+            if (pr.hanging) jungleHangingProps++;
+            else jungleFloorProps++;
+          }
+        }
+
         expect(lvl.rings[lvl.rings.length - 1].isCheckpoint).toBe(true);
         obCnt += lvl.obstacles.length;
-        // Verify ZERO obstacles intersect start/end platforms or the takeoff path to Ring 0
-        const startPadR = Math.hypot(lvl.startPlatform.halfWidth, lvl.startPlatform.halfLength);
-        const endPadR = Math.hypot(lvl.endPlatform.halfWidth, lvl.endPlatform.halfLength);
+        // Verify ZERO obstacles intersect ANY platform (start, break, or end)
         for (const ob of lvl.obstacles) {
-          const dStart = Math.hypot(ob.base[0] - lvl.startPlatform.center[0], ob.base[2] - lvl.startPlatform.center[2]);
-          const dEnd = Math.hypot(ob.base[0] - lvl.endPlatform.center[0], ob.base[2] - lvl.endPlatform.center[2]);
-          expect(dStart, `${mapId} L${lvl.number} obstacle on startPlatform`).toBeGreaterThan(startPadR + ob.baseRadius);
-          expect(dEnd, `${mapId} L${lvl.number} obstacle on endPlatform`).toBeGreaterThan(endPadR + ob.baseRadius);
+          for (const plat of lvl.platforms) {
+            const padR = Math.hypot(plat.halfWidth, plat.halfLength);
+            const dPlat = Math.hypot(ob.base[0] - plat.center[0], ob.base[2] - plat.center[2]);
+            expect(dPlat, `${mapId} L${lvl.number} obstacle on ${plat.kind} platform`).toBeGreaterThan(padR + ob.baseRadius);
+          }
         }
         for (let a = 0; a < lvl.rings.length; a++) {
           const r = lvl.rings[a];
@@ -114,16 +152,24 @@ describe('Rings maps, courses & escalating difficulty', () => {
       totalObstacles[mapId] = obCnt;
     }
 
-    expect(seenIds.size).toBe(80);
-    expect(seenEn.size).toBe(80);
-    expect(seenEs.size).toBe(80);
-    expect(seenPaths.size).toBe(80);
+    expect(seenIds.size).toBe(120);
+    expect(seenEn.size).toBe(120);
+    expect(seenEs.size).toBe(120);
+    expect(seenPaths.size).toBe(120);
 
-    // Difficulty ladder: rings get progressively smaller from Beach -> Ice -> Forest -> Fire
+    // Jungle elements come predominantly from above (hanging vines & overhead canopy)
+    expect(jungleHangingObs).toBeGreaterThan(jungleFloorObs * 2);
+    expect(jungleHangingProps).toBeGreaterThan(jungleFloorProps * 1.5);
+
+    // Difficulty ladder: rings get progressively smaller from Beach -> Ice -> Forest -> Fire -> Caves -> Jungle
     expect(avgRadius.beach).toBeGreaterThan(avgRadius.ice);
     expect(avgRadius.ice).toBeGreaterThan(avgRadius.forest);
     expect(avgRadius.forest).toBeGreaterThan(avgRadius.fire);
+    expect(avgRadius.fire).toBeGreaterThan(avgRadius.caves);
+    expect(avgRadius.caves).toBeGreaterThan(avgRadius.jungle);
     // Harder maps also introduce more environmental obstacles
+    expect(totalObstacles.jungle).toBeGreaterThan(totalObstacles.caves);
+    expect(totalObstacles.caves).toBeGreaterThan(totalObstacles.fire);
     expect(totalObstacles.fire).toBeGreaterThan(totalObstacles.forest);
     expect(totalObstacles.forest).toBeGreaterThan(totalObstacles.ice);
     expect(totalObstacles.ice).toBeGreaterThan(totalObstacles.beach);
@@ -309,6 +355,16 @@ describe('Hollow-wall ring & hazard collision (LethIceRings TriggerVolume model)
     const res = evaluateStep([0, 15, 20], [0, 15, 25], ring, [spire], [0, 30, 0]);
     expect(res).toEqual({ kind: 'reset', reason: 'obstacle' });
   });
+
+  it('triggers obstacle reset when hitting a downward-hanging stalactite or jungle vine, and clears below its tip', () => {
+    const hanging = { base: [0, 80, 25] as [number, number, number], height: 50, baseRadius: 6, hanging: true };
+    // Inside the hanging shaft (y = 55 is 25u below top anchor 80) -> collision
+    const hit = evaluateStep([0, 55, 20], [0, 55, 25], ring, [hanging], [0, 30, 0]);
+    expect(hit).toEqual({ kind: 'reset', reason: 'obstacle' });
+    // Safely below the hanging tip (tip is at y = 30; y = 24 is well below) -> no collision
+    const clear = evaluateStep([0, 24, 20], [0, 24, 25], ring, [hanging], [0, 30, 0]);
+    expect(clear).toEqual({ kind: 'none' });
+  });
 });
 
 describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () => {
@@ -474,7 +530,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
       icebergs: [],
     };
     const sim = new RingsSim({ mode: 'normal', course: [level], flightModel: new RocketFlightModel() });
-    sim.phase = 'flying';
+    sim.phase = 'flying' as RingsPhase;
     sim.timing = true;
     sim.launched = true;
     sim.ringIndex = 1;
@@ -483,7 +539,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     sim.state.vel = [0, 0, 32];
 
     let flewAfterRing = false;
-    for (let tick = 0; tick < TICK_RATE * 4 && sim.phase !== 'finished'; tick++) {
+    for (let tick = 0; tick < TICK_RATE * 4 && (sim.phase as RingsPhase) !== 'finished'; tick++) {
       sim.stepTick(NEUTRAL);
       if (sim.ringsPassed === 1 && sim.phase === 'flying') flewAfterRing = true;
     }
@@ -515,8 +571,53 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
         ];
         sim.state.vel = [ring.normal[0] * speed, ring.normal[1] * speed, ring.normal[2] * speed];
         for (let tick = 0; tick < TICK_RATE * 6 && sim.phase === 'flying'; tick++) sim.stepTick(NEUTRAL);
-        if (sim.deaths !== 0 || (sim.phase !== 'ready' && sim.phase !== 'finished')) {
-          misses.push(`${mapId} L${lvl.number} ${sim.phase} ${sim.lastResetReason}`);
+        const endPhase = sim.phase as RingsPhase;
+        if (sim.deaths !== 0 || (endPhase !== 'ready' && endPhase !== 'finished')) {
+          misses.push(`${mapId} L${lvl.number} ${endPhase} ${sim.lastResetReason}`);
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
+  it('lets the car land and rest cleanly on every mid-course break platform in Caves and Jungle without ending the level', () => {
+    const flight = new RocketFlightModel();
+    const misses: string[] = [];
+    for (const mapId of ['caves', 'jungle'] as const) {
+      const course = getRingsCourse(mapId);
+      for (const lvl of course) {
+        const breaks = lvl.platforms.filter((p) => p.kind === 'break');
+        for (const pad of breaks) {
+          // Find the ring immediately preceding this break platform
+          const prevRing = lvl.rings.reduce((best, r) => {
+            const dBest = Math.hypot(best.center[0] - pad.center[0], best.center[2] - pad.center[2]);
+            const dR = Math.hypot(r.center[0] - pad.center[0], r.center[2] - pad.center[2]);
+            return dR < dBest ? r : best;
+          }, lvl.rings[0]);
+          const speed = 36;
+          const sim = new RingsSim({ mapId, mode: 'normal', course, startLevel: lvl.number, flightModel: flight });
+          sim.phase = 'flying';
+          sim.timing = true;
+          sim.launched = true;
+          sim.ringIndex = prevRing.index;
+          sim.state.grounded = false;
+          sim.state.pos = [
+            prevRing.center[0] - prevRing.normal[0] * 2,
+            prevRing.center[1] - prevRing.normal[1] * 2,
+            prevRing.center[2] - prevRing.normal[2] * 2,
+          ];
+          sim.state.vel = [prevRing.normal[0] * speed, prevRing.normal[1] * speed, prevRing.normal[2] * speed];
+          let landedOnBreak = false;
+          for (let tick = 0; tick < TICK_RATE * 3 && sim.phase === 'flying'; tick++) {
+            sim.stepTick(NEUTRAL);
+            if (sim.state.grounded && platformUnder(sim.state.pos[0], sim.state.pos[2], [pad]) !== null) {
+              landedOnBreak = true;
+              break;
+            }
+          }
+          if (!landedOnBreak || sim.deaths !== 0 || sim.level !== lvl.number || sim.phase !== 'flying') {
+            misses.push(`${mapId} L${lvl.number} break after R${prevRing.index}: landed=${landedOnBreak} phase=${sim.phase} reason=${sim.lastResetReason}`);
+          }
         }
       }
     }

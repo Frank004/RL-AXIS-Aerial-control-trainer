@@ -12,10 +12,11 @@ export type RingPatternKind =
   | 'dive'
   | 'slalom'
   | 'shrinking'
-  | 'chimney';
+  | 'chimney'
+  | 'rollercoaster';
 
 export interface RingPlatform {
-  kind: 'start' | 'checkpoint';
+  kind: 'start' | 'break' | 'checkpoint';
   center: Vec3;
   surfaceY: number;
   halfWidth: number;
@@ -37,6 +38,8 @@ export interface IceObstacle {
   base: Vec3;
   height: number;
   baseRadius: number;
+  /** When true, descends downward from `base` (ceiling/canopy) instead of rising from the floor. */
+  hanging?: boolean;
 }
 
 export interface WorldProp {
@@ -46,6 +49,8 @@ export interface WorldProp {
   yaw: number;
   /** Deterministic variant selector (0..1) for themed world props (palms, pines, boulders, peaks). */
   variant: number;
+  /** When true, anchors at `pos[1]` overhead and hangs downward (stalactites, jungle canopy vines). */
+  hanging?: boolean;
 }
 
 export interface RingsLevel {
@@ -84,6 +89,8 @@ interface LevelBlueprint {
    */
   pattern: (i: number, n: number) => { turnDeg: number; dy: number };
   spires?: number;
+  /** Ring indices after which a floating mid-course break/rest platform is placed. */
+  breakAfter?: readonly number[];
 }
 
 // ---------- TIER 1: BEACH (Warmup / Wide Tropical Lagoon, kept 6-9 rings/level, 0.85x -> 0.50x) ----------
@@ -182,11 +189,80 @@ const FIRE_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'v20', patternKind: 'chimney', en: 'Crown of Fire', es: 'Corona de Fuego', count: 25, spacing: 49, startY: 24, scaleStart: 0.32, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: 33 + (i % 3) * 4, dy: 10.6 }), spires: 15 },
 ];
 
+/** Reusable roller-coaster wave helper: dramatic sustained climbs and plunges paired with curved heading shifts. */
+function coasterStep(
+  i: number,
+  n: number,
+  waves: number,
+  ampY: number,
+  turnAmp: number,
+  turnWaves: number,
+  phaseY = 0,
+  phaseT = 0,
+  turnBias = 0,
+): { turnDeg: number; dy: number } {
+  const u = i / Math.max(1, n);
+  return {
+    turnDeg: turnBias + Math.sin(u * Math.PI * 2 * turnWaves + phaseT) * turnAmp,
+    dy: Math.sin(u * Math.PI * 2 * waves + phaseY) * ampY,
+  };
+}
+
+// ---------- TIER 5: CAVES (Master / Bioluminescent Caverns, 30 rings/level, roller-coaster hills, mid-level break pads, no poles) ----------
+const CAVES_BLUEPRINTS: readonly LevelBlueprint[] = [
+  { id: 'c01', patternKind: 'rollercoaster', en: 'Echo Mouth', es: 'Boca del Eco', count: 30, spacing: 52, startY: 46, scaleStart: 0.45, scaleEnd: 0.39, pattern: (i, n) => coasterStep(i, n, 2.5, 13.5, 14, 1.5), spires: 14, breakAfter: [14] },
+  { id: 'c02', patternKind: 'rollercoaster', en: 'Crystal Coaster', es: 'Montaña de Cristal', count: 30, spacing: 51, startY: 54, scaleStart: 0.44, scaleEnd: 0.38, pattern: (i, n) => coasterStep(i, n, 3.0, 15.0, 18, 2.0, 0.4), spires: 15, breakAfter: [14] },
+  { id: 'c03', patternKind: 's_curve', en: 'Stalactite Vault', es: 'Bóveda de Estalactitas', count: 30, spacing: 51, startY: 62, scaleStart: 0.43, scaleEnd: 0.37, pattern: (i, n) => coasterStep(i, n, 2.5, 14.5, 24, 3.0, Math.PI * 0.4, 0.5), spires: 15, breakAfter: [14] },
+  { id: 'c04', patternKind: 'dive', en: 'Subterranean Plunge', es: 'Abismo Subterráneo', count: 30, spacing: 52, startY: 138, scaleStart: 0.42, scaleEnd: 0.37, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 4) * 20, dy: i < 8 ? -13.5 : i < 16 ? 12.5 : i < 23 ? -12.0 : 11.5 }), spires: 15, breakAfter: [14] },
+  { id: 'c05', patternKind: 'rollercoaster', en: 'Amethyst Ridges', es: 'Crestas Amatista', count: 30, spacing: 50, startY: 48, scaleStart: 0.41, scaleEnd: 0.36, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 20, 2.5, 0, 1.1), spires: 16, breakAfter: [14] },
+  { id: 'c06', patternKind: 'slalom', en: 'Glowcap Corridor', es: 'Pasillo de Hongos', count: 30, spacing: 50, startY: 52, scaleStart: 0.40, scaleEnd: 0.35, pattern: (i, n) => ({ turnDeg: (i % 2 === 0 ? 28 : -26) + Math.sin((i / n) * Math.PI * 2) * 8, dy: Math.sin((i / n) * Math.PI * 6) * 13.5 }), spires: 17, breakAfter: [14] },
+  { id: 'c07', patternKind: 'rollercoaster', en: 'Grotto Camelback', es: 'Lomas de la Gruta', count: 30, spacing: 50, startY: 44, scaleStart: 0.40, scaleEnd: 0.34, pattern: (i, n) => coasterStep(i, n, 4.0, 16.5, 16, 2.0, 0.2, 0.8), spires: 16, breakAfter: [9, 19] },
+  { id: 'c08', patternKind: 'wide_arc', en: 'Echoing Chasm', es: 'Sima Resonante', count: 30, spacing: 52, startY: 70, scaleStart: 0.39, scaleEnd: 0.34, pattern: (i, n) => coasterStep(i, n, 2.5, 15.5, 15, 1.5, Math.PI, 0, i < 15 ? 9 : -9), spires: 16, breakAfter: [14] },
+  { id: 'c09', patternKind: 'zigzag', en: 'Quartz Switchback', es: 'Zigzag de Cuarzo', count: 30, spacing: 49, startY: 58, scaleStart: 0.38, scaleEnd: 0.33, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? 34 : -33, dy: Math.sin((i / n) * Math.PI * 5 + 0.6) * 14.5 }), spires: 17, breakAfter: [14] },
+  { id: 'c10', patternKind: 'rollercoaster', en: 'Deep Mine Track', es: 'Vía de la Mina', count: 30, spacing: 50, startY: 46, scaleStart: 0.38, scaleEnd: 0.33, pattern: (i, n) => coasterStep(i, n, 3.0, 17.5, 22, 3.0, 0.3, 0.2), spires: 17, breakAfter: [9, 19] },
+  { id: 'c11', patternKind: 'climb', en: 'Spire Escalator', es: 'Ascenso de Agujas', count: 30, spacing: 49, startY: 36, scaleStart: 0.37, scaleEnd: 0.32, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 4) * 24, dy: i % 6 < 4 ? 13.0 : -14.5 }), spires: 17, breakAfter: [14] },
+  { id: 'c12', patternKind: 'dive', en: 'Abyssal Roller', es: 'Caída Abisal', count: 30, spacing: 51, startY: 144, scaleStart: 0.36, scaleEnd: 0.32, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 25, dy: i < 7 ? -15.0 : i < 14 ? 13.5 : i < 21 ? -14.0 : 12.5 }), spires: 18, breakAfter: [14] },
+  { id: 'c13', patternKind: 's_curve', en: 'Cavern Serpent', es: 'Serpiente de Cueva', count: 30, spacing: 49, startY: 56, scaleStart: 0.36, scaleEnd: 0.31, pattern: (i, n) => coasterStep(i, n, 3.5, 15.5, 29, 3.5, 0.8, 0.4), spires: 18, breakAfter: [14] },
+  { id: 'c14', patternKind: 'shrinking', en: 'Geode Tunnel', es: 'Túnel de Geoda', count: 30, spacing: 49, startY: 52, scaleStart: 0.39, scaleEnd: 0.285, pattern: (i, n) => coasterStep(i, n, 3.0, 15.0, 24, 2.5, 0.5, 1.0), spires: 18, breakAfter: [14] },
+  { id: 'c15', patternKind: 'slalom', en: 'Fossil Slalom', es: 'Slalom Fósil', count: 30, spacing: 49, startY: 60, scaleStart: 0.35, scaleEnd: 0.30, pattern: (i, n) => ({ turnDeg: Math.sin(i * 1.05) * 32, dy: Math.cos((i / n) * Math.PI * 6) * 14.5 }), spires: 19, breakAfter: [9, 19] },
+  { id: 'c16', patternKind: 'rollercoaster', en: 'Phantom Rails', es: 'Rieles Fantasma', count: 30, spacing: 49, startY: 48, scaleStart: 0.34, scaleEnd: 0.295, pattern: (i, n) => coasterStep(i, n, 4.0, 17.5, 25, 3.0, 0.1, 0.7), spires: 18, breakAfter: [14] },
+  { id: 'c17', patternKind: 'zigzag', en: 'Obsidian Rift', es: 'Grieta de Obsidiana', count: 30, spacing: 48, startY: 64, scaleStart: 0.33, scaleEnd: 0.29, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? -38 : 37, dy: Math.sin((i / n) * Math.PI * 7) * 15.5 }), spires: 19, breakAfter: [14] },
+  { id: 'c18', patternKind: 'rollercoaster', en: 'Luminous Chute', es: 'Tobogán Luminoso', count: 30, spacing: 49, startY: 96, scaleStart: 0.33, scaleEnd: 0.285, pattern: (i, n) => coasterStep(i, n, 3.5, 18.0, 27, 4.0, Math.PI * 0.65, 0.3), spires: 19, breakAfter: [9, 19] },
+  { id: 'c19', patternKind: 'shrinking', en: 'Prism Gauntlet', es: 'Pasillo del Prisma', count: 30, spacing: 48, startY: 54, scaleStart: 0.33, scaleEnd: 0.278, pattern: (i, n) => coasterStep(i, n, 4.0, 16.5, 30, 3.5, 0.4, 1.3), spires: 20, breakAfter: [14] },
+  { id: 'c20', patternKind: 'rollercoaster', en: 'Heart of the Cavern', es: 'Corazón de la Caverna', count: 30, spacing: 49, startY: 52, scaleStart: 0.31, scaleEnd: 0.275, pattern: (i, n) => coasterStep(i, n, 4.5, 18.5, 28, 3.5, 0, 0.6), spires: 20, breakAfter: [9, 19] },
+];
+
+// ---------- TIER 6: JUNGLE (Legend / Hanging Canopy Gauntlet, 35 rings/level, roller-coaster waves, break pads, hanging foliage, no poles) ----------
+const JUNGLE_BLUEPRINTS: readonly LevelBlueprint[] = [
+  { id: 'j01', patternKind: 'rollercoaster', en: 'Canopy Entrance', es: 'Entrada del Dosel', count: 35, spacing: 51, startY: 50, scaleStart: 0.41, scaleEnd: 0.35, pattern: (i, n) => coasterStep(i, n, 3.0, 14.5, 16, 2.0, 0.2), spires: 18, breakAfter: [11, 22] },
+  { id: 'j02', patternKind: 'rollercoaster', en: 'Vine Coaster', es: 'Montaña de Lianas', count: 35, spacing: 50, startY: 56, scaleStart: 0.40, scaleEnd: 0.34, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 20, 2.5, 0.5, 0.4), spires: 19, breakAfter: [11, 22] },
+  { id: 'j03', patternKind: 's_curve', en: 'Hanging Gardens', es: 'Jardines Colgantes', count: 35, spacing: 50, startY: 62, scaleStart: 0.39, scaleEnd: 0.335, pattern: (i, n) => coasterStep(i, n, 3.0, 15.5, 25, 3.5, 0.9, 0.2), spires: 19, breakAfter: [17] },
+  { id: 'j04', patternKind: 'dive', en: 'Emerald Plunge', es: 'Caída Esmeralda', count: 35, spacing: 51, startY: 146, scaleStart: 0.385, scaleEnd: 0.33, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 22, dy: i < 9 ? -14.5 : i < 18 ? 13.5 : i < 27 ? -13.5 : 13.0 }), spires: 19, breakAfter: [11, 22] },
+  { id: 'j05', patternKind: 'slalom', en: 'Liana Slalom', es: 'Slalom de Lianas', count: 35, spacing: 49, startY: 52, scaleStart: 0.38, scaleEnd: 0.325, pattern: (i, n) => ({ turnDeg: (i % 2 === 0 ? 30 : -28) + Math.cos((i / n) * Math.PI * 3) * 8, dy: Math.sin((i / n) * Math.PI * 7) * 14.5 }), spires: 20, breakAfter: [11, 22] },
+  { id: 'j06', patternKind: 'rollercoaster', en: 'Orchid Swell', es: 'Oleaje de Orquídeas', count: 35, spacing: 50, startY: 48, scaleStart: 0.37, scaleEnd: 0.32, pattern: (i, n) => coasterStep(i, n, 4.0, 17.0, 21, 3.0, 0.1, 1.0), spires: 20, breakAfter: [11, 22] },
+  { id: 'j07', patternKind: 'wide_arc', en: 'Monsoon Canopy', es: 'Dosel del Monzón', count: 35, spacing: 51, startY: 74, scaleStart: 0.365, scaleEnd: 0.315, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 18, 2.0, Math.PI * 0.8, 0, i < 17 ? -8 : 8), spires: 20, breakAfter: [17] },
+  { id: 'j08', patternKind: 'zigzag', en: 'Fern Switchback', es: 'Zigzag de Helechos', count: 35, spacing: 49, startY: 58, scaleStart: 0.36, scaleEnd: 0.31, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? 35 : -34, dy: Math.sin((i / n) * Math.PI * 6 + 0.4) * 15.5 }), spires: 21, breakAfter: [11, 22] },
+  { id: 'j09', patternKind: 'rollercoaster', en: 'Treetop Whip', es: 'Látigo de Copas', count: 35, spacing: 49, startY: 50, scaleStart: 0.355, scaleEnd: 0.305, pattern: (i, n) => coasterStep(i, n, 4.5, 17.5, 24, 3.5, 0.3, 0.7), spires: 21, breakAfter: [11, 22] },
+  { id: 'j10', patternKind: 'climb', en: 'Banyan Ascent', es: 'Ascenso del Baniano', count: 35, spacing: 49, startY: 38, scaleStart: 0.35, scaleEnd: 0.30, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 26, dy: i % 7 < 4 ? 14.0 : -14.5 }), spires: 21, breakAfter: [11, 22] },
+  { id: 'j11', patternKind: 'dive', en: 'Waterfall Cascade', es: 'Cascada Selvática', count: 35, spacing: 50, startY: 152, scaleStart: 0.345, scaleEnd: 0.298, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 6) * 26, dy: i < 8 ? -16.0 : i < 16 ? 14.0 : i < 25 ? -14.5 : 13.5 }), spires: 22, breakAfter: [11, 22] },
+  { id: 'j12', patternKind: 's_curve', en: 'Serpent Vines', es: 'Bejucos Serpiente', count: 35, spacing: 49, startY: 56, scaleStart: 0.34, scaleEnd: 0.295, pattern: (i, n) => coasterStep(i, n, 4.0, 16.5, 31, 4.0, 0.7, 0.5), spires: 22, breakAfter: [17] },
+  { id: 'j13', patternKind: 'slalom', en: 'Root Curtain', es: 'Cortina de Raíces', count: 35, spacing: 49, startY: 60, scaleStart: 0.335, scaleEnd: 0.292, pattern: (i, n) => ({ turnDeg: Math.sin(i * 1.1) * 33, dy: Math.cos((i / n) * Math.PI * 8) * 15.5 }), spires: 23, breakAfter: [11, 22] },
+  { id: 'j14', patternKind: 'shrinking', en: 'Strangler Thread', es: 'Hilo Estrangulador', count: 35, spacing: 48, startY: 54, scaleStart: 0.365, scaleEnd: 0.28, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 27, 3.5, 0.4, 1.1), spires: 22, breakAfter: [11, 22] },
+  { id: 'j15', patternKind: 'rollercoaster', en: 'Jaguar Ridge', es: 'Cresta del Jaguar', count: 35, spacing: 49, startY: 48, scaleStart: 0.325, scaleEnd: 0.285, pattern: (i, n) => coasterStep(i, n, 5.0, 18.0, 26, 4.0, 0.2, 0.3), spires: 23, breakAfter: [11, 22] },
+  { id: 'j16', patternKind: 'zigzag', en: 'Thorn Snaps', es: 'Quiebres de Espina', count: 35, spacing: 48, startY: 66, scaleStart: 0.32, scaleEnd: 0.282, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? -39 : 38, dy: Math.sin((i / n) * Math.PI * 8 + 0.5) * 16.0 }), spires: 23, breakAfter: [11, 22] },
+  { id: 'j17', patternKind: 'rollercoaster', en: 'Sky Canopy Drop', es: 'Descenso del Dosel', count: 35, spacing: 49, startY: 112, scaleStart: 0.315, scaleEnd: 0.278, pattern: (i, n) => coasterStep(i, n, 4.5, 18.5, 29, 4.5, Math.PI * 0.7, 0.8), spires: 23, breakAfter: [11, 22] },
+  { id: 'j18', patternKind: 'slalom', en: 'Epiphyte Maze', es: 'Laberinto Aéreo', count: 35, spacing: 48, startY: 58, scaleStart: 0.31, scaleEnd: 0.276, pattern: (i, n) => ({ turnDeg: Math.cos(i * 1.15) * 35, dy: Math.sin((i / n) * Math.PI * 9) * 16.5 }), spires: 24, breakAfter: [11, 22] },
+  { id: 'j19', patternKind: 'shrinking', en: 'Golden Canopy', es: 'Dosel Dorado', count: 35, spacing: 48, startY: 54, scaleStart: 0.31, scaleEnd: 0.273, pattern: (i, n) => coasterStep(i, n, 4.5, 17.5, 32, 4.0, 0.6, 1.4), spires: 24, breakAfter: [11, 22] },
+  { id: 'j20', patternKind: 'rollercoaster', en: 'Crown of the Jungle', es: 'Corona de la Jungla', count: 35, spacing: 49, startY: 56, scaleStart: 0.295, scaleEnd: 0.272, pattern: (i, n) => coasterStep(i, n, 5.0, 19.0, 30, 4.5, 0.1, 0.9), spires: 24, breakAfter: [11, 22] },
+];
+
 const MAP_BLUEPRINTS: Record<RingsMapId, readonly LevelBlueprint[]> = {
   beach: BEACH_BLUEPRINTS,
   ice: ICE_BLUEPRINTS,
   forest: FOREST_BLUEPRINTS,
   fire: FIRE_BLUEPRINTS,
+  caves: CAVES_BLUEPRINTS,
+  jungle: JUNGLE_BLUEPRINTS,
 };
 
 const MAP_SEED_BASE: Record<RingsMapId, number> = {
@@ -194,6 +270,8 @@ const MAP_SEED_BASE: Record<RingsMapId, number> = {
   ice: 0x1ce00000,
   forest: 0xf02e0000,
   fire: 0xf12e0000,
+  caves: 0xca7e0000,
+  jungle: 0x10610000,
 };
 
 function normalize3(v: Vec3): Vec3 {
@@ -231,8 +309,47 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
 
   const centers: Vec3[] = [];
   const radii: number[] = [];
+  const breakPlatforms: RingPlatform[] = [];
+  const breakAfterSet = new Set<number>(bp.breakAfter ?? []);
+  const breakByRing = new Map<number, RingPlatform>();
+  const isCoasterWorld = mapId === 'caves' || mapId === 'jungle';
 
   for (let i = 0; i < bp.count; i++) {
+    const t = bp.count > 1 ? i / (bp.count - 1) : 0;
+    const scale = bp.scaleStart + (bp.scaleEnd - bp.scaleStart) * t;
+    const radius = RING_GEOM.baseRadius * scale;
+
+    if (i > 0 && breakAfterSet.has(i - 1)) {
+      const hr = headingDeg * RAD;
+      const ux = -Math.sin(hr);
+      const uz = Math.cos(hr);
+      const prevR = radii[i - 1];
+      const nearGap = Math.max(12, prevR + 2);
+      const halfWidth = PLATFORM_GEOM.breakHalfWidth;
+      const halfLength = PLATFORM_GEOM.breakHalfLength;
+      const centerDist = nearGap + halfLength;
+      const surfaceY = Math.max(RING_GEOM.waterY + 10, cy - 8);
+      const platCenter: Vec3 = [cx + ux * centerDist, surfaceY, cz + uz * centerDist];
+      const plat: RingPlatform = {
+        kind: 'break',
+        center: platCenter,
+        surfaceY,
+        halfWidth,
+        halfLength,
+        yawDeg: Math.atan2(-ux, uz) / RAD,
+      };
+      breakPlatforms.push(plat);
+      breakByRing.set(i - 1, plat);
+
+      // Launch ring cleanly ahead of the break platform's front edge
+      cx = platCenter[0] + ux * (halfLength + 46);
+      cy = surfaceY + 10;
+      cz = platCenter[2] + uz * (halfLength + 46);
+      centers.push([cx, cy, cz]);
+      radii.push(radius);
+      continue;
+    }
+
     const step = bp.pattern(i, bp.count);
     if (i > 0) headingDeg += step.turnDeg;
     const hr = headingDeg * RAD;
@@ -240,28 +357,45 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     const dx = -Math.sin(hr) * dist;
     const dz = Math.cos(hr) * dist;
     const dy = i === 0 ? Math.max(-2, Math.min(6, step.dy * 0.5)) : step.dy;
+    const floorClear = isCoasterWorld ? 20 : 14;
 
     cx += dx;
-    cy = Math.max(RING_GEOM.waterY + 14, cy + dy);
+    cy = Math.max(RING_GEOM.waterY + floorClear, cy + dy);
     cz += dz;
 
-    const t = bp.count > 1 ? i / (bp.count - 1) : 0;
-    const scale = bp.scaleStart + (bp.scaleEnd - bp.scaleStart) * t;
     centers.push([cx, cy, cz]);
-    radii.push(RING_GEOM.baseRadius * scale);
+    radii.push(radius);
   }
 
   const rings: RingGate[] = centers.map((center, i) => {
-    const prev = i === 0 ? ([0, startSurfaceY + 4, PLATFORM_GEOM.startHalfLength] as Vec3) : centers[i - 1];
+    const breakBefore = i > 0 ? breakByRing.get(i - 1) : undefined;
+    const breakHere = breakByRing.get(i);
+    let prev: Vec3;
+    if (i === 0) {
+      prev = [0, startSurfaceY + 4, PLATFORM_GEOM.startHalfLength];
+    } else if (breakBefore) {
+      const br = breakBefore.yawDeg * RAD;
+      prev = [
+        breakBefore.center[0] - Math.sin(br) * breakBefore.halfLength,
+        breakBefore.surfaceY + 4,
+        breakBefore.center[2] + Math.cos(br) * breakBefore.halfLength,
+      ];
+    } else {
+      prev = centers[i - 1];
+    }
     const next = i + 1 < centers.length ? centers[i + 1] : null;
     const inVec = normalize3([center[0] - prev[0], center[1] - prev[1], center[2] - prev[2]]);
-    const normal = next
-      ? normalize3([
-          inVec[0] + normalize3([next[0] - center[0], next[1] - center[1], next[2] - center[2]])[0],
-          inVec[1] + normalize3([next[0] - center[0], next[1] - center[1], next[2] - center[2]])[1],
-          inVec[2] + normalize3([next[0] - center[0], next[1] - center[1], next[2] - center[2]])[2],
-        ])
-      : inVec;
+    let normal: Vec3;
+    if (breakHere) {
+      // Align exit ring before a break pad straight along the pad centerline for smooth landing or flyover
+      const br = breakHere.yawDeg * RAD;
+      normal = normalize3([-Math.sin(br), 0, Math.cos(br)]);
+    } else if (next) {
+      const outVec = normalize3([next[0] - center[0], next[1] - center[1], next[2] - center[2]]);
+      normal = normalize3([inVec[0] + outVec[0], inVec[1] + outVec[1], inVec[2] + outVec[2]]);
+    } else {
+      normal = inVec;
+    }
     return {
       index: i,
       level: levelNum,
@@ -269,7 +403,7 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
       normal,
       radius: radii[i],
       isCheckpoint: i === centers.length - 1,
-      hasPillar: center[1] < 65,
+      hasPillar: !isCoasterWorld && center[1] < 65,
     };
   });
 
@@ -287,15 +421,15 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
   let centerDist = nearGap + halfLength;
   // A tight spiral can curl back into a long deck. Shorten it until the deck is clear of earlier rings.
   const padHitsRing = (dist: number, len: number) => {
-    const cx = last.center[0] + ux * dist;
-    const cz = last.center[2] + uz * dist;
+    const pcx = last.center[0] + ux * dist;
+    const pcz = last.center[2] + uz * dist;
     const px = -uz;
     const pz = ux;
     for (let i = 0; i < rings.length - 1; i++) {
       const r = rings[i];
       if (r.center[1] - r.radius > endSurfaceY + 12) continue;
-      const dx = r.center[0] - cx;
-      const dz = r.center[2] - cz;
+      const dx = r.center[0] - pcx;
+      const dz = r.center[2] - pcz;
       const lx = dx * px + dz * pz;
       const lz = dx * ux + dz * uz;
       const qx = Math.max(-halfWidth, Math.min(halfWidth, lx));
@@ -323,13 +457,24 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     halfLength,
     yawDeg: endYawDeg,
   };
+  const platforms: readonly RingPlatform[] = [startPlatform, ...breakPlatforms, endPlatform];
   const beaconPos: Vec3 = [endCenter[0], endSurfaceY + 11, endCenter[2]];
 
-  // Themed spire / trunk / sea-stack obstacles placed cleanly off platforms, takeoff, rings, and flight corridors
+  // Themed spire / trunk / stalactite / hanging-vine obstacles placed cleanly off platforms, takeoff, rings, and flight corridors
   const obstacles: IceObstacle[] = [];
   const spireCount = bp.spires ?? 0;
-  const startClearR = Math.hypot(startPlatform.halfWidth, startPlatform.halfLength) + 12;
-  const endClearR = Math.hypot(endPlatform.halfWidth, endPlatform.halfLength) + 12;
+  const platClearances = platforms.map((pl) => ({
+    x: pl.center[0],
+    z: pl.center[2],
+    clearR: Math.hypot(pl.halfWidth, pl.halfLength) + 12,
+  }));
+  const takeoffSegments: readonly [Vec3, Vec3][] = [
+    [spawnPos, rings[0].center],
+    ...Array.from(breakByRing.entries())
+      .filter(([idx]) => idx + 1 < rings.length)
+      .map(([idx, pl]): [Vec3, Vec3] => [pl.center, rings[idx + 1].center]),
+  ];
+
   for (let s = 0; s < spireCount; s++) {
     const segIdx = Math.min(rings.length - 2, Math.max(1, Math.floor(((s + 0.5) / spireCount) * (rings.length - 1))));
     const a = rings[segIdx];
@@ -337,8 +482,17 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     const mid: Vec3 = [(a.center[0] + b.center[0]) * 0.5, (a.center[1] + b.center[1]) * 0.5, (a.center[2] + b.center[2]) * 0.5];
     const px = -a.normal[2], pz = a.normal[0];
     const pl = Math.hypot(px, pz) || 1;
-    const baseRadius = mapId === 'forest' ? 4.4 + rng.range(0, 2.2) : 5.2 + rng.range(0, 3.0);
-    const height = mid[1] + 18 + rng.range(0, 16);
+    // Caves mixes stalactites & stalagmites (~50/50); Jungle is predominantly hanging plants from above (~80%)
+    const hanging = mapId === 'jungle' ? s % 5 !== 0 : mapId === 'caves' ? s % 2 === 1 : false;
+    const baseRadius = hanging
+      ? (mapId === 'jungle' ? 5.0 + rng.range(0, 2.6) : 5.2 + rng.range(0, 2.8))
+      : (mapId === 'forest' || mapId === 'jungle' ? 4.4 + rng.range(0, 2.2) : 5.2 + rng.range(0, 3.0));
+    const segTopY = Math.max(a.center[1], b.center[1]);
+    const segLowY = Math.min(a.center[1], b.center[1]);
+    const topY = hanging ? segTopY + 52 + rng.range(10, 26) : 0;
+    const height = hanging
+      ? Math.max(40, topY - Math.max(RING_GEOM.waterY + 12, segLowY - 12 - rng.range(0, 8)))
+      : mid[1] + 18 + rng.range(0, 16);
     const offset = Math.max(a.radius * 1.25, baseRadius + 11.5);
     const preferred = s % 2 === 0 ? 1 : -1;
 
@@ -347,11 +501,13 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
       const ox = mid[0] + (px / pl) * side * offset;
       const oz = mid[2] + (pz / pl) * side * offset;
 
-      // 1. Never intersect start/end platforms or the launch runway to Ring 0
-      let clear =
-        Math.hypot(ox - startPlatform.center[0], oz - startPlatform.center[2]) >= startClearR + baseRadius &&
-        Math.hypot(ox - endPlatform.center[0], oz - endPlatform.center[2]) >= endClearR + baseRadius &&
-        dist2DSegment(ox, oz, spawnPos[0], spawnPos[2], rings[0].center[0], rings[0].center[2]) >= baseRadius + 14;
+      // 1. Never intersect any platform (start, break, or finish) or any takeoff runway
+      let clear = platClearances.every((pc) => Math.hypot(ox - pc.x, oz - pc.z) >= pc.clearR + baseRadius);
+      if (clear) {
+        for (const [sa, sb] of takeoffSegments) {
+          if (dist2DSegment(ox, oz, sa[0], sa[2], sb[0], sb[2]) < baseRadius + 14) { clear = false; break; }
+        }
+      }
 
       // 2. Never intrude into any ring opening
       if (clear) {
@@ -364,8 +520,13 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
       if (clear) {
         for (let k = 0; k < rings.length - 1; k++) {
           const r0 = rings[k], r1 = rings[k + 1];
-          const minSegY = Math.min(r0.center[1], r1.center[1]) - Math.max(r0.radius, r1.radius) * 0.5;
-          if (minSegY > height + 8) continue;
+          if (hanging) {
+            const maxSegY = Math.max(r0.center[1], r1.center[1]) + Math.max(r0.radius, r1.radius) * 0.5;
+            if (maxSegY < topY - height - 8) continue;
+          } else {
+            const minSegY = Math.min(r0.center[1], r1.center[1]) - Math.max(r0.radius, r1.radius) * 0.5;
+            if (minSegY > height + 8) continue;
+          }
           if (dist2DSegment(ox, oz, r0.center[0], r0.center[2], r1.center[0], r1.center[2]) < baseRadius + 9.0) {
             clear = false;
             break;
@@ -374,28 +535,37 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
       }
 
       if (clear) {
-        obstacles.push({
-          base: [ox, RING_GEOM.waterY, oz],
-          height,
-          baseRadius,
-        });
+        obstacles.push(
+          hanging
+            ? { base: [ox, topY, oz], height, baseRadius, hanging: true }
+            : { base: [ox, RING_GEOM.waterY, oz], height, baseRadius },
+        );
         break;
       }
     }
   }
 
   // Distribute instanced scenic landmarks evenly along the full span, well clear of camera follow radius
-  const propTarget = mapId === 'forest' ? 64 : mapId === 'fire' ? 54 : mapId === 'ice' ? 44 : 38;
+  const propTarget =
+    mapId === 'jungle' ? 28
+      : mapId === 'caves' ? 44
+        : mapId === 'forest' ? 64
+          : mapId === 'fire' ? 54
+            : mapId === 'ice' ? 44
+              : 38;
   const props: WorldProp[] = [];
-  const endClear = Math.hypot(endPlatform.halfWidth, endPlatform.halfLength) + 16;
+  const propPlatClear = platforms.map((pl) => ({
+    x: pl.center[0],
+    z: pl.center[2],
+    clearR: pl.kind === 'start' ? 78 : Math.hypot(pl.halfWidth, pl.halfLength) + 16,
+  }));
   for (let k = 0; k < propTarget; k++) {
     const anchor = rings[Math.floor((k / propTarget) * rings.length)].center;
     const ang = rng.range(0, Math.PI * 2);
-    const dist = rng.range(92, 320);
+    const dist = mapId === 'jungle' ? rng.range(108, 320) : rng.range(92, 320);
     const ix = anchor[0] + Math.cos(ang) * dist;
     const iz = anchor[2] + Math.sin(ang) * dist;
-    let clear = Math.hypot(ix - startPlatform.center[0], iz - startPlatform.center[2]) > 78
-      && Math.hypot(ix - endPlatform.center[0], iz - endPlatform.center[2]) > endClear;
+    let clear = propPlatClear.every((pc) => Math.hypot(ix - pc.x, iz - pc.z) > pc.clearR);
     if (clear) {
       for (const r of rings) {
         if (Math.hypot(ix - r.center[0], iz - r.center[2]) < r.radius + 56) { clear = false; break; }
@@ -405,10 +575,65 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     props.push({
       pos: [ix, RING_GEOM.waterY - 1.5, iz],
       radius: rng.range(14, 48),
-      height: rng.range(20, 92),
+      height: mapId === 'jungle' ? rng.range(18, 66) : rng.range(20, 92),
       yaw: rng.range(0, Math.PI * 2),
       variant: rng.next(),
     });
+  }
+
+  // Overhead hanging scenery for Caves (stalactite ceiling ribs) and Jungle (dense hanging vines & canopy chandeliers)
+  const ceilingTarget = mapId === 'jungle' ? 72 : mapId === 'caves' ? 44 : 0;
+  for (let k = 0; k < ceilingTarget; k++) {
+    const anchor = rings[Math.floor((k / ceilingTarget) * rings.length)].center;
+    const overheadArch = k % 3 === 0;
+    const ang = rng.range(0, Math.PI * 2);
+    const dist = overheadArch ? rng.range(8, 125) : rng.range(72, 260);
+    const ix = anchor[0] + Math.cos(ang) * dist;
+    const iz = anchor[2] + Math.sin(ang) * dist;
+    const radius = overheadArch ? rng.range(24, 52) : rng.range(16, 44);
+    const height = overheadArch ? rng.range(36, 68) : rng.range(42, 96);
+
+    if (overheadArch) {
+      // Positioned high above the local flight corridor so players soar beneath overhanging cavern ceilings / jungle canopy
+      let maxNearY = anchor[1];
+      for (const r of rings) {
+        if (Math.hypot(ix - r.center[0], iz - r.center[2]) < radius + r.radius + 26) {
+          maxNearY = Math.max(maxNearY, r.center[1] + r.radius);
+        }
+      }
+      for (const pl of platforms) {
+        if (Math.hypot(ix - pl.center[0], iz - pl.center[2]) < radius + Math.hypot(pl.halfWidth, pl.halfLength) + 20) {
+          maxNearY = Math.max(maxNearY, pl.surfaceY + 24);
+        }
+      }
+      const topY = maxNearY + height + rng.range(36, 62);
+      props.push({
+        pos: [ix, topY, iz],
+        radius,
+        height,
+        yaw: rng.range(0, Math.PI * 2),
+        variant: rng.next(),
+        hanging: true,
+      });
+    } else {
+      // Flanking hanging curtains / stalactites clear of rings and platforms horizontally
+      let clear = propPlatClear.every((pc) => Math.hypot(ix - pc.x, iz - pc.z) > pc.clearR);
+      if (clear) {
+        for (const r of rings) {
+          if (Math.hypot(ix - r.center[0], iz - r.center[2]) < r.radius + 46) { clear = false; break; }
+        }
+      }
+      if (!clear) continue;
+      const topY = anchor[1] + rng.range(64, 128);
+      props.push({
+        pos: [ix, topY, iz],
+        radius,
+        height,
+        yaw: rng.range(0, Math.PI * 2),
+        variant: rng.next(),
+        hanging: true,
+      });
+    }
   }
 
   return {
@@ -421,7 +646,7 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     spawnYawDeg: 0,
     startPlatform,
     endPlatform,
-    platforms: [startPlatform, endPlatform],
+    platforms,
     rings,
     beaconPos,
     obstacles,
