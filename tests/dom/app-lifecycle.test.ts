@@ -476,6 +476,26 @@ describe('Rings from start to summary', () => {
     expect($('ui').dataset.screen).toBe('menu');
     expect(S.rings.running).toBe(false);
   });
+
+  it('an Endless finish keeps its own best, apart from the level-by-level one, and the summary names the route', async () => {
+    await start();
+    store.prefs.ringsRoute = 'endless';
+    act('menu', 'rings').click();
+    act('overlay', 'rings-go').click();
+    frames.step(3);
+    expect($('hud').querySelector('.rings-clock label')!.textContent).toBe(`${t('rings.map.beach')} · ${t('rings.route.endless')}`);
+
+    ringsEvents = [{ type: 'finish', elapsedSec: 640.5, deaths: 11, mapId: 'beach', mode: 'normal', route: 'endless', ranked: true }];
+    frames.step();
+    expect($('ui').dataset.screen).toBe('summary');
+    const card = $('summary').querySelector('.rings-summary')!;
+    expect(card.querySelector('header .dim')!.textContent).toBe(t('rings.route.endless'));
+    expect(store.ringsBest('normal', 'beach', 'endless')).toMatchObject({ timeSec: 640.5, deaths: 11 });
+    expect(store.ringsBest('normal', 'beach')).toBeUndefined();
+    expect(store.stats.rings['endless:beach']).toBeDefined();
+    act('summary', 'menu').click();
+    expect(act('menu', 'rings').querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${formatRingsTime(640.5)}`);
+  });
 });
 
 describe('Rings arrives after the menu', () => {

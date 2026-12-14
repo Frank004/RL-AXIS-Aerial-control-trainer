@@ -115,7 +115,7 @@ describe('RingsWorld on the Endless route', () => {
     expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: 3 });
   });
 
-  it('after a death, the respawn level is shown whole and nothing else is kept', () => {
+  it('after a death, the respawn level is shown whole and the level behind the pad is brought back, as its gold ring is still solid', () => {
     const course = getEndlessCourse('ice');
     const sim = new RingsSim({ mapId: 'ice', mode: 'normal', route: 'endless', course, flightModel: carried });
     const { world } = makeWorld();
@@ -133,7 +133,8 @@ describe('RingsWorld on the Endless route', () => {
     for (let f = 0; f < TICK_RATE; f++) frame(world, sim, undefined, NEUTRAL); // nothing pressed: the car waits on the pad
     expect(sim.phase).toBe('ready');
     expect(sim.level).toBe(2);
-    expect(world.loaded).toEqual({ levels: [2], complete: 1, pads: 2 });
+    expect(sim.previousLevel).toBe(course[0]);
+    expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: 3 });
   });
 
   it('level by level, one level is in the scene at a time and is built whole', () => {

@@ -550,11 +550,18 @@ export class RingsWorld {
       }
     }
 
+    // The previous level stays while the car leaves the shared pad: its gold ring, right behind,
+    // is still solid in the simulation. After a respawn on that pad it is brought back the same
+    // way, in background steps, so nothing solid is ever invisible.
     const prev = sim.previousLevel;
     if (prev) {
       const prevKey = RingsWorld.keyOf(route, prev);
       const leaving = sim.ringIndex < 1 || platformUnder(sim.state.pos[0], sim.state.pos[2], [lvl.startPlatform]) !== null;
-      if (leaving && this.segments.has(prevKey)) keep.add(prevKey);
+      if (leaving) {
+        keep.add(prevKey);
+        const seg = this.ensureSegment(route, prev, false);
+        for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
+      }
     }
 
     for (const key of this.segments.keys()) if (!keep.has(key)) this.dropSegment(key);
