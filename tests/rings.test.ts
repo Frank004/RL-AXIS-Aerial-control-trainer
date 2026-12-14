@@ -212,11 +212,21 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(angSpd).toBeGreaterThan(6);
   });
 
-  it('applies RocketSim gravity and nose boost, clamped to MAX_SPEED', () => {
+  it('applies RocketSim gravity, air boost, and air throttle, clamped to MAX_SPEED', () => {
     const model = new RocketFlightModel();
     const s = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
     model.step(s, NEUTRAL, [], DT);
     expect(s.vel[1]).toBeCloseTo(-FLIGHT.gravity * DT, 5);
+    expect(s.vel[2]).toBeCloseTo(0, 5);
+
+    const boosted = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    model.step(boosted, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(boosted.vel[1]).toBeCloseTo(-FLIGHT.gravity * DT, 5);
+    expect(boosted.vel[2]).toBeCloseTo(FLIGHT.boostAccelAir * DT, 5);
+
+    const withGas = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    model.step(withGas, { ...NEUTRAL, boost: 1, gas: 1 }, [], DT);
+    expect(withGas.vel[2]).toBeCloseTo((FLIGHT.boostAccelAir + FLIGHT.throttleAirAccel) * DT, 5);
 
     for (let i = 0; i < TICK_RATE * 5; i++) {
       model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);

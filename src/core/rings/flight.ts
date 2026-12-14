@@ -180,7 +180,7 @@ export class RocketFlightModel implements FlightModel {
     if (state.grounded) {
       this.stepGround(state, gas, brake, steer, boost, platforms, dt);
     } else {
-      this.stepAir(state, input, boost, steer, stickY, jumpPressed, dodgeDz, platforms, prevY, dt);
+      this.stepAir(state, input, boost, gas - brake, steer, stickY, jumpPressed, dodgeDz, platforms, prevY, dt);
     }
   }
 
@@ -223,7 +223,7 @@ export class RocketFlightModel implements FlightModel {
     // Throttle, braking, reverse, coasting, and ground boost
     const netDrive = gas - brake;
     if (boost > 0) {
-      vFwd += FLIGHT.boostAccel * boost * dt;
+      vFwd += FLIGHT.boostAccelGround * boost * dt;
     }
     if (netDrive > 0.01) {
       if (vFwd < 0) {
@@ -277,6 +277,7 @@ export class RocketFlightModel implements FlightModel {
     state: FlightState,
     input: FlightInput,
     boost: number,
+    throttle: number,
     steer: number,
     stickY: number,
     jumpPressed: boolean,
@@ -383,14 +384,15 @@ export class RocketFlightModel implements FlightModel {
       stepRotation(state.rot, input.pitch, input.yaw, input.roll, dt);
     }
 
-    // 4. Aerial translation (pure Rocket League gravity + nose-axis boost)
+    // 4. Aerial translation: world gravity, plus nose-axis boost and throttle.
     const q = stateQuat(state.rot);
     const nose = qRotate(q, [0, 0, 1]);
     let [vx, vy, vz] = state.vel;
 
     vy -= FLIGHT.gravity * dt;
-    if (boost > 0) {
-      const dv = FLIGHT.boostAccel * boost * dt;
+    const noseAccel = boost * FLIGHT.boostAccelAir + throttle * FLIGHT.throttleAirAccel;
+    if (noseAccel !== 0) {
+      const dv = noseAccel * dt;
       vx += nose[0] * dv;
       vy += nose[1] * dv;
       vz += nose[2] * dv;

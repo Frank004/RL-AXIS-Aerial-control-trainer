@@ -12,10 +12,14 @@ export const RL_SCALE = 4.26 / 120.507;
 
 /** Rocket League aerial & ground physics constants (RocketSim RLConst.h), in AXIS units. */
 export const FLIGHT = {
-  /** Gravity downward acceleration (650 UU/s²). */
+  /** Gravity downward acceleration (RocketSim `GRAVITY_Z`, 650 UU/s²). */
   gravity: 650 * RL_SCALE,
-  /** Aerial & ground boost thrust along car nose (+Z) (991.666 UU/s²). */
-  boostAccel: 991.666 * RL_SCALE,
+  /** Ground boost thrust along the car nose (RocketSim `BOOST_ACCEL_GROUND`, 2975/3 UU/s²). */
+  boostAccelGround: (2975 / 3) * RL_SCALE,
+  /** Airborne boost thrust along the car nose (RocketSim `BOOST_ACCEL_AIR`, 3175/3 UU/s²). */
+  boostAccelAir: (3175 / 3) * RL_SCALE,
+  /** Throttle acceleration along the nose while airborne (RocketSim `THROTTLE_AIR_ACCEL`, 200/3 UU/s²). */
+  throttleAirAccel: (200 / 3) * RL_SCALE,
   /** Maximum car speed in free flight or boosting on ground (2300 UU/s). */
   maxSpeed: 2300 * RL_SCALE,
 
