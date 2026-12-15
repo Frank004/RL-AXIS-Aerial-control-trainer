@@ -154,7 +154,6 @@ export function speedOf(v: Vec3): number {
 const clamp01 = (v: number) => (v > 1 ? 1 : v < 0 ? 0 : v);
 const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 
-/** Returns the platform directly under horizontal position `(x, z)`, or null if off-deck. */
 /**
  * How fast the car slides sideways over the deck (u/s, >= 0): the part of its ground velocity
  * across its nose. Plain steering leaves none (the tyres take it out every tick); a powerslide does.
@@ -167,6 +166,22 @@ export function sideSpeed(state: FlightState): number {
   return Math.abs((state.vel[0] * -nose[2] + state.vel[2] * nose[0]) / hLen);
 }
 
+/**
+ * How far the front wheels turn at full lock (radians): RocketSim's steer angle for the forward
+ * speed `absFwd` (u/s), opened toward the powerslide angle as the handbrake `hb` in [0, 1] comes on.
+ */
+export function wheelSteerAngle(absFwd: number, hb: number): number {
+  const angle = curveAt(FLIGHT.steerCurve, absFwd);
+  return hb > 0 ? angle + (curveAt(FLIGHT.powerslideSteerCurve, absFwd) - angle) * hb : angle;
+}
+
+/** Forward speed over the ground (u/s): the velocity along the car's nose, negative in reverse. */
+export function forwardSpeed(state: FlightState): number {
+  const nose = qRotate(stateQuat(state.rot), [0, 0, 1]);
+  return state.vel[0] * nose[0] + state.vel[1] * nose[1] + state.vel[2] * nose[2];
+}
+
+/** Returns the platform directly under horizontal position `(x, z)`, or null if off-deck. */
 export function platformUnder(x: number, z: number, platforms: readonly RingPlatform[]): RingPlatform | null {
   for (const p of platforms) {
     const dx = x - p.center[0];
@@ -328,9 +343,7 @@ export class RocketFlightModel implements FlightModel {
     // Steering: the front wheels turn by the angle the speed allows, further with the handbrake,
     // and the car turns about its wheelbase. Reversing turns it the other way, as in the game.
     if (Math.abs(steer) > 1e-3 && Math.abs(vFwd) > 1e-6) {
-      let steerAngle = curveAt(FLIGHT.steerCurve, absFwd);
-      if (hb > 0) steerAngle += (curveAt(FLIGHT.powerslideSteerCurve, absFwd) - steerAngle) * hb;
-      const yawRate = (vFwd * Math.tan(steerAngle * steer)) / FLIGHT.wheelbase;
+      const yawRate = (vFwd * Math.tan(wheelSteerAngle(absFwd, hb) * steer)) / FLIGHT.wheelbase;
       yawDeg += yawRate * DEG * dt;
       hr = yawDeg * RAD;
       fx = -Math.sin(hr);

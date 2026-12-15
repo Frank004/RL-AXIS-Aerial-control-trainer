@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { installPerfProbe } from './perf-probe.ts';
+import { TyreSmoke } from './tyre-smoke.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
@@ -35,6 +36,31 @@ const PATCH = { out: 0xffb238, in: 0x3ddc97 };
 /** With `car`, the pose the ball really meets; without it, the ball rests on a perfect touch. */
 export interface BallView { part: TouchPart; dir: Vec3; car?: Quat }
 
+/** What the player's wheels do this frame (Rings). */
+export interface WheelState {
+  /** Front-wheel angle (radians), positive toward the car's right. */
+  steer: number;
+  /** Forward speed over the ground (u/s), negative in reverse: the wheels roll by it. */
+  speed: number;
+  /** On the deck the wheels roll with the ground; in the air they spin down. */
+  grounded: boolean;
+  /** Smoke from the rear tyres in [0, 1]: how hard they slide sideways. */
+  smoke: number;
+}
+
+/** Every piece of a wheel: the tyre and its `wheel_` details, which all turn about the wheel's centre. */
+const WHEEL_PART = /^wheel/;
+/** The calipers steer with the wheel but do not roll with it. */
+const NO_ROLL = /^wheel_caliper/;
+/**
+ * Most the wheels are drawn rolling in one frame (radians). Past half the gap between spokes (60°
+ * on the six-spoke rim, 72° on the five) they seem to turn backwards, whatever the frame rate.
+ */
+const MAX_ROLL_STEP = 0.4;
+/** A piece of a wheel on the player's model and the turn it was built with. */
+interface WheelPart { node: THREE.Object3D; base: THREE.Quaternion; front: boolean; rolls: boolean }
+const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
+
 export class Scene3D {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -63,6 +89,21 @@ export class Scene3D {
   private middle = {} as Record<CarKind, THREE.Vector3>;
   private hitbox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...HITBOX.max.map((v, i) => v - HITBOX.min[i]))), new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.6 }));
   private tyres: { mesh: THREE.Mesh; front: boolean; base: THREE.Material; lit: THREE.Material }[] = [];
+  /** The player model's wheel pieces, with the turn each was built with. */
+  private wheelParts = {} as Record<CarKind, WheelPart[]>;
+  /** The player model's rear tyres and the wheel radius, for the smoke. */
+  private rearTyres = {} as Record<CarKind, THREE.Object3D[]>;
+  private wheelRadius = {} as Record<CarKind, number>;
+  private wheelsPosed = false;
+  private wheelRoll = 0;
+  private wheelRollRate = 0;
+  private smoke = new TyreSmoke();
+  private smokeAmount = 0;
+  private smokeDt = 0;
+  private smokeAt = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly qSteer = new THREE.Quaternion();
+  private readonly qRoll = new THREE.Quaternion();
+  private readonly vUp = new THREE.Vector3();
   private tyreLit = new THREE.MeshStandardMaterial({ color: PATCH.out, emissive: PATCH.out, emissiveIntensity: 0.55, roughness: 0.6 });
   private tyreLitGhost = new THREE.MeshBasicMaterial({ color: PATCH.out, transparent: true, opacity: 0.75 });
   /** Outline on the player's car: green inside the safe zone, red on a miss. */
@@ -155,7 +196,7 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
-    this.scene.add(this.player, this.ghost, this.ball, this.ballOut);
+    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
     zm.renderOrder = 4;
@@ -245,6 +286,7 @@ export class Scene3D {
     this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     this.middle[kind] = bb.getCenter(new THREE.Vector3());
     this.playerModels[kind] = this.makePlayer(model);
+    this.rigWheels(kind, this.playerModels[kind]);
     this.ghostModels[kind] = this.makeGhost(model);
     // Back-face shell a little larger than the car: it shows only around the silhouette.
     const hull = model.clone(true);
@@ -259,6 +301,71 @@ export class Scene3D {
     this.player.add(this.playerModels[kind], hull);
     this.ghostSolid[kind] = this.makeSolidGhost(model);
     this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
+  }
+
+  /** Find the wheel pieces of the player's model, so they can steer and roll. */
+  private rigWheels(kind: CarKind, m: THREE.Object3D) {
+    const parts: WheelPart[] = [];
+    const rear: THREE.Object3D[] = [];
+    let radius = 0;
+    m.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !WHEEL_PART.test(o.name)) return;
+      const front = o.position.z > 0;
+      parts.push({ node: o, base: o.quaternion.clone(), front, rolls: !NO_ROLL.test(o.name) });
+      if (!TYRE.test(o.name)) return;
+      if (!front) rear.push(o);
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox!;
+      radius = Math.max(radius, (bb.max.y - bb.min.y) / 2);
+    });
+    this.wheelParts[kind] = parts;
+    this.rearTyres[kind] = rear;
+    this.wheelRadius[kind] = radius || 0.4;
+  }
+
+  /**
+   * Turn the front wheels to `w.steer`, roll all four with the speed and let the rear tyres smoke.
+   * Null puts the wheels straight and clears the smoke. `dt` is the time that passed (0 while paused).
+   */
+  setWheels(w: WheelState | null, dt: number) {
+    if (!w) {
+      if (this.wheelsPosed) {
+        for (const k of CAR_KINDS) for (const p of this.wheelParts[k] ?? []) p.node.quaternion.copy(p.base);
+        this.wheelsPosed = false;
+        this.smoke.clear();
+      }
+      this.wheelRoll = this.wheelRollRate = this.smokeAmount = this.smokeDt = 0;
+      return;
+    }
+    const rate = w.grounded ? w.speed / (this.wheelRadius[this.car] ?? 0.4) : this.wheelRollRate * Math.exp(-0.8 * dt);
+    this.wheelRollRate = rate;
+    this.wheelRoll = (this.wheelRoll + Math.max(-MAX_ROLL_STEP, Math.min(MAX_ROLL_STEP, rate * dt))) % (Math.PI * 2);
+    // The car's right is -X, so a turn to the right is a negative turn about +Y.
+    this.qSteer.setFromAxisAngle(AXIS_Y, -w.steer);
+    this.qRoll.setFromAxisAngle(AXIS_X, this.wheelRoll);
+    for (const p of this.wheelParts[this.car] ?? []) {
+      p.node.quaternion.copy(p.base);
+      if (p.rolls) p.node.quaternion.premultiply(this.qRoll);
+      if (p.front) p.node.quaternion.premultiply(this.qSteer);
+    }
+    this.wheelsPosed = true;
+    this.smokeAmount = w.smoke;
+    this.smokeDt = dt;
+  }
+
+  /** Move the smoke on and puff it out under the rear tyres, where the player's car is drawn now. */
+  private stepSmoke() {
+    const tyres = this.rearTyres[this.car] ?? [];
+    if (this.smokeAmount > 0 && tyres.length) {
+      this.player.updateMatrixWorld(true);
+      this.vUp.set(0, 1, 0).applyQuaternion(this.player.quaternion);
+      const r = this.wheelRadius[this.car] ?? 0.4;
+      for (let i = 0; i < Math.min(tyres.length, this.smokeAt.length); i++) {
+        tyres[i].getWorldPosition(this.smokeAt[i]).addScaledVector(this.vUp, -r * 0.75);
+      }
+    }
+    this.smoke.step(this.smokeDt, this.smokeAmount, this.smokeAt, Math.min(tyres.length, this.smokeAt.length));
+    this.smokeDt = 0;
   }
 
   /** Keep a model's tyres at hand so the ones that have to touch the ball can be lit. */
@@ -651,9 +758,15 @@ export class Scene3D {
     }
     r.setViewport(0, 0, w, h); r.setScissor(0, 0, w, h);
     r.clear();
+    // Tyre smoke belongs to the Rings drive only.
+    this.smoke.points.visible = false;
     for (const v of views) {
       if (v.el) continue;
       v.before?.();
+      if (v.cam === 'rings') {
+        this.smoke.setScale(h * pr * 0.5);
+        this.stepSmoke();
+      }
       this.updateView(v.cam);
       const cam = this.view;
       cam.aspect = w / h;

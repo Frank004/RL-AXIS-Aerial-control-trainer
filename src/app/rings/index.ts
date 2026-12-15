@@ -12,10 +12,11 @@
  * coordinator (modes/rings.ts) decides which screen is shown.
  */
 import type * as THREE from 'three';
-import { FLIGHT, RL_SCALE, RingsSim, sideSpeed, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
+import { FLIGHT, RL_SCALE, RingsSim, forwardSpeed, sideSpeed, wheelSteerAngle, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
 import type { Effective } from '../../core/input.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
+import type { WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
@@ -80,6 +81,8 @@ export interface RingsRuntime {
   boosting(): boolean;
   /** Ground driving telemetry for engine audio, or null when airborne / idle. */
   driving(): DriveAudioState | null;
+  /** What the car's wheels do: front-wheel angle, rolling speed and rear-tyre smoke. Null with no run. */
+  wheels(): WheelState | null;
   /** Free the world's own GPU resources and take it out of the scene. Models cached for the session stay. Idempotent. */
   dispose(): void;
 }
@@ -93,7 +96,7 @@ function slideAmount(sideUps: number): number {
   return Math.min(1, Math.max(0, (uu - 60) / (400 - 60)));
 }
 
-interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number }
+interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number }
 
 export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts = {}): RingsRuntime {
   const world: RingsWorldLike = parts.makeWorld ? parts.makeWorld(scene) : new RingsWorld(scene);
@@ -115,7 +118,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
-      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0 };
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0 };
     },
     stop() { ctx = null; },
 
@@ -150,6 +153,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       if (controller.took('ringsReset')) run.sim.triggerReset('manual');
       const dodgeDeadzone = store.profile.dodgeDeadzone;
       run.throttle = Math.max(controls.gas, controls.brake);
+      run.steer = Math.max(-1, Math.min(1, stick.ex));
       run.alpha = run.sim.advance(dt, () => ({
         pitch: stick.pitch,
         yaw: stick.yaw,
@@ -214,6 +218,19 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const speedRatio = Math.min(1, Math.hypot(v[0], v[2]) / FLIGHT.maxThrottleSpeed);
       if (speedRatio < 0.02 && ctx.throttle < 0.05) return null;
       return { active: true, speedRatio, throttle: ctx.throttle, slide: slideAmount(sideSpeed(ctx.sim.state)) };
+    },
+    wheels() {
+      if (!ctx) return null;
+      const s = ctx.sim.state;
+      if (ctx.sim.phase === 'resetting') return { steer: 0, speed: 0, grounded: s.grounded, smoke: 0 };
+      const speed = forwardSpeed(s);
+      // The front wheels show the angle the physics steers by; the rear tyres smoke as the squeal sounds.
+      return {
+        steer: wheelSteerAngle(Math.abs(speed), s.handbrakeVal) * ctx.steer,
+        speed,
+        grounded: s.grounded,
+        smoke: s.grounded && ctx.sim.phase !== 'finished' ? slideAmount(sideSpeed(s)) : 0,
+      };
     },
 
     dispose() {

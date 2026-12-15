@@ -105,6 +105,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     frame(timeSec, dtSec, lowDetail) { return rt ? rt.frame(timeSec, dtSec, lowDetail) : null; },
     boosting() { return !!rt && rt.boosting(); },
     driving(): DriveAudioState | null { return rt ? rt.driving() : null; },
+    wheels() { return rt ? rt.wheels() : null; },
 
     dispose() {
       if (disposed) return;
