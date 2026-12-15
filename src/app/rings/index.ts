@@ -12,7 +12,7 @@
  * coordinator (modes/rings.ts) decides which screen is shown.
  */
 import type * as THREE from 'three';
-import { FLIGHT, RingsSim, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
+import { FLIGHT, RL_SCALE, RingsSim, sideSpeed, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
 import type { Effective } from '../../core/input.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
@@ -82,6 +82,15 @@ export interface RingsRuntime {
   driving(): DriveAudioState | null;
   /** Free the world's own GPU resources and take it out of the scene. Models cached for the session stay. Idempotent. */
   dispose(): void;
+}
+
+/**
+ * Sideways sliding speed (u/s) -> tyre squeal in [0, 1]. Gripping tyres leave no side speed, so only
+ * a powerslide squeals: from 60 UU/s across the nose, fully at 400 UU/s (a full-lock slide near top speed).
+ */
+function slideAmount(sideUps: number): number {
+  const uu = sideUps / RL_SCALE;
+  return Math.min(1, Math.max(0, (uu - 60) / (400 - 60)));
 }
 
 interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number }
@@ -204,7 +213,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const v = ctx.sim.state.vel;
       const speedRatio = Math.min(1, Math.hypot(v[0], v[2]) / FLIGHT.maxThrottleSpeed);
       if (speedRatio < 0.02 && ctx.throttle < 0.05) return null;
-      return { active: true, speedRatio, throttle: ctx.throttle };
+      return { active: true, speedRatio, throttle: ctx.throttle, slide: slideAmount(sideSpeed(ctx.sim.state)) };
     },
 
     dispose() {

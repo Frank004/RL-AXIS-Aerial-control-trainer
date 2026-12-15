@@ -18,6 +18,8 @@ export interface DriveAudioState {
   speedRatio: number;
   /** Normalized gas/brake pressure in [0, 1]. */
   throttle: number;
+  /** How hard the tyres slide sideways in [0, 1] (a powerslide); 0 or absent while they grip. */
+  slide?: number;
 }
 
 export interface DriveVoice {
@@ -135,6 +137,17 @@ export const SYNTH_CONFIG = {
     tireFreqHz: 480,
     tireQ: 1.0,
     tireMaxGain: 0.06,
+    /** Tyre squeal while sliding: the tyre noise through two narrow bands that rise with the slide. */
+    skidLowHz: 1150,
+    skidHighHz: 2450,
+    skidRiseHz: 260,
+    skidLowQ: 7,
+    skidHighQ: 11,
+    /** High: the narrow bands keep only a few percent of the noise, so this sits just over the engine at full slide. */
+    skidMaxGain: 1.2,
+    /** The squeal comes in quickly and lets go a little slower, as tyres regaining grip do. */
+    skidAttackSec: 0.03,
+    skidReleaseSec: 0.09,
     smoothingSec: 0.04,
     fadeOutSec: 0.08,
   },
@@ -314,6 +327,9 @@ interface ActiveDriveGraph {
   tireSrc: AudioBufferSourceNode | null;
   tireFilter: BiquadFilterNode | null;
   tireGain: GainNode | null;
+  skidLow: BiquadFilterNode | null;
+  skidHigh: BiquadFilterNode | null;
+  skidGain: GainNode | null;
 }
 
 /**
@@ -365,6 +381,9 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
     let tireSrc: AudioBufferSourceNode | null = null;
     let tireFilter: BiquadFilterNode | null = null;
     let tireGain: GainNode | null = null;
+    let skidLow: BiquadFilterNode | null = null;
+    let skidHigh: BiquadFilterNode | null = null;
+    let skidGain: GainNode | null = null;
     if (noiseBuf) {
       tireSrc = ctx.createBufferSource();
       tireSrc.buffer = noiseBuf;
@@ -379,9 +398,25 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
       tireFilter.connect(tireGain);
       tireGain.connect(ctx.destination);
       tireSrc.start(t0);
+      // The squeal shares the tyre noise: two narrow bands, silent until the car slides.
+      skidLow = ctx.createBiquadFilter();
+      skidLow.type = 'bandpass';
+      skidLow.frequency.setValueAtTime(c.skidLowHz, t0);
+      skidLow.Q.value = c.skidLowQ;
+      skidHigh = ctx.createBiquadFilter();
+      skidHigh.type = 'bandpass';
+      skidHigh.frequency.setValueAtTime(c.skidHighHz, t0);
+      skidHigh.Q.value = c.skidHighQ;
+      skidGain = ctx.createGain();
+      skidGain.gain.setValueAtTime(0.0001, t0);
+      tireSrc.connect(skidLow);
+      tireSrc.connect(skidHigh);
+      skidLow.connect(skidGain);
+      skidHigh.connect(skidGain);
+      skidGain.connect(ctx.destination);
     }
 
-    graph = { mainOsc, subOsc, overOsc, mainMix, subMix, overMix, filter, engineGain, tireSrc, tireFilter, tireGain };
+    graph = { mainOsc, subOsc, overOsc, mainMix, subMix, overMix, filter, engineGain, tireSrc, tireFilter, tireGain, skidLow, skidHigh, skidGain };
     return graph;
   }
 
@@ -397,6 +432,9 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
       if (g.tireSrc) safeDisconnect(g.tireSrc);
       if (g.tireFilter) safeDisconnect(g.tireFilter);
       if (g.tireGain) safeDisconnect(g.tireGain);
+      if (g.skidLow) safeDisconnect(g.skidLow);
+      if (g.skidHigh) safeDisconnect(g.skidHigh);
+      if (g.skidGain) safeDisconnect(g.skidGain);
     };
 
     if (immediate) {
@@ -416,6 +454,11 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
         g.tireGain.gain.cancelScheduledValues(t0);
         g.tireGain.gain.setValueAtTime(Math.max(0.0001, g.tireGain.gain.value), t0);
         g.tireGain.gain.linearRampToValueAtTime(0.0001, end);
+      }
+      if (g.skidGain) {
+        g.skidGain.gain.cancelScheduledValues(t0);
+        g.skidGain.gain.setValueAtTime(Math.max(0.0001, g.skidGain.gain.value), t0);
+        g.skidGain.gain.linearRampToValueAtTime(0.0001, end);
       }
       g.mainOsc.onended = cleanup;
       const stopAt = end + 0.015;
@@ -460,6 +503,14 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
       g.filter.frequency.setTargetAtTime(cutoff, t0, smooth);
       g.engineGain.gain.setTargetAtTime(eGain, t0, smooth);
       if (g.tireGain) g.tireGain.gain.setTargetAtTime(tGain, t0, smooth);
+      if (g.skidGain && g.skidLow && g.skidHigh) {
+        const slide = clamp01(state.slide ?? 0);
+        const target = Math.max(0.0001, c.skidMaxGain * slide);
+        const rising = target > g.skidGain.gain.value;
+        g.skidGain.gain.setTargetAtTime(target, t0, rising ? c.skidAttackSec : c.skidReleaseSec);
+        g.skidLow.frequency.setTargetAtTime(c.skidLowHz + c.skidRiseHz * slide, t0, smooth);
+        g.skidHigh.frequency.setTargetAtTime(c.skidHighHz + c.skidRiseHz * 2 * slide, t0, smooth);
+      }
     },
 
     stop(immediate = false) {

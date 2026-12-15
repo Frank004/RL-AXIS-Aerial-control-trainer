@@ -155,6 +155,18 @@ const clamp01 = (v: number) => (v > 1 ? 1 : v < 0 ? 0 : v);
 const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 
 /** Returns the platform directly under horizontal position `(x, z)`, or null if off-deck. */
+/**
+ * How fast the car slides sideways over the deck (u/s, >= 0): the part of its ground velocity
+ * across its nose. Plain steering leaves none (the tyres take it out every tick); a powerslide does.
+ */
+export function sideSpeed(state: FlightState): number {
+  const nose = qRotate(stateQuat(state.rot), [0, 0, 1]);
+  const hLen = Math.hypot(nose[0], nose[2]);
+  if (hLen < 1e-4) return 0;
+  // Car right over the ground, perpendicular to the nose's horizontal direction.
+  return Math.abs((state.vel[0] * -nose[2] + state.vel[2] * nose[0]) / hLen);
+}
+
 export function platformUnder(x: number, z: number, platforms: readonly RingPlatform[]): RingPlatform | null {
   for (const p of platforms) {
     const dx = x - p.center[0];
