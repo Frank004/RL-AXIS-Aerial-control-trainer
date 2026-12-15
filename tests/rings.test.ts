@@ -3,6 +3,7 @@ import { BOOST_MIN_TIME } from '../src/core/boost.ts';
 import { DT, MAX_ANG_SPEED, TICK_RATE, stateQuat } from '../src/core/physics.ts';
 import { DEG, angleBetweenDeg, pyrFromQ, qRotate } from '../src/core/math.ts';
 import {
+  BOOST_TANK,
   PLATFORM_GEOM,
   FLIGHT,
   RING_GEOM,
@@ -495,6 +496,42 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(s.boosting).toBe(false);
     expect(s.vel[2]).toBeGreaterThan(0);
   });
+
+  it('with a tank, boost burns 100/3 a second, a dry tank puts the flame out at once (minimum burn or not), and the default tank is infinite', () => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    s.boost = BOOST_TANK.max;
+    for (let i = 0; i < TICK_RATE; i++) model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(s.boost).toBeCloseTo(BOOST_TANK.max - BOOST_TANK.usedPerSecond, 5);
+    expect(s.boosting).toBe(true);
+    let ticks = TICK_RATE;
+    while (s.boosting && ticks < TICK_RATE * 5) { model.step(s, { ...NEUTRAL, boost: 1 }, [], DT); ticks++; }
+    // A full tank is 3 s of flame; the push is still given on the tick that empties it, and the
+    // next tick is out with the button still held.
+    expect(s.boost).toBe(0);
+    expect(Math.abs(ticks - 1 - TICK_RATE * 3)).toBeLessThanOrEqual(1);
+    expect(s.boosting).toBe(false);
+    const vz = s.vel[2];
+    model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(s.boosting).toBe(false);
+    expect(s.vel[2]).toBeLessThanOrEqual(vz + 1e-9); // no push: at the speed cap the fall only rescales the vector
+
+    // Less than a tick's worth left: one tick of flame, then out, inside the 0.1 s minimum burn.
+    s.boost = BOOST_TANK.usedPerSecond * DT * 0.5;
+    model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(s.boosting).toBe(true);
+    expect(s.boost).toBe(0);
+    model.step(s, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(s.boosting).toBe(false);
+    expect(s.boostState.boostingTime).toBe(0);
+
+    // The default state: the unlimited boost never drains.
+    const inf = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    expect(inf.boost).toBe(Infinity);
+    for (let i = 0; i < TICK_RATE * 4; i++) model.step(inf, { ...NEUTRAL, boost: 1 }, [], DT);
+    expect(inf.boost).toBe(Infinity);
+    expect(inf.boosting).toBe(true);
+  });
 });
 
 describe('Hollow-wall ring & hazard collision (LethIceRings TriggerVolume model)', () => {
@@ -644,6 +681,44 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(sim.elapsedSec).toBeGreaterThan(1);
     const events = sim.drainEvents();
     expect(events.some((e) => e.type === 'finish' && e.ranked)).toBe(true);
+  });
+
+  it('with the boost tank on, the car spawns full, every ring refills it, and so does the next level; off, the boost is infinite', () => {
+    const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse(), flightModel: straightFlight, boostTank: true });
+    expect(sim.boostTank).toBe(true);
+    expect(sim.state.boost).toBe(BOOST_TANK.max);
+    expect(sim.boostFrac).toBe(1);
+    sim.state.boost = 10;
+    expect(sim.boostFrac).toBeCloseTo(0.1, 9);
+    const passes = () => sim.drainEvents().filter((e) => e.type === 'ring_pass').length;
+    while (sim.ringIndex === 0 && sim.phase !== 'finished') sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(passes()).toBe(1);
+    expect(sim.state.boost).toBe(BOOST_TANK.max);
+    sim.state.boost = 0;
+    while (!sim.awaitingPad && sim.level === 1) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(passes()).toBe(1);
+    expect(sim.state.boost).toBe(BOOST_TANK.max);
+    sim.state.boost = 0;
+    while (sim.level === 1) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.level).toBe(2);
+    expect(sim.state.boost).toBe(BOOST_TANK.max);
+
+    const plain = new RingsSim({ mode: 'normal', course: makeMiniCourse(), flightModel: straightFlight });
+    expect(plain.boostTank).toBe(false);
+    expect(plain.state.boost).toBe(Infinity);
+    expect(plain.boostFrac).toBe(1);
+  });
+
+  it('with the boost tank on and the real flight model, a second of flame on the start pad burns a third of the tank', () => {
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal', boostTank: true });
+    for (let i = 0; i < TICK_RATE; i++) sim.stepTick({ ...NEUTRAL, boost: 1 });
+    expect(sim.deaths).toBe(0);
+    expect(sim.state.boosting).toBe(true);
+    expect(sim.state.boost).toBeCloseTo(BOOST_TANK.max - BOOST_TANK.usedPerSecond, 4);
+    const inf = new RingsSim({ mapId: 'beach', mode: 'normal' });
+    for (let i = 0; i < TICK_RATE; i++) inf.stepTick({ ...NEUTRAL, boost: 1 });
+    expect(inf.state.boost).toBe(Infinity);
+    expect(inf.state.boosting).toBe(true);
   });
 
   it('keeps flying after the gold ring until the car lands on the pad', () => {

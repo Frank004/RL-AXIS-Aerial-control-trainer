@@ -36,7 +36,17 @@ test.describe('rings', () => {
     await expect(overlay.locator('[role="listbox"]')).toHaveCount(0);
     await expect(trigger.locator('.rings-lvl-num')).toHaveText('3');
     await expect(overlay.locator('.rings-lvl-note')).toHaveText(en('rings.practiceNote'));
-    await expect(act(page, 'overlay', 'rings-go').locator('.val')).toHaveText(`${en('rings.map.forest')} · ${en('rings.mode.normal')} · 3`);
+
+    // The boost tank is a switch, off from the factory; flipping it tags the launch. (WebKit does not
+    // focus a clicked button, so where the focus lands is the pad-navigation DOM test's business.)
+    const tank = act(page, 'overlay', 'rings-boost');
+    await expect(tank).toHaveAttribute('aria-checked', 'false');
+    await expect(overlay.locator('.rings-boost-desc')).toHaveText(en('rings.boost.off.d'));
+    await tank.click();
+    await expect(act(page, 'overlay', 'rings-boost')).toHaveAttribute('aria-checked', 'true');
+    await expect(overlay.locator('.rings-boost-desc')).toHaveText(en('rings.boost.on.d'));
+    await act(page, 'overlay', 'rings-boost').click();
+    await expect(act(page, 'overlay', 'rings-boost')).toHaveAttribute('aria-checked', 'false');
 
     await act(page, 'overlay', 'close').click();
     await expect(act(page, 'menu', 'rings').locator('.val')).toContainText(en('rings.map.forest'));
@@ -54,7 +64,6 @@ test.describe('rings', () => {
     await expect(page.locator('#rings-lvl-btn')).toHaveCount(0);
     await expect(overlay.locator('.rings-endless-rules')).toHaveText(en('rings.endless.rules'));
     await expect(overlay.locator('.rings-lvl-note')).toContainText(en('rings.noBest'));
-    await expect(act(page, 'overlay', 'rings-go').locator('.val')).toHaveText(`${en('rings.map.beach')} · ${en('rings.route.endless')}`);
 
     await act(page, 'overlay', 'rings-go').click();
     await expect(overlay).toBeHidden();

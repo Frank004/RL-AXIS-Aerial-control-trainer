@@ -118,7 +118,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
-      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0 };
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel, boostTank: p.ringsBoostTank }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0 };
     },
     stop() { ctx = null; },
 
@@ -134,6 +134,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         mode: p.ringsMode,
         route: p.ringsRoute,
         startLevel: p.ringsStartLevel,
+        boostTank: p.ringsBoostTank,
         levelPickerOpen: o.levelPickerOpen,
         best: store.ringsBest(p.ringsMode, p.ringsMap, p.ringsRoute),
         backButton: o.backButton,

@@ -198,6 +198,14 @@ unlimited-boost mutator), with RocketSim's 0.1 s minimum burn once started. A fl
 the car, the HUD marks it, the recording keeps it for the review, and since the physics is the
 same, records and top scores count as always.
 
+The Rings setup has one switch, **Boost tank**, off by default. On, the boost is spent as in a
+match (`Car::_UpdateBoost`: 100 boost, a third of it a second, so a full tank is 3 s of flame;
+an empty tank puts the flame out at once, minimum burn or not) and every ring flown through
+refills it to full, as a big pad would. The car spawns with a full tank, and on Endless each pad
+landed on fills it too. A translucent amber wall with a bolt stands in each ring that still holds
+its charge and goes down once the ring is passed; the HUD bar shows what is left. A run with the
+tank shares the map's best times: it can only be slower than the same run with infinite boost.
+
 ## Known limits
 
 - **Not calibrated.** The rotation model is a port checked by reading the source and by analytic

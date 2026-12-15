@@ -151,6 +151,27 @@ describe('RingsWorld on the Endless route', () => {
     expect(world.loaded).toEqual({ levels: [5], complete: 1, pads: 2 });
   });
 
+  it('with the boost tank on, every ring of the level shows its boost wall until it is passed; off, none does', () => {
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal', flightModel: carried, boostTank: true });
+    const { world } = makeWorld();
+    frame(world, sim, sim.currentLevel.spawnPos);
+    const n = sim.currentLevel.rings.length;
+    expect(world.wallsShown(1)).toBe(n);
+    passRing(world, sim, 0);
+    expect(sim.ringIndex).toBe(1);
+    expect(world.wallsShown(1)).toBe(n - 1);
+    // A death brings the level's rings back, walls and all.
+    sim.triggerReset('manual');
+    for (let i = 0; i < TICK_RATE; i++) frame(world, sim, undefined, NEUTRAL);
+    expect(sim.phase).toBe('ready');
+    expect(world.wallsShown(1)).toBe(n);
+
+    const plain = new RingsSim({ mapId: 'beach', mode: 'normal', flightModel: carried });
+    const other = makeWorld().world;
+    frame(other, plain, plain.currentLevel.spawnPos);
+    expect(other.wallsShown(1)).toBe(0);
+  });
+
   it('dispose empties the scene', () => {
     const sim = new RingsSim({ mapId: 'forest', mode: 'normal', route: 'endless', flightModel: carried });
     const { scene, world } = makeWorld();

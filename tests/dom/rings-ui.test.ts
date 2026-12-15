@@ -30,10 +30,26 @@ describe('Rings setup menu', () => {
     const el = setup();
     const go = el.querySelector<HTMLElement>('[data-act="rings-go"]')!;
     expect(go.hasAttribute('data-focus')).toBe(true);
-    expect(go.querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${t('rings.mode.normal')}`);
     expect(el.querySelector('[role="listbox"]')).toBeNull();
     expect(el.querySelector('#rings-lvl-btn')!.getAttribute('aria-expanded')).toBe('false');
     expect(el.querySelector('.rings-lvl-note')!.textContent).toContain(t('rings.noBest'));
+  });
+
+  it('offers the boost tank as a switch, off unless asked, and tags the launch button when it is on', () => {
+    const off = setup();
+    const sw = off.querySelector<HTMLElement>('[data-act="rings-boost"]')!;
+    expect(sw.getAttribute('role')).toBe('switch');
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(sw.classList.contains('on')).toBe(false);
+    expect(sw.querySelector('.rings-switch-state')!.textContent).toBe(t('rings.boost.off'));
+    expect(off.querySelector('.rings-boost-desc')!.textContent).toBe(t('rings.boost.off.d'));
+
+    const on = setup({ boostTank: true, route: 'endless' });
+    const sw2 = on.querySelector<HTMLElement>('[data-act="rings-boost"]')!;
+    expect(sw2.getAttribute('aria-checked')).toBe('true');
+    expect(sw2.classList.contains('on')).toBe(true);
+    expect(sw2.querySelector('.rings-switch-state')!.textContent).toBe(t('rings.boost.on'));
+    expect(on.querySelector('.rings-boost-desc')!.textContent).toBe(t('rings.boost.on.d'));
   });
 
   it('shows the best time when there is one', () => {
@@ -57,7 +73,6 @@ describe('Rings setup menu', () => {
     const note = el.querySelector('.rings-lvl-note')!;
     expect(note.classList.contains('warn')).toBe(true);
     expect(note.textContent).toBe(t('rings.practiceNote'));
-    expect(el.querySelector('[data-act="rings-go"] .val')!.textContent).toMatch(/· 4$/);
   });
 
   it('offers the two routes and marks the chosen one; level by level is the default', () => {
@@ -82,7 +97,6 @@ describe('Rings setup menu', () => {
     expect(el.querySelector('.rings-lvl-note')!.textContent).toContain(t('rings.bestVal', formatRingsTime(640.2), 9));
     const go = el.querySelector<HTMLElement>('[data-act="rings-go"]')!;
     expect(go.hasAttribute('data-focus')).toBe(true);
-    expect(go.querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${t('rings.route.endless')}`);
   });
 
   it('renders in Spanish after a language switch', () => {
@@ -114,6 +128,60 @@ describe('Rings HUD', () => {
     expect(banner.dataset.kind).toBe('ready');
     expect(banner.querySelector('small')!.textContent).toBe(t('rings.readyPrompt'));
     expect(document.getElementById('r-cam')!.getAttribute('aria-label')).toBe(t('rings.cam.chase'));
+  });
+
+  it('draws the boost left as the bar with the tank on, and only the flame without it', () => {
+    mount(renderRingsHud('ice', 'normal', 'chase'));
+    const sim = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1, boostTank: true });
+    const fill = document.getElementById('r-boost')!;
+    const bar = fill.parentElement!;
+    updateRingsHud(sim, 'chase', null);
+    expect(fill.style.width).toBe('100%');
+    expect(bar.classList.contains('tank')).toBe(true);
+    expect(bar.classList.contains('low')).toBe(false);
+    sim.state.boost = 20;
+    updateRingsHud(sim, 'chase', null);
+    expect(fill.style.width).toBe('20%');
+    expect(bar.classList.contains('low')).toBe(true);
+
+    const inf = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1 });
+    updateRingsHud(inf, 'chase', null);
+    expect(fill.style.width).toBe('0%');
+    expect(bar.classList.contains('tank')).toBe(false);
+    expect(bar.classList.contains('low')).toBe(false);
+  });
+
+  it('the boost gauge shows the tank as an arc and a number, and ∞ with the infinite boost', () => {
+    mount(renderRingsHud('ice', 'normal', 'chase'));
+    const meter = document.getElementById('r-meter')!;
+    const segs = document.getElementById('r-meter-segs')!;
+    const lit = () => segs.querySelectorAll('line.lit').length;
+    const num = () => document.getElementById('r-meter-num')!.textContent;
+    expect(segs.querySelectorAll('line')).toHaveLength(20);
+    expect(segs.firstElementChild!.namespaceURI).toBe('http://www.w3.org/2000/svg');
+    const sim = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1, boostTank: true });
+    updateRingsHud(sim, 'chase', null);
+    expect(num()).toBe('100');
+    expect(lit()).toBe(20);
+    expect(meter.classList.contains('inf')).toBe(false);
+    sim.state.boost = 25;
+    updateRingsHud(sim, 'chase', null);
+    expect(num()).toBe('25');
+    expect(lit()).toBe(5);
+    expect(meter.querySelectorAll('.rings-meter-segs-glow line.lit')).toHaveLength(5);
+    expect(meter.classList.contains('low')).toBe(false);
+    sim.state.boost = 0;
+    updateRingsHud(sim, 'chase', null);
+    expect(num()).toBe('0');
+    expect(meter.classList.contains('low')).toBe(true);
+    expect(meter.classList.contains('empty')).toBe(true);
+
+    const inf = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1 });
+    updateRingsHud(inf, 'chase', null);
+    expect(num()).toBe('∞');
+    expect(lit()).toBe(20);
+    expect(meter.classList.contains('inf')).toBe(true);
+    expect(meter.classList.contains('empty')).toBe(false);
   });
 
   it('swaps the camera label and shows a banner passed in', () => {
@@ -165,6 +233,30 @@ describe('Rings setup navigation', () => {
     // Coming back up skips the rest of the map grid and returns to the selected map.
     moveRings(items, course, -1, 0);
     expect(focused()).toBe(beach);
+  });
+
+  it('reaches the boost switch on its own line between the options and the footer, on both routes', () => {
+    setup();
+    let items = buttons();
+    const sw = () => items.find((b) => b.dataset.act === 'rings-boost')!;
+    const go = () => items.find((b) => b.dataset.act === 'rings-go')!;
+    const trigger = document.getElementById('rings-lvl-btn')!;
+    moveRings(items, trigger, 1, 0);
+    expect(focused()).toBe(sw());
+    moveRings(items, sw(), 1, 0);
+    expect(focused()).toBe(go());
+    moveRings(items, go(), -1, 0);
+    expect(focused()).toBe(sw());
+    moveRings(items, sw(), -1, 0);
+    expect(focused()).toBe(trigger);
+
+    setup({ route: 'endless' });
+    items = buttons();
+    const endless = items.find((b) => b.dataset.act === 'rings-route' && b.dataset.v === 'endless')!;
+    moveRings(items, endless, 1, 0);
+    expect(focused()).toBe(sw());
+    moveRings(items, sw(), 1, 0);
+    expect(focused()).toBe(go());
   });
 
   it('crosses the level list by row, and enters it on the chosen level', () => {

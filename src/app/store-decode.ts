@@ -96,6 +96,8 @@ export interface Prefs {
   ringsRoute: RingsRoute;
   ringsCamera: RingsCamera;
   ringsStartLevel: number;
+  /** The boost is spent and refilled at every ring. Off by default: infinite boost. */
+  ringsBoostTank: boolean;
 }
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
 export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
@@ -110,7 +112,7 @@ export const defaultPrefs = (): Prefs => ({
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
-  ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1,
+  ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
@@ -221,6 +223,7 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     ringsRoute: pick(RINGS_ROUTES, get(raw, 'ringsRoute'), d.ringsRoute),
     ringsCamera: pick(RINGS_CAMERAS, get(raw, 'ringsCamera'), d.ringsCamera),
     ringsStartLevel: inRange(startLevel, LIMITS.ringsStartLevel.min, LIMITS.ringsStartLevel.max) && Number.isInteger(startLevel) ? startLevel : d.ringsStartLevel,
+    ringsBoostTank: bool(get(raw, 'ringsBoostTank'), d.ringsBoostTank),
   };
 }
 

@@ -1,7 +1,7 @@
 import { makeBoost, stepBoost, type BoostState } from '../boost.ts';
 import { DEG, RAD, pyrFromQ, qConj, qFromPYR, qMul, qNormalize, qRotate, type Quat, type Vec3 } from '../math.ts';
 import { DT, MAX_ANG_SPEED, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
-import { FLIGHT, curveAt } from './constants.ts';
+import { BOOST_TANK, FLIGHT, curveAt } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 
 /** Instantaneous jump/flip action triggered on a physics tick (for HUD/FX/tests). */
@@ -41,6 +41,11 @@ export interface FlightState {
   boostState: BoostState;
   /** True on ticks where boost is actively firing (held or inside the 0.1 s minimum burn). */
   boosting: boolean;
+  /**
+   * Boost in the tank, 0..`BOOST_TANK.max`, or `Infinity` for the unlimited boost (the default).
+   * As in RocketSim an empty tank stops the flame at once, minimum burn or not.
+   */
+  boost: number;
   /** Most recent jump/flip/landing event from the last tick. */
   lastAction: JumpAction;
   /** Counts the landings since this state was made; a change marks the tick the car touched down on. */
@@ -111,6 +116,7 @@ export function makeFlightState(
     prevJumpDown: false,
     boostState: makeBoost(),
     boosting: false,
+    boost: Infinity,
     lastAction: null,
     landSeq: 0,
     landTilt: [0, 0, 0, 1],
@@ -139,6 +145,7 @@ export function cloneFlightState(s: FlightState): FlightState {
     prevJumpDown: s.prevJumpDown,
     boostState: { boosting: s.boostState.boosting, boostingTime: s.boostState.boostingTime },
     boosting: s.boosting,
+    boost: s.boost,
     lastAction: s.lastAction,
     landSeq: s.landSeq,
     landTilt: [s.landTilt[0], s.landTilt[1], s.landTilt[2], s.landTilt[3]],
@@ -242,9 +249,18 @@ export class RocketFlightModel implements FlightModel {
 
   step(state: FlightState, input: FlightInput, platforms: readonly RingPlatform[] = [], dt: number = DT): void {
     state.lastAction = null;
-    // Reuse main's RocketSim boost firing rule (`BOOST_MIN_TIME = 0.1 s` minimum burn, infinite boost).
+    // Reuse main's RocketSim boost firing rule (`BOOST_MIN_TIME = 0.1 s` minimum burn). With a
+    // tank (`Car::_UpdateBoost`): an empty one puts the flame out at once, and a tick of flame burns
+    // `usedPerSecond * dt`, the push still given on the tick the tank runs dry.
     const boostHeld = clamp01(input.boost) > 0.05;
-    state.boosting = stepBoost(state.boostState, boostHeld, dt);
+    if (state.boost > 0) {
+      state.boosting = stepBoost(state.boostState, boostHeld, dt);
+    } else {
+      state.boostState.boosting = false;
+      state.boostState.boostingTime = 0;
+      state.boosting = false;
+    }
+    if (state.boosting) state.boost = Math.max(0, state.boost - BOOST_TANK.usedPerSecond * dt);
     const boost = state.boosting ? 1 : 0;
     const gas = clamp01(input.gas);
     const brake = clamp01(input.brake);

@@ -34,6 +34,8 @@ interface RingMeshBundle {
   radius: number;
   isCheckpoint: boolean;
   visualState: 'none' | 'passed' | 'active' | 'upcoming';
+  /** The boost wall: a translucent disc across the opening with a bolt, shown with the boost tank on until the ring is passed. */
+  wall: THREE.Group;
 }
 
 /**
@@ -67,6 +69,36 @@ const RING_BATCH = 6;
 const STEPS_PER_FRAME = 1;
 /** On Endless, the next level is prepared once the car is this many rings from the gold one. */
 const PREPARE_AHEAD_RINGS = 3;
+
+/** The boost walls' colour: the HUD's amber, the colour of the boost bar and the flame. */
+const BOOST_WALL_COLOR = 0xffb238;
+/** The bolt's height as a share of the ring's inner radius. */
+const BOOST_BOLT_SCALE = 0.46;
+
+/** A lightning bolt, centred, 1 unit tall, in the plane the discs lie in. Shared by every ring. */
+function makeBoltGeometry(): THREE.ShapeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(0.12, 0.5);
+  s.lineTo(-0.22, -0.02);
+  s.lineTo(-0.02, -0.02);
+  s.lineTo(-0.12, -0.5);
+  s.lineTo(0.22, 0.06);
+  s.lineTo(0.02, 0.06);
+  s.closePath();
+  const g = new THREE.ShapeGeometry(s);
+  g.userData.shared = true;
+  return g;
+}
+
+/** A unit disc, scaled per ring to its opening. Shared by every ring. */
+function makeDiscGeometry(): THREE.CircleGeometry {
+  const g = new THREE.CircleGeometry(1, 40);
+  g.userData.shared = true;
+  return g;
+}
+
+const BOLT_GEOM = makeBoltGeometry();
+const DISC_GEOM = makeDiscGeometry();
 
 /** Rocket League Car Cam / Ring Cam parameters (rigidly anchored to the car, zero position lag). */
 const RL_CAM = {
@@ -124,6 +156,11 @@ export class RingsWorld {
   private occluders: CameraOccluder[] = [];
 
   private activeMap: RingsMapId = 'ice';
+  /** The run spends boost: the rings show their boost walls. Read from the sim each frame. */
+  private boostWalls = false;
+  /** Translucent, drawn after the opaque world and never writing depth, so they cost no sorting trouble. */
+  private wallDiscMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+  private wallBoltMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
   private lowDetail = false;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
@@ -146,6 +183,9 @@ export class RingsWorld {
 
   constructor(private scene: THREE.Scene) {
     this.root.visible = false;
+    // One pair of materials for every boost wall in the world: a dropped level must not dispose them.
+    this.wallDiscMat.userData.shared = true;
+    this.wallBoltMat.userData.shared = true;
     this.buildFloor('ice');
 
     // Single lightweight ambient particle layer (sparkles / snow / fireflies / volcanic embers)
@@ -365,6 +405,24 @@ export class RingsWorld {
     g.add(outer, inner);
     seg.group.add(g);
 
+    // The boost wall: a disc across the opening and a bolt upright in it. Its own group, aimed
+    // along the normal with its up to the world's, so the bolt does not roll with the torus.
+    const wall = new THREE.Group();
+    wall.position.set(...r.center);
+    const up = Math.abs(normal.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    wall.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), normal, up));
+    const opening = Math.max(1, r.radius - tube);
+    const disc = new THREE.Mesh(DISC_GEOM, this.wallDiscMat);
+    disc.scale.setScalar(opening);
+    disc.renderOrder = 1;
+    const bolt = new THREE.Mesh(BOLT_GEOM, this.wallBoltMat);
+    bolt.scale.setScalar(opening * BOOST_BOLT_SCALE);
+    bolt.position.z = 0.05;
+    bolt.renderOrder = 2;
+    wall.add(disc, bolt);
+    wall.visible = this.boostWalls;
+    seg.group.add(wall);
+
     if (r.hasPillar && pillarMat) {
       const bottomY = r.center[1] - r.radius;
       if (bottomY > RING_GEOM.waterY + 1) {
@@ -386,6 +444,7 @@ export class RingsWorld {
       radius: r.radius,
       isCheckpoint: r.isCheckpoint,
       visualState: 'none',
+      wall,
     });
   }
 
@@ -615,7 +674,19 @@ export class RingsWorld {
       if (want === 'active') {
         b.outerMat.emissiveIntensity = 0.55 + pulse * 0.4;
       }
+      // A passed ring has given its charge: its wall is gone until a respawn brings the ring back.
+      b.wall.visible = this.boostWalls && want !== 'passed';
     }
+  }
+
+  /** How many boost walls a segment shows, for tests. */
+  wallsShown(levelNumber: number): number {
+    let n = 0;
+    for (const seg of this.segments.values()) {
+      if (seg.level.number !== levelNumber) continue;
+      for (const b of seg.ringBundles) if (b.wall.visible) n++;
+    }
+    return n;
   }
 
   sync(
@@ -626,6 +697,7 @@ export class RingsWorld {
     dtSec = 1 / 60,
   ): { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number } {
     const lvl = sim.currentLevel;
+    this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
     const th = RINGS_THEMES[lvl.mapId];
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
@@ -831,6 +903,8 @@ export class RingsWorld {
     this.disposed = true;
     this.clearAll();
     disposeObject(this.root);
+    this.wallDiscMat.dispose();
+    this.wallBoltMat.dispose();
     this.floorGrid = null;
     this.root.clear();
     this.scene.remove(this.root);

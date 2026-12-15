@@ -51,7 +51,7 @@ const row = (score: number): BoardEntry => ({ score, waves: 7, level: 'hard', be
 const validPrefs = () => ({
   lang: 'es', car: 'box', level: 'hard', guideMode: 'eval', reducedMotion: true, sound: false, autoAdvance: true, briefDelaySec: 2.5, practiceArrivalSec: 6,
   rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, guidePos: 'left', ballSkin: 'pr',
-  endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20,
+  endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20, ringsBoostTank: true,
 });
 const validProfile = () => ({
   version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, axisX: 2, axisY: 3,
@@ -102,7 +102,7 @@ describe('decodePrefs', () => {
     const bad: Record<string, unknown> = {
       lang: 1, car: 'tank', level: 'insane', guideMode: {}, reducedMotion: 'yes', sound: 'no', autoAdvance: 1, briefDelaySec: '2', practiceArrivalSec: null,
       rolls: 'all', zoneBox: 0, touchGhost: 'false', timerSec: '3', showHitbox: [], guidePos: 'top', ballSkin: 'mx', endlessLives: true,
-      ringsMap: 'moon', ringsMode: 'easy', ringsRoute: 'loop', ringsCamera: 'fps', ringsStartLevel: '5',
+      ringsMap: 'moon', ringsMode: 'easy', ringsRoute: 'loop', ringsCamera: 'fps', ringsStartLevel: '5', ringsBoostTank: 'yes',
     };
     expect(decodePrefs(bad)).toEqual(d);
     for (const k of Object.keys(bad)) { // one bad field at a time: only that one changes

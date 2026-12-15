@@ -46,6 +46,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },
+  'rings-boost': () => { store.prefs.ringsBoostTank = !store.prefs.ringsBoostTank; store.savePrefs(); renderOverlay(); },
   'rings-route': (el) => { const v = choice(el, RINGS_ROUTES); if (!v) return; store.prefs.ringsRoute = v; S.ringsLevelOpen = false; store.savePrefs(); renderOverlay(); },
   'rings-lvl-toggle': () => {
     S.ringsLevelOpen = !S.ringsLevelOpen;
