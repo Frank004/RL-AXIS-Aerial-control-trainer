@@ -411,6 +411,29 @@ describe('createAudio', () => {
     audio.dispose();
   });
 
+  it('squeals the tyres only while the car slides, louder the harder it slides, on the same noise loop', () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx });
+    audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1 });
+    expect(fake.sources).toHaveLength(1); // the squeal shares the tyre noise
+    const skidGain = fake.gains.at(-1)!;
+    expect(skidGain.gain.value).toBeLessThan(0.001); // gripping: silent
+
+    audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1, slide: 0.4 });
+    const part = skidGain.gain.value;
+    expect(part).toBeGreaterThan(0.01);
+    audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1, slide: 1 });
+    expect(skidGain.gain.value).toBeGreaterThan(part);
+
+    audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1, slide: 0 });
+    expect(skidGain.gain.value).toBeLessThan(0.001); // grip back: silent again
+
+    audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1, slide: 1 });
+    audio.setEnabled(false); // sound off stops the squeal with the engine
+    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
+    audio.dispose();
+  });
+
   it('drives continuous engine pitch/filter with speed and throttle, and fades out when stopping or muting', () => {
     const fake = makeFakeAudioContext();
     const audio = createAudio({ createContext: () => fake.ctx });

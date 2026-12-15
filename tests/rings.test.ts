@@ -19,6 +19,7 @@ import {
   type FlightState,
   platformUnder,
   resolveRingImpacts,
+  sideSpeed,
   speedOf,
   type FlightInput,
   type FlightModel,
@@ -407,6 +408,25 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     const nose2 = qRotate(stateQuat(slide.rot), [0, 0, 1]);
     expect(slide.vel[0] * nose2[0] + slide.vel[2] * nose2[2]).toBeLessThan(fwdBefore - FLIGHT.brakeAccel * 0.5 * DT);
     expect(Number.isFinite(vz)).toBe(true);
+  });
+
+  it('sideSpeed reads the slide across the nose: none while gripping, a powerslide\'s worth while drifting', () => {
+    const model = new RocketFlightModel();
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
+    const v = 1000 * RL_SCALE;
+    const grip = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, v], [0, 0, 0, 1], true);
+    const slide = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, v], [0, 0, 0, 1], true);
+    for (let i = 0; i < 60; i++) {
+      model.step(grip, { ...NEUTRAL, gas: 1, steer: 1 }, [wide], DT);
+      model.step(slide, { ...NEUTRAL, gas: 1, steer: 1, handbrake: 1 }, [wide], DT);
+    }
+    expect(sideSpeed(grip) / RL_SCALE).toBeLessThan(5);
+    expect(sideSpeed(slide) / RL_SCALE).toBeGreaterThan(100);
+    // Pure sideways motion of a car facing +Z is all side speed, either way.
+    const across = makeFlightState([0, 0, 0], [-3, 0, 0], [0, 0, 0, 1], true);
+    expect(sideSpeed(across)).toBeCloseTo(3, 9);
+    across.vel[0] = 3;
+    expect(sideSpeed(across)).toBeCloseTo(3, 9);
   });
 
   it('applies RocketSim gravity, air boost, and air throttle, clamped to MAX_SPEED', () => {
