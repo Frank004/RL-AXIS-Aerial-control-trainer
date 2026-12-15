@@ -241,6 +241,28 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(s.vel[1]).toBeGreaterThan(vyBeforeDouble + FLIGHT.jumpImmediateForce * 0.8);
   });
 
+  it('a jump held 0.2 s ends at the RLBot wiki speed: 291.667 + 292 - 8.125 (sticky) - 0.2 s of gravity', () => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, 0], [0, 0, 0, 1], true);
+    for (let i = 0; i < TICK_RATE * 0.2; i++) model.step(s, { ...NEUTRAL, jump: true }, [TEST_PLAT], DT);
+    expect(s.vel[1] / RL_SCALE).toBeCloseTo(875 / 3 + 1460 * 0.2 - 325 * 3 / 120 - 650 * 0.2, 6);
+    // The push has ended: one more tick held only falls.
+    const vy = s.vel[1];
+    model.step(s, { ...NEUTRAL, jump: true }, [TEST_PLAT], DT);
+    expect(s.vel[1]).toBeCloseTo(vy - FLIGHT.gravity * DT, 9);
+  });
+
+  it('a tapped jump still pushes for 3 ticks, at full strength, less the sticky force', () => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, 0], [0, 0, 0, 1], true);
+    model.step(s, { ...NEUTRAL, jump: true }, [TEST_PLAT], DT);
+    model.step(s, NEUTRAL, [TEST_PLAT], DT);
+    model.step(s, NEUTRAL, [TEST_PLAT], DT);
+    expect(s.vel[1] / RL_SCALE).toBeCloseTo(875 / 3 + (1460 - 325 - 650) * 3 / 120, 6);
+    model.step(s, NEUTRAL, [TEST_PLAT], DT);
+    expect(s.vel[1] / RL_SCALE).toBeCloseTo(875 / 3 + (1460 - 325 - 650) * 3 / 120 - 650 / 120, 6);
+  });
+
   it('2nd jump with the controls beyond the dodge deadzone flips the car toward (-pitch, yaw + roll), with impulse and torque', () => {
     const model = new RocketFlightModel();
     const s = makeFlightState([0, 30, 0], [0, -12, 10], [0, 0, 0, 1], false);
@@ -440,6 +462,12 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     model.step(boosted, { ...NEUTRAL, boost: 1 }, [], DT);
     expect(boosted.vel[1]).toBeCloseTo(-FLIGHT.gravity * DT, 5);
     expect(boosted.vel[2]).toBeCloseTo(FLIGHT.boostAccelAir * DT, 5);
+
+    // Reverse throttle in the air pushes toward the tail at half strength (RLBot wiki).
+    const reversing = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
+    model.step(reversing, { ...NEUTRAL, brake: 1 }, [], DT);
+    expect(reversing.vel[2] / RL_SCALE).toBeCloseTo(-(100 / 3) * DT, 6);
+    expect(FLIGHT.throttleAirReverseAccel).toBeCloseTo(FLIGHT.throttleAirAccel / 2, 12);
 
     const withGas = makeFlightState([0, 40, 0], [0, 0, 0], [0, 0, 0, 1], false);
     model.step(withGas, { ...NEUTRAL, boost: 1, gas: 1 }, [], DT);

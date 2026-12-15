@@ -15,6 +15,10 @@ direction, impulse scaling, torque, fall damping, flip cancel and pitch lock). T
 (`SUSPENSION_STIFFNESS`, the front and back force scales, `WHEELS_DAMPING_COMPRESSION`,
 `WHEELS_DAMPING_RELAXATION`, `MAX_SUSPENSION_TRAVEL`, `CAR_MASS_BT`) and from `CAR_AUTOFLIP_TIME`;
 no code was taken, the four springs are reduced to one under the body and one about its tilt.
+In three places the Rings car takes the RLBot wiki's game values instead
+(https://wiki.rlbot.org/botmaking/useful-game-values/): the 1st jump's hold push is 1460 UU/s² and
+at full strength from the first tick, the sticky force (325 UU/s²) pulls the car down for its first
+3 ticks after a jump, and reverse throttle in the air pushes at half the forward 66.667 UU/s².
 
 - Source: https://github.com/ZealanL/RocketSim
 - Commit: `c2baacb8f4b441dd8505e63c2aeb5a1679b60b02`

@@ -227,8 +227,9 @@ function pushAlongUp(state: FlightState, dv: number): void {
  *   full brake against the throttle's direction, coasting brake, the handbrake extending the
  *   steering and letting the car slide; the four wheels' friction reduced to the car's forward and
  *   sideways speed on a flat deck.
- * - **1st Jump**: `_UpdateJump`: an impulse along the car's up, then a push for at least 0.025 s
- *   and while held up to 0.2 s.
+ * - **1st Jump**: `_UpdateJump` with the RLBot wiki's numbers: an impulse along the car's up, then
+ *   a full push for at least 0.025 s and while held up to 0.2 s, less the sticky force for the
+ *   first 3 ticks.
  * - **2nd Jump / Flip**: `_UpdateDoubleJumpOrFlip`: within 1.25 s of the 1st jump ending (or any
  *   time after driving off a ledge), a second press with the controls past the dodge deadzone
  *   flips the car toward `(-pitch, yaw + roll)` with a 500 UU/s impulse scaled by speed, 0.65 s of
@@ -402,12 +403,14 @@ export class RocketFlightModel implements FlightModel {
     prevY: number,
     dt: number,
   ): void {
-    // 1. The 1st jump's push: always for 0.025 s (at 62 %), then while held, up to 0.2 s.
+    // 1. The 1st jump's push: always for 0.025 s, then while held, up to 0.2 s. For the first
+    // 3 ticks the sticky force still pulls the car back toward the deck.
     if (state.jumpHolding) {
-      const t = state.jumpHoldTime;
+      // Half a tick under each limit: the summed ticks miss 0.2 s by a rounding error, which
+      // would otherwise give a 25th tick of push.
+      const t = state.jumpHoldTime + dt / 2;
       if (t < FLIGHT.jumpMinSec || (input.jump && t < FLIGHT.jumpHoldMaxSec)) {
-        const scale = t < FLIGHT.jumpMinSec ? FLIGHT.jumpPreMinScale : 1;
-        pushAlongUp(state, FLIGHT.jumpHoldAccel * scale * dt);
+        pushAlongUp(state, (FLIGHT.jumpHoldAccel - (t < FLIGHT.stickySec ? FLIGHT.stickyAccel : 0)) * dt);
         state.jumpHoldTime += dt;
       } else {
         state.jumpHolding = false;
@@ -462,7 +465,7 @@ export class RocketFlightModel implements FlightModel {
     let [vx, vy, vz] = state.vel;
 
     vy -= FLIGHT.gravity * dt;
-    const noseAccel = boost * FLIGHT.boostAccelAir + throttle * FLIGHT.throttleAirAccel;
+    const noseAccel = boost * FLIGHT.boostAccelAir + throttle * (throttle < 0 ? FLIGHT.throttleAirReverseAccel : FLIGHT.throttleAirAccel);
     if (noseAccel !== 0) {
       const dv = noseAccel * dt;
       vx += nose[0] * dv;

@@ -20,6 +20,8 @@ export const FLIGHT = {
   boostAccelAir: (3175 / 3) * RL_SCALE,
   /** Throttle acceleration along the nose while airborne (RocketSim `THROTTLE_AIR_ACCEL`, 200/3 UU/s²). */
   throttleAirAccel: (200 / 3) * RL_SCALE,
+  /** Reverse throttle in the air pushes half as hard, toward the tail (RLBot wiki, 33.334 UU/s²). */
+  throttleAirReverseAccel: (100 / 3) * RL_SCALE,
   /** Maximum car speed in free flight or boosting on ground (`CAR_MAX_SPEED`, 2300 UU/s). */
   maxSpeed: 2300 * RL_SCALE,
 
@@ -68,12 +70,19 @@ export const FLIGHT = {
   // Jump, double jump, and flip / dodge (RocketSim `Car::_UpdateJump`, `_UpdateDoubleJumpOrFlip`, RLConst.h)
   /** Instantaneous velocity along the car's up on the 1st jump and the double jump (`JUMP_IMMEDIATE_FORCE`, 875/3 UU/s). */
   jumpImmediateForce: (875 / 3) * RL_SCALE,
-  /** Acceleration along the car's up while the 1st jump is held (`JUMP_ACCEL`, 4375/3 UU/s²). */
-  jumpHoldAccel: (4375 / 3) * RL_SCALE,
-  /** The 1st jump always lasts this long, at a reduced push (`JUMP_MIN_TIME`, 0.025 s). */
+  /**
+   * Acceleration along the car's up while the 1st jump is held (RLBot wiki: 1460 UU/s², 292 UU/s
+   * over 0.2 s), at full strength from the first tick.
+   */
+  jumpHoldAccel: 1460 * RL_SCALE,
+  /** The 1st jump always pushes for at least this long: 3 ticks (`JUMP_MIN_TIME`, 0.025 s). */
   jumpMinSec: 0.025,
-  /** Share of the hold push during those first 0.025 s (RocketSim's `JUMP_PRE_MIN_ACCEL_SCALE`). */
-  jumpPreMinScale: 0.62,
+  /**
+   * The sticky force still pulls the car toward the deck, along its down, for its first 3 ticks in
+   * the air after a jump (RLBot wiki: 325 UU/s², 8.125 UU/s in all).
+   */
+  stickyAccel: 325 * RL_SCALE,
+  stickySec: 0.025,
   /** Longest the 1st jump can be held (`JUMP_MAX_TIME`, 0.2 s). */
   jumpHoldMaxSec: 0.2,
   /** Time after the 1st jump ends in which the 2nd jump or flip is available (`DOUBLEJUMP_MAX_DELAY`, 1.25 s). */
