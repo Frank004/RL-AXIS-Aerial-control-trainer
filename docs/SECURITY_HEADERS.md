@@ -39,6 +39,7 @@ Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GL
 | Recurso | Cómo se carga | Evidencia | Directiva |
 |---|---|---|---|
 | 2 scripts (`/assets/index-*.js` y, desde AXIS-07, `/assets/rings-*.js`) | `<script type="module" src>` el primero; el segundo con un único `import()` dinámico del mismo origen (`src/app/rings/lazy.ts`), que Vite envuelve con su ayudante de precarga; la lista de dependencias del chunk está vacía, así que el ayudante no crea ningún `<link rel="modulepreload">` y solo llama a `import()` | `dist/index.html`. Sin scripts inline, sin `new Worker`, sin `WebAssembly`, sin `eval` ni `new Function` en el bundle | `script-src 'self'` |
+| `/_vercel/insights/script.js` (solo en un build de Vercel) | `inject()` de `@vercel/analytics` en `src/main.ts`, cuando `VITE_VERCEL_ANALYTICS` es `1`. El script hace `POST` a `/_vercel/insights/view` | mismo origen; un build local no lo pide | `script-src 'self'`, `connect-src 'self'` |
 | 1 hoja de estilos (`/assets/index-*.css`) | `<link rel="stylesheet">` | `dist/index.html`. No hay elementos `<style>` en el HTML ni creados por código | `style-src 'self'` |
 | Atributos `style="…"` en plantillas o en `index.html` | No hay ninguno. Los cinco que había son clases de `src/style.css` (`.mt-8`, `.mt-14`, `.w-full`, `.span-all`) | `tests/dom/notice.test.ts` falla si reaparece uno en `src/` o en `index.html` | Ninguna: no hay `style-src-attr`; un atributo `style` caería bajo `style-src 'self'` y se rechazaría |
 | Estilos puestos desde código (`el.style.width`, `style.setProperty('--map-accent', …)`, etc.) | CSSOM | `game.ts` (barra de carga), `ui/hud.ts`, `rings/rings-ui.ts` | Ninguna: CSP no restringe el CSSOM |
@@ -61,11 +62,11 @@ APIs del navegador que usa la aplicación: Gamepad (`navigator.getGamepads`, en 
 | Directiva | Por qué |
 |---|---|
 | `default-src 'self'` | Punto de partida del plan: solo el propio origen. Cubre lo no listado (`media-src`, `manifest-src`, …). |
-| `script-src 'self'` | Un único módulo del propio origen. Sin `'unsafe-inline'` ni `'unsafe-eval'`. Prueba: un `<script>` inline no se ejecuta y `eval` / `new Function` lanzan `EvalError` en los tres navegadores. |
+| `script-src 'self'` | Módulos del propio origen, más `/_vercel/insights/script.js` en un despliegue de Vercel. Sin `'unsafe-inline'` ni `'unsafe-eval'`. Prueba: un `<script>` inline no se ejecuta y `eval` / `new Function` lanzan `EvalError` en los tres navegadores. |
 | `style-src 'self'` | Una hoja de estilos propia. Sin `'unsafe-inline'` y sin `style-src-attr`, así que cubre también los atributos `style`. Prueba: un `<style>` inline no se aplica y un atributo `style` se rechaza y se informa. Ver [más abajo](#sin-unsafe-inline-los-estilos-de-las-plantillas-son-clases). |
 | `img-src 'self'` | JPG y SVG propios. Se probó sin `data:` ni `blob:` y no hizo falta ninguno. |
 | `font-src 'self'` | Fuentes empaquetadas. Prueba: las tres familias cargan y ninguna falla. |
-| `connect-src 'self'` | `fetch` de los dos GLB. No hay otra conexión (sin telemetría, sin backend). |
+| `connect-src 'self'` | `fetch` de los dos GLB. En Vercel, el script de analítica también hace `POST` a `/_vercel/insights/view`, en el mismo origen. No hay otro host. |
 | `worker-src 'none'` | No se crea ningún worker. Si AXIS-07 u otra tarea añade uno (por ejemplo un decodificador Draco), esta suite fallará y la directiva deberá abrirse con evidencia. |
 | `frame-src 'none'` | La aplicación no incrusta nada. |
 | `object-src 'none'` | Requisito del plan. Sin plugins. |

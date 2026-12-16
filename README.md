@@ -56,7 +56,9 @@ ones a change must pass.
 ## Deploy
 
 Static site. On Vercel: import the repo, framework preset **Vite**, build `npm run build`,
-output `dist` (already set in `vercel.json`).
+output `dist` (already set in `vercel.json`). A Vercel build sets `VERCEL=1`, and `npm run build`
+copies that into the client so `@vercel/analytics` records the page view. The trainer is one
+URL, so a visit counts once; moving between screens does not.
 
 `vercel.json` also declares the response headers: a Content-Security-Policy limited to the site's
 own origin, no framing, `nosniff`, no referrer and a Permissions-Policy that only keeps the
