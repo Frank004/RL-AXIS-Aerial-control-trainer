@@ -115,6 +115,19 @@ export const FLIGHT = {
   defaultDodgeDeadzone: 0.5,
 } as const;
 
+/**
+ * The boost tank, for the Rings option that spends boost and refills it at every ring (RocketSim
+ * `RLConst.h` and `Car::_UpdateBoost`, commit c2baacb8). With the option off the tank is infinite.
+ */
+export const BOOST_TANK = {
+  /** A full tank (`BOOST_MAX`). The car spawns with a full tank here, not the match's 33. */
+  max: 100,
+  /** Boost burnt per second while the flame is on (`BOOST_USED_PER_SECOND`, 100/3): a tank lasts 3 s. */
+  usedPerSecond: 100 / 3,
+  /** What a ring gives back: a big pad's worth (`BoostPads::BOOST_AMOUNT_BIG`), i.e. a full tank. */
+  ringRefill: 100,
+} as const;
+
 /** Linear interpolation on one of RocketSim's `LinearPieceCurve`s, flat beyond its ends. */
 export function curveAt(curve: readonly (readonly [number, number])[], x: number): number {
   if (x <= curve[0][0]) return curve[0][1];

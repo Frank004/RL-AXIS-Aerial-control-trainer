@@ -2,6 +2,7 @@ import { RAD, qFromPYR, type Vec3 } from '../math.ts';
 import { DT, TICK_RATE } from '../physics.ts';
 import { evaluateStep, resolveRingImpacts, type ResetReason } from './collision.ts';
 import {
+  BOOST_TANK,
   PLATFORM_GEOM,
   RESET_DELAY_SEC,
   type RingsMapId,
@@ -41,6 +42,11 @@ export interface RingsConfig {
   startLevel?: number;
   course?: readonly RingsLevel[];
   flightModel?: FlightModel;
+  /**
+   * Boost tank on: the boost is spent (a tank lasts 3 s) and every ring passed refills it. Off (the
+   * default) the boost is infinite, as in the Rings maps' unlimited-boost mutator.
+   */
+  boostTank?: boolean;
 }
 
 /**
@@ -70,6 +76,8 @@ export class RingsSim {
   readonly route: RingsRoute;
   readonly course: readonly RingsLevel[];
   readonly flight: FlightModel;
+  /** The boost is spent and refilled at every ring (see `RingsConfig.boostTank`). */
+  readonly boostTank: boolean;
 
   /** Ranked runs start at Level 1 with no mid-run level skips. */
   ranked: boolean;
@@ -101,6 +109,7 @@ export class RingsSim {
     this.route = cfg.route ?? 'course';
     this.course = cfg.course ?? (this.route === 'endless' ? getEndlessCourse(this.mapId) : getRingsCourse(this.mapId));
     this.flight = cfg.flightModel ?? new RocketFlightModel();
+    this.boostTank = !!cfg.boostTank;
     const start = Math.max(1, Math.min(this.course.length, cfg.startLevel ?? 1));
     this.level = start;
     this.ranked = start === 1;
@@ -136,6 +145,16 @@ export class RingsSim {
     return speedOf(this.state.vel);
   }
 
+  /** Boost left in the tank as a share of a full one, in [0, 1]; always 1 with the infinite boost. */
+  get boostFrac(): number {
+    return this.boostTank ? Math.max(0, Math.min(1, this.state.boost / BOOST_TANK.max)) : 1;
+  }
+
+  /** A full tank on spawn, and what a ring gives back (a big pad's worth). */
+  private refillBoost(): void {
+    this.state.boost = this.boostTank ? BOOST_TANK.max : Infinity;
+  }
+
   /** Drain queued gameplay events (ring passes, level clears, jump/flip actions, deaths, victory). */
   drainEvents(): RingsEvent[] {
     if (!this.pendingEvents.length) return [];
@@ -151,6 +170,7 @@ export class RingsSim {
     const lvl = this.currentLevel;
     const q = qFromPYR(0, lvl.spawnYawDeg, 0);
     this.state = makeFlightState(lvl.spawnPos, [0, 0, 0], q, true);
+    this.refillBoost();
     this.prev = cloneFlightState(this.state);
     this.phase = 'ready';
     // A shared pad has no start line: a run resumed from one is already past it.
@@ -273,6 +293,7 @@ export class RingsSim {
 
     if (hit.kind === 'pass') {
       this.ringsPassed++;
+      this.refillBoost();
       this.pendingEvents.push({
         type: 'ring_pass',
         level: this.level,
@@ -328,7 +349,8 @@ export class RingsSim {
         nextLevel: this.level,
         title: nextLvl.title,
       });
-      if (this.route === 'endless') this.ringIndex = 0;
+      // On Endless the car goes on from the pad: a full tank there, as on any start.
+      if (this.route === 'endless') { this.ringIndex = 0; this.refillBoost(); }
       else this.spawnAtLevel(this.level);
       return;
     }

@@ -229,12 +229,34 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-lvl { color: var(--ghost); }
 .rings-boost-bar { height: 5px; background: rgba(19, 26, 51, .85); border: 1px solid rgba(79, 227, 255, .28); }
 .rings-boost-bar i { background: linear-gradient(90deg, var(--amber), #ff6a2b); transition: width .05s linear; }
+.rings-boost-bar.tank { border-color: rgba(255, 178, 56, .45); }
+.rings-boost-bar.tank.low i { background: #ff4d6d; }
 .rings-submeta { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
 .rings-title-pill { padding: 3px 10px; border-radius: 4px; background: rgba(11, 26, 46, .78); border: 1px solid rgba(79, 227, 255, .38); font: 600 14px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-flip-pill { padding: 3px 9px; border-radius: 4px; background: rgba(19, 26, 51, .78); border: 1px solid var(--line); font: 600 12px var(--mono); color: var(--dim); white-space: nowrap; flex: none; }
 .rings-flip-pill[data-state="ground"] { border-color: var(--pass); color: var(--pass); }
 .rings-flip-pill[data-state="ready"] { border-color: var(--ghost); color: var(--ghost); }
 .rings-flip-pill[data-state="active"] { border-color: var(--amber); color: var(--amber); background: rgba(255, 178, 56, .16); }
+/* Boost gauge: a glass dial with a 270° arc, open at the bottom, that drains with the tank */
+.rings-boost-meter { position: absolute; right: max(18px, var(--sar)); bottom: max(22px, calc(var(--sab) + 14px)); width: 112px; height: 112px; display: grid; place-items: center; pointer-events: none; color: var(--ink); border-radius: 50%; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(79, 227, 255, .08); }
+.rings-boost-meter svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rings-meter-bezel { fill: rgba(10, 14, 28, .55); stroke: rgba(79, 227, 255, .22); stroke-width: .8; }
+.rings-meter-face { fill: rgba(13, 18, 38, .8); stroke: rgba(255, 255, 255, .06); stroke-width: .6; }
+/* the bars: each carries its own colour as a stroke attribute; unlit ones are dimmed, lit ones full and glowing */
+.rings-meter-segs line { fill: none; stroke-width: 3.4; stroke-linecap: round; opacity: .14; transition: opacity .08s linear; }
+.rings-meter-segs line.lit { opacity: 1; }
+.rings-meter-segs-glow line { stroke-width: 5; opacity: 0; filter: url(#r-meter-glow); }
+.rings-meter-segs-glow line.lit { opacity: .35; }
+.rings-boost-meter b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px var(--display); line-height: 1; letter-spacing: .01em; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px rgba(0, 0, 0, .6); transition: color .15s, text-shadow .15s; }
+.rings-boost-meter label { position: absolute; left: 0; right: 0; bottom: 9px; text-align: center; font: 600 8px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+.rings-boost-meter.on b { color: #ffd27a; text-shadow: 0 0 14px rgba(255, 178, 56, .85), 0 2px 10px rgba(0, 0, 0, .6); }
+.rings-boost-meter.on .rings-meter-segs-glow line.lit { opacity: .8; }
+.rings-boost-meter.empty b { color: #ff6a80; animation: meter-blink 1s steps(2, start) infinite; }
+.rings-boost-meter.empty .rings-meter-bezel { stroke: rgba(255, 77, 109, .5); }
+.rings-boost-meter.inf b { font-size: 36px; }
+.rings-boost-meter.inf .rings-meter-segs line.lit { opacity: .5; }
+.rings-boost-meter.inf.on .rings-meter-segs line.lit { opacity: 1; }
+@keyframes meter-blink { to { opacity: .55; } }
 .rings-banner { width: min(92vw, 620px); pointer-events: none; }
 .rings-banner small { letter-spacing: .12em; margin-top: 4px; line-height: 1.35; }
 .rings-banner[data-kind="ready"] { top: auto; bottom: max(26px, calc(var(--sab) + 18px)); padding: 10px 18px; border-radius: 8px; background: rgba(10, 14, 28, .78); border: 1px solid rgba(79, 227, 255, .3); backdrop-filter: blur(4px); font-size: 26px; letter-spacing: .08em; text-shadow: none; }
@@ -260,8 +282,17 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-options { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; padding-top: 14px; border-top: 1px solid rgba(44, 55, 101, .5); }
 .rings-opt { min-width: 0; display: grid; gap: 0; }
 .rings-opt .msg { margin: 8px 0 0; line-height: 1.4; }
-.rings-opt-route, .rings-opt-endless { grid-column: 1 / -1; }
+.rings-opt-route, .rings-opt-endless, .rings-opt-boost { grid-column: 1 / -1; }
 .rings-endless-rules { color: var(--ink); }
+.rings-opt-boost { padding-top: 12px; border-top: 1px solid rgba(44, 55, 101, .5); }
+.rings-switch { width: 100%; min-width: 0; padding: 9px 12px; gap: 12px; justify-content: flex-start; }
+.rings-switch-track { flex: none; position: relative; width: 38px; height: 20px; border-radius: 99px; background: rgba(19, 26, 51, .95); border: 1px solid var(--line); transition: background .15s, border-color .15s; }
+.rings-switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
+.rings-switch.on .rings-switch-track { background: rgba(255, 178, 56, .22); border-color: var(--amber); }
+.rings-switch.on .rings-switch-knob { transform: translateX(18px); background: var(--amber); }
+.rings-switch-name { flex: 1 1 auto; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-switch.on .rings-switch-state { color: var(--amber); }
+.rings-boost-desc { color: var(--ink); }
 .rings-lvl-trigger { width: 100%; min-width: 0; padding: 10px 12px; gap: 10px; }
 .rings-lvl-cur { display: flex; align-items: baseline; gap: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-lvl-chev { flex: none; color: var(--ghost); }
@@ -270,7 +301,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-lvl-num { color: var(--ghost); min-width: 18px; flex: none; }
 .rings-lvl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-controls-msg { margin: 0; }
-.rings-launch-btn { flex: 0 1 340px; gap: 18px; justify-content: space-between; font-weight: 700; padding: 13px 18px; font-size: 16px; }
+.rings-launch-btn { flex: 0 1 300px; justify-content: center; font-weight: 700; padding: 13px 18px; font-size: 16px; }
 .rings-clock b.held { opacity: .55; }
 .rings-setup-foot { position: sticky; bottom: -24px; z-index: 2; margin: 4px -24px -24px; padding: 12px 24px; background: var(--hull); border-top: 1px solid rgba(44, 55, 101, .6); display: flex; gap: 10px; align-items: center; }
 .rings-controls-btn { flex: 0 0 auto; justify-content: center; margin-right: auto; }
@@ -359,7 +390,6 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-setup-foot .rings-launch-btn { order: 0; }
   .rings-controls-btn { margin-right: 0; }
   .rings-launch-btn { flex: 1 1 auto; padding: 12px 14px; justify-content: center; white-space: nowrap; }
-  .rings-launch-btn .val { display: none; }
   .rings-setup header { top: -16px; margin: -16px -16px 0; padding: 12px 16px 8px; }
   .rings-setup-foot { bottom: -16px; margin: 2px -16px -16px; padding: 10px 16px max(10px, var(--sab)); }
   .rings-setup-foot .rings-btn-full { display: none; }
@@ -381,6 +411,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-banner { top: max(138px, calc(var(--sat) + 128px)); width: min(92vw, 440px); font-size: 26px; letter-spacing: .08em; }
   .rings-banner small { font-size: 13px; letter-spacing: .08em; }
   .rings-banner[data-kind="ready"] { top: auto; bottom: max(18px, calc(var(--sab) + 12px)); padding: 8px 14px; font-size: 20px; }
+  .rings-boost-meter { width: 76px; height: 76px; right: max(10px, var(--sar)); bottom: max(12px, calc(var(--sab) + 8px)); }
+  .rings-boost-meter b { font-size: 22px; }
+  .rings-boost-meter.inf b { font-size: 26px; }
+  .rings-boost-meter label { font-size: 7px; bottom: 6px; }
   .rings-banner[data-kind="ready"] small { font-size: 12.5px; }
   .rings-summary-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
   .rings-summary-tiles .rings-tile-hero { grid-column: 1 / -1; text-align: center; }
@@ -493,6 +527,11 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .pad canvas { width: 68px; height: 68px; } .pad .text { min-height: 40px; }
   .rings-clock b { font-size: 19px; }
   .rings-submeta, .rings-banner[data-kind="ready"] { bottom: max(4px, var(--sab)); }
+  /* the ready banner takes the bottom-right corner here: the gauge moves to the bottom-left */
+  .rings-boost-meter { width: 58px; height: 58px; right: auto; left: max(10px, var(--sal)); bottom: max(6px, var(--sab)); }
+  .rings-boost-meter b { font-size: 17px; }
+  .rings-boost-meter.inf b { font-size: 20px; }
+  .rings-boost-meter label { font-size: 6px; bottom: 4px; }
 }
 
 /* fingers, not pointers: bigger targets, no sticky hover or focus ring after a tap, no zoom on inputs */
@@ -538,7 +577,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .enter .card { animation: settle .4s var(--ease-out) backwards; }
 .enter .card .tile { animation: rise .36s var(--ease-out) backwards; animation-delay: calc(120ms + var(--i, 0) * 40ms); }
 .enter .card .tile:nth-child(2) { --i: 1; } .enter .card .tile:nth-child(3) { --i: 2; } .enter .card .tile:nth-child(4) { --i: 3; } .enter .card .tile:nth-child(5) { --i: 4; } .enter .card .tile:nth-child(6) { --i: 5; }
-@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .rings-map-btn, .rings-map-shot img { transition: none; } .rings-map-btn:hover, .rings-map-btn.sel .rings-map-shot img { transform: none; } .badge-new { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .rings-boost-meter.empty b { animation: none; } .rings-map-btn, .rings-map-shot img { transition: none; } .rings-map-btn:hover, .rings-map-btn.sel .rings-map-shot img { transform: none; } .badge-new { animation: none; } }
 
 .vp { overflow: hidden; }
 .vp canvas { width: 100%; height: 100%; display: block; }

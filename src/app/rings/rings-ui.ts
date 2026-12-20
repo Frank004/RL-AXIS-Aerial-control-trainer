@@ -24,6 +24,8 @@ export interface RingsSetupOpts {
   /** Level by level, or Endless. Defaults to level by level. */
   route?: RingsRoute;
   startLevel: number;
+  /** The boost tank option: spend boost, refill at every ring. Off by default. */
+  boostTank?: boolean;
   levelPickerOpen?: boolean;
   /** The best time of the chosen map on the chosen route. */
   best: RingsBest | undefined;
@@ -53,6 +55,14 @@ const MAP_SHOT: Record<RingsMapId, string> = {
 };
 
 const MAX_TIER = RINGS_MAPS.length;
+/**
+ * The boost gauge: bars in a circle over 270° of the dial, open at the bottom, that light up from
+ * orange to green as the tank fills and grow along the way. Radii in the 100-unit viewBox.
+ */
+const METER_SEGS = 20;
+const METER_SEG_IN = 33;
+const METER_SEG_MIN = 5;
+const METER_SEG_MAX = 11;
 const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(MAX_TIER - n);
 
 const isTouchOnly = () =>
@@ -90,6 +100,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
   const course = getRingsCourse(o.mapId);
   const currentLvl = course[Math.max(0, Math.min(course.length - 1, o.startLevel - 1))];
   const pickerOpen = !endless && !!o.levelPickerOpen;
+  const tank = !!o.boostTank;
   const bestLine = o.best
     ? t('rings.bestVal', formatRingsTime(o.best.timeSec), o.best.deaths)
     : t('rings.noBest');
@@ -168,12 +179,21 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
       })}
     </div>` : ''}
 
+    <section class="rings-opt rings-opt-boost">
+      <h3 id="rings-boost-label">${t('rings.boost.title')}</h3>
+      <button class="btn rings-switch${tank ? ' on' : ''}" role="switch" aria-checked="${tank}" data-act="rings-boost" aria-labelledby="rings-boost-label rings-boost-name">
+        <span class="rings-switch-track" aria-hidden="true"><span class="rings-switch-knob"></span></span>
+        <span class="rings-switch-name" id="rings-boost-name">${t('rings.boost.tank')}</span>
+        <span class="val rings-switch-state">${t(tank ? 'rings.boost.on' : 'rings.boost.off')}</span>
+      </button>
+      <p class="msg rings-boost-desc">${t(tank ? 'rings.boost.on.d' : 'rings.boost.off.d')}</p>
+    </section>
+
     ${controlsSummary()}
 
     <footer class="rings-setup-foot">
       <button class="btn primary rings-launch-btn" data-act="rings-go" ?data-focus="${!pickerOpen}">
         <span>${t('rings.launch')}</span>
-        <span class="val">${ringsRunLabel(o.mapId, o.mode, route)}${!endless && o.startLevel > 1 ? ` · ${currentLvl.number}` : ''}</span>
       </button>
       <button class="btn rings-controls-btn" data-act="rings-controls">
         <span class="rings-btn-full">${t('rings.remapControls')}</span>
@@ -220,9 +240,35 @@ export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCam
       <span id="r-flip" class="rings-flip-pill"></span>
     </div>
   </div>
-  <div class="banner rings-banner" id="r-banner" hidden></div>`;
+  <div class="banner rings-banner" id="r-banner" hidden></div>
+  <div class="rings-boost-meter" id="r-meter">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <filter id="r-meter-glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6"/></filter>
+      </defs>
+      <circle class="rings-meter-bezel" cx="50" cy="50" r="48"/>
+      <circle class="rings-meter-face" cx="50" cy="50" r="45"/>
+      <g class="rings-meter-segs rings-meter-segs-glow"></g>
+      <g class="rings-meter-segs" id="r-meter-segs"></g>
+    </svg>
+    <b id="r-meter-num" class="num">100</b>
+    <label>${t('hud.boost')}</label>
+  </div>`;
   view.querySelector<HTMLElement>('#r-level')!.style.color = accent;
   view.querySelector<HTMLElement>('#r-title')!.style.borderColor = `${accent}66`;
+  // The dial's bars are made in the SVG namespace: a nested template would make HTML `line`s, which
+  // the SVG does not draw. Two copies: one blurred behind for the glow, one sharp on top.
+  for (const group of view.querySelectorAll('.rings-meter-segs')) {
+    for (let i = 0; i < METER_SEGS; i++) {
+      const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      const grow = i / (METER_SEGS - 1);
+      l.setAttribute('x1', '50'); l.setAttribute('y1', String(50 - METER_SEG_IN));
+      l.setAttribute('x2', '50'); l.setAttribute('y2', String(50 - METER_SEG_IN - METER_SEG_MIN - (METER_SEG_MAX - METER_SEG_MIN) * grow));
+      l.setAttribute('transform', `rotate(${-135 + (270 * (i + 0.5)) / METER_SEGS} 50 50)`);
+      l.setAttribute('stroke', `hsl(${Math.round(18 + grow * 112)} 95% ${Math.round(56 - grow * 8)}%)`);
+      group.appendChild(l);
+    }
+  }
   return view;
 }
 
@@ -289,9 +335,33 @@ export function updateRingsHud(
     flipEl.dataset.state = fState;
   }
 
+  // With the tank the bar is the boost left; with the infinite boost it only marks the flame.
   const boostBar = document.getElementById('r-boost');
   if (boostBar) {
-    boostBar.style.width = sim.state.boosting ? '100%' : '0%';
+    const frac = sim.boostTank ? sim.boostFrac : sim.state.boosting ? 1 : 0;
+    boostBar.style.width = `${Math.round(frac * 1000) / 10}%`;
+    const bar = boostBar.parentElement;
+    if (bar) {
+      bar.classList.toggle('tank', sim.boostTank);
+      bar.classList.toggle('low', sim.boostTank && frac < 0.25);
+    }
+  }
+
+  // The gauge: the arc is what is left in the tank (always full with the infinite boost), the
+  // number the boost in it, and it lights up while the flame is on.
+  const meter = document.getElementById('r-meter');
+  if (meter) {
+    const frac = sim.boostFrac;
+    const flame = sim.phase !== 'resetting' && sim.state.boosting;
+    const lit = Math.round(METER_SEGS * frac);
+    for (const group of meter.querySelectorAll('.rings-meter-segs')) {
+      group.childNodes.forEach((n, i) => { if (n instanceof Element) n.classList.toggle('lit', i < lit); });
+    }
+    set('r-meter-num', sim.boostTank ? String(Math.round(sim.state.boost)) : '∞');
+    meter.classList.toggle('on', flame);
+    meter.classList.toggle('low', sim.boostTank && frac < 0.25);
+    meter.classList.toggle('empty', sim.boostTank && sim.state.boost <= 0);
+    meter.classList.toggle('inf', !sim.boostTank);
   }
 
   const bEl = document.getElementById('r-banner');
