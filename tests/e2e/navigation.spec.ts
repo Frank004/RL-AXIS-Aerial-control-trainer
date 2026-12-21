@@ -91,7 +91,7 @@ test.describe('navigation between screens', () => {
   });
 
   test('a setting chosen in the menu survives a reload', async ({ page }) => {
-    await expect(act(page, 'menu', 'start').locator('.val')).toContainText(en('level.easy'));
+    await expect(page.locator('#menu .meta')).toContainText(`${en('level.easy')} · ${en('mode.learn')}`);
     await act(page, 'menu', 'settings').click();
     await act(page, 'overlay', 'set-level', 'medium').click();
     await expect(act(page, 'overlay', 'set-level', 'medium')).toHaveClass(/\bsel\b/);
@@ -99,10 +99,10 @@ test.describe('navigation between screens', () => {
     await expect(act(page, 'overlay', 'set-mode', 'eval')).toHaveClass(/\bsel\b/);
     await act(page, 'overlay', 'close').click();
     const summary = `${en('level.medium')} · ${en('mode.eval')}`;
-    await expect(act(page, 'menu', 'start').locator('.val')).toHaveText(summary);
+    await expect(page.locator('#menu .meta')).toContainText(summary);
     await page.reload();
     await expect(page.locator('#menu')).toBeVisible();
-    await expect(act(page, 'menu', 'start').locator('.val')).toHaveText(summary);
+    await expect(page.locator('#menu .meta')).toContainText(summary);
   });
 
   test('settings stack on top of the pause overlay and unwind one level at a time', async ({ page }) => {

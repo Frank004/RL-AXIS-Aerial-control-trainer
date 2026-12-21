@@ -14,7 +14,6 @@ import { t, fmt, getLang, type Key } from './i18n.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG } from '../core/scoring.ts';
 import { ENDLESS_LIVES_OPTIONS, RECENT_WINDOW, type BoardEntry } from '../core/endless.ts';
 import { TOUCH_SECONDS } from '../core/touch.ts';
-import { formatRingsTime } from '../core/rings/format.ts';
 import type { GuideAction, RollSet } from '../core/guide.ts';
 
 /** Settings are grouped the way Rocket League does it: how the game plays, how it is controlled, how it looks. */
@@ -60,16 +59,14 @@ export function chips(on: { l: boolean; m: boolean; r: boolean }, rec: GuideActi
 
 export function menuView(): DocumentFragment {
   const p = store.prefs;
-  const ringsBest = store.ringsBest(p.ringsMode, p.ringsMap, p.ringsRoute);
-  const ringsTag = p.ringsRoute === 'endless' ? t('rings.route.endless') : t(`rings.mode.${p.ringsMode}` as Key);
   return html`<div class="menu-col">
     <div><h1 class="logo">${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p></div>
     <p>${t('menu.hint')}</p>
     <nav>
-      <button class="btn primary" data-act="start" data-focus>${t('menu.start')}<span class="val">${t(`level.${p.level}` as Key)} · ${t(`mode.${p.guideMode}` as Key)}${p.timerSec ? ` · ${fmt(p.timerSec, 1)} s` : ''}</span></button>
-      <button class="btn" data-act="endless">${t('menu.endless')}<span class="val">${recordTag('endless')}</span></button>
-      <button class="btn" data-act="touch">${t('menu.touch')}<span class="val">${recordTag(touchKind())}</span></button>
-      <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}<span class="val">${t(`rings.map.${p.ringsMap}` as Key)} · ${ringsBest ? formatRingsTime(ringsBest.timeSec) : ringsTag}</span></button>
+      <button class="btn primary" data-act="start" data-focus>${t('menu.match')}</button>
+      <button class="btn" data-act="endless">${t('menu.endless')}</button>
+      <button class="btn" data-act="touch">${t('menu.touch')}</button>
+      <button class="btn menu-rings-btn" data-act="rings"><span class="badge-new">${t('menu.new')}</span>${t('menu.rings')}</button>
       <button class="btn" data-act="practice">${t('menu.practice')}</button>
       <button class="btn" data-act="cars">${t('menu.car')}<span class="val">${t(`car.${p.car}` as Key)}</span></button>
       <button class="btn" data-act="settings">${t('menu.settings')}</button>

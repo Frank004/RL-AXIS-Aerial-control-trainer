@@ -524,7 +524,6 @@ describe('Rings from start to summary', () => {
     expect(store.ringsBest('normal', 'beach')).toBeUndefined();
     expect(store.stats.rings['endless:beach']).toBeDefined();
     act('summary', 'menu').click();
-    expect(act('menu', 'rings').querySelector('.val')!.textContent).toBe(`${t('rings.map.beach')} · ${formatRingsTime(640.5)}`);
   });
 
   it('plays ring collision, jump/flip/land, boost, and driving audio during Rings play', async () => {

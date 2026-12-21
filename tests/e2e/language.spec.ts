@@ -14,7 +14,7 @@ test.describe('language', () => {
     await expect(act(page, 'overlay', 'set-tab', 'controls')).toHaveText(es('set.tab.controls'));
 
     await act(page, 'overlay', 'close').click();
-    await expect(act(page, 'menu', 'start')).toContainText(es('menu.start'));
+    await expect(act(page, 'menu', 'start')).toContainText(es('menu.match'));
     await expect(act(page, 'menu', 'practice')).toHaveText(es('menu.practice'));
     await expect(page.locator('#menu .sub')).toHaveText(es('app.subtitle'));
 

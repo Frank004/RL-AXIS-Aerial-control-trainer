@@ -107,7 +107,7 @@ describe('key and button bindings', () => {
 });
 
 describe('values read from storage', () => {
-  const TEXT_PREFS: (keyof Prefs)[] = ['level', 'guideMode', 'car', 'ringsMap', 'ringsMode', 'timerSec'];
+  const TEXT_PREFS: (keyof Prefs)[] = ['level', 'guideMode', 'car'];
   it.each(HOSTILE)('the menu shows a stored setting %j as text', (bad) => {
     for (const field of TEXT_PREFS) {
       store.prefs = defaultPrefs();
@@ -127,7 +127,6 @@ describe('values read from storage', () => {
     const view = attach(menuView());
     expectInert(view, benign, bad);
     expect(view.querySelector('.meta b.num')!.textContent).toBe(bad);
-    expect(view.querySelector('[data-act="endless"] .val')!.textContent).toContain(bad);
   });
 
   it.each(HOSTILE)('Settings › Gameplay keeps %j out of the markup and inside its own attribute', (bad) => {
@@ -222,7 +221,9 @@ describe('what the views still look like', () => {
     const view = attach(menuView());
     expect(Array.from(view.querySelectorAll('nav [data-act]'), (b) => b.getAttribute('data-act'))).toEqual(['start', 'endless', 'touch', 'rings', 'practice', 'cars', 'settings']);
     expect(view.querySelector('[data-focus]')!.getAttribute('data-act')).toBe('start');
-    expect(view.querySelector('[data-act="start"] .val')!.textContent).toBe('Easy · Learn');
+    expect(view.querySelector('[data-act="start"]')!.textContent).toBe(t('menu.match'));
+    // The car's name is the only line under a menu button.
+    expect(Array.from(view.querySelectorAll('nav .val'), (v) => v.parentElement!.getAttribute('data-act'))).toEqual(['cars']);
     expect(view.querySelector('#menu-device')!.textContent).toBe(t('dev.none'));
   });
   it('settings: the open tab is marked and takes the focus; checkboxes follow the store', () => {
