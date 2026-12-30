@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mix, rgb, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, geo, lathe, lighten, place, slab, tube } from './gauntlet-forms.ts';
-import { hash, vary, type ChunkLook } from './gauntlet-meadow.ts';
+import { blades, bloom, chunk, chunkPlan, hash, rock, vary, type ChunkLook } from './gauntlet-meadow.ts';
+import type { Site, WorldSet } from './gauntlet-kit.ts';
 
 /**
  * The grove's own models: an old forest inside the simulator. A great tree with a door in its
@@ -384,4 +385,182 @@ export function pond(f: Form, x: number, y: number, z: number, r: number, look: 
     tube(f, [[px, y, pz], [px + (hash(i) - 0.5) * 2, y + h, pz]], 0.35, 3, look.leaf, { faceted: true });
     geo(f, [px + (hash(i) - 0.5) * 1.7, y + h * 0.86, pz], 0.9, h * 0.14, 0.9, 0, () => rgb(0x6a3a22));
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The grove's sets: what is put beside, over and under the course
+// ---------------------------------------------------------------------------------------------
+
+const GEMS: RGB[] = [rgb(0x1fd67a), rgb(0x38c8ff), rgb(0xb07cff)];
+const CLAY = rgb(0xc8743a);
+const BANDS: RGB[] = [rgb(0x2fb5a0), rgb(0xf0cf8e)];
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+/** Grass, flowers, ferns and stones on a chunk's top. Flowers look back along the course, at the car. */
+function dress(f: Form, cx: number, cz: number, R: number, T: number, seed: number, n: number, yaw: number): void {
+  const plan = chunkPlan(seed);
+  const face: V3 = [-Math.sin(yaw) * 0.6, 0.75, -Math.cos(yaw) * 0.6];
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.39996 + seed, d = (0.55 + 0.4 * ((i * 0.618) % 1)) * R * plan(a);
+    const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (i % 6 === 3) bloom(f, x, T, z, 9, face, i % 2 ? rgb(0xffffff) : rgb(0x7ad8ff), rgb(0xffe47a), GROVE_CHUNK.side, seed + i);
+    else if (i % 5 === 1) rock(f, x, T, z, 2.6 + (i % 3), GROVE_CHUNK.stone, seed + i);
+    else if (i % 7 === 2) fern(f, x, T, z, 8, WOODS, seed + i);
+    else blades(f, x, T, z, 5 + (i % 4), GROVE_CHUNK.side, seed + i, 4);
+  }
+}
+
+/** The way from `o` toward the course and back along it, as an angle: where a door should look. */
+function facing(s: Site, o: V3, fwd: number): number {
+  const p = s.at(0, fwd, 0);
+  const l = Math.hypot(p[0] - o[0], p[2] - o[2]) || 1;
+  return Math.atan2((p[2] - o[2]) / l * 0.6 - Math.cos(s.yaw) * 0.8, (p[0] - o[0]) / l * 0.6 - Math.sin(s.yaw) * 0.8);
+}
+
+/** A chunk with pines of three heights, and a lantern or crystals among them. */
+function pineChunk(s: Site, from: number): void {
+  const R = 44 + s.h(21) * 12, fwd = (s.h(22) - 0.5) * 30;
+  const lat = s.room(R * 1.1, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0), T = 16 + s.h(23) * 8, seed = s.seed(2);
+  chunk(s.f, o, R, T, GROVE_CHUNK, seed);
+  const tall = clamp(s.y + 20, 70, 150), a0 = s.h(24) * TAU;
+  [1, 0.7, 0.5].forEach((share, i) => {
+    const a = a0 + i * 2.1, d = R * (i ? 0.5 : 0.15);
+    pine(s.f, o[0] + Math.cos(a) * d, T, o[2] + Math.sin(a) * d, tall * share, WOODS, seed + i);
+  });
+  const a = a0 + 1;
+  if (s.h(25) < 0.5) crystalCluster(s.f, o[0] + Math.cos(a) * R * 0.6, T, o[2] + Math.sin(a) * R * 0.6, 4, GEMS[Math.floor(s.h(26) * 3)], WOODS, seed);
+  else lanternPost(s.f, o[0] + Math.cos(a) * R * 0.6, T, o[2] + Math.sin(a) * R * 0.6, 22, a, WOODS);
+  dress(s.f, o[0], o[2], R, T, seed, 13, s.yaw);
+}
+
+/** A chunk with the great tree that someone lives in: its door looks at the car. */
+function oakChunk(s: Site, from: number): void {
+  const H = clamp(s.y + 40 + s.h(14) * 40, 110, 200), R = clamp(H * 0.4, 46, 64);
+  const fwd = (s.h(12) - 0.5) * 30;
+  const lat = s.room(R * 1.15, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0), T = 14 + s.h(13) * 8, seed = s.seed(1);
+  if (!s.clear([o[0], T + H * 0.8, o[2]], R)) { pineChunk(s, from); return; }
+  chunk(s.f, o, R, T, GROVE_CHUNK, seed);
+  const face = facing(s, o, fwd), dx = Math.cos(face), dz = Math.sin(face);
+  greatOak(s.f, [o[0] - dx * R * 0.08, T, o[2] - dz * R * 0.08], H, R, WOODS, seed, face);
+  pot(s.f, o[0] + dx * R * 0.62 - dz * R * 0.4, T, o[2] + dz * R * 0.62 + dx * R * 0.4, 3.4, CLAY, BANDS[0], seed);
+  pot(s.f, o[0] + dx * R * 0.7 - dz * R * 0.52, T, o[2] + dz * R * 0.7 + dx * R * 0.52, 2.6, CLAY, BANDS[1], seed + 1);
+  lanternPost(s.f, o[0] + dx * R * 0.6 + dz * R * 0.5, T, o[2] + dz * R * 0.6 - dx * R * 0.5, 22, face, WOODS);
+  dress(s.f, o[0], o[2], R, T, seed, 14, s.yaw);
+}
+
+/** A chunk with what is left of a ruin: three columns, crystals and pots. */
+function ruinChunk(s: Site, from: number): void {
+  const R = 40 + s.h(31) * 10, fwd = (s.h(32) - 0.5) * 30;
+  const lat = s.room(R * 1.1, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0), T = 12 + s.h(33) * 5, seed = s.seed(3);
+  chunk(s.f, o, R, T, GROVE_CHUNK, seed);
+  const tall = clamp(s.y - T - 8 + s.h(34) * 20, 40, 110), a0 = s.h(35) * TAU;
+  [[1, false], [0.6, true], [0.34, true]].forEach(([share, broken], i) => {
+    const a = a0 + i * 2.1, d = R * 0.42;
+    ruinPillar(s.f, [o[0] + Math.cos(a) * d, T, o[2] + Math.sin(a) * d], tall * (share as number), 7 - i * 0.5, WOODS, seed + i, broken as boolean);
+  });
+  crystalCluster(s.f, o[0] + Math.cos(a0 + 1) * R * 0.62, T, o[2] + Math.sin(a0 + 1) * R * 0.62, 4.4, GEMS[Math.floor(s.h(36) * 3)], WOODS, seed);
+  pot(s.f, o[0] + Math.cos(a0 + 3.2) * R * 0.6, T, o[2] + Math.sin(a0 + 3.2) * R * 0.6, 3, CLAY, BANDS[Math.floor(s.h(37) * 2)], seed);
+  dress(s.f, o[0], o[2], R, T, seed, 12, s.yaw);
+}
+
+/** One of the forest's giants: no door in it, its crown up where the roof of leaves is. */
+function giant(s: Site, from: number): void {
+  const R = 84 + s.h(41) * 16, H = 400 + s.h(42) * 60, fwd = (s.h(43) - 0.5) * 40;
+  const lat = s.room(R * 0.42, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0);
+  if (!s.clear([o[0], H * 0.82, o[2]], R * 1.1)) return;
+  greatOak(s.f, o, H, R, WOODS, s.seed(4), 0, false);
+}
+
+/** The grove's sets. */
+export function groveSet(): WorldSet {
+  return {
+    near: (s) => { const h = s.h(1); if (h < 0.4) oakChunk(s, 44); else if (h < 0.72) ruinChunk(s, 44); else pineChunk(s, 44); },
+    mid: (s) => { const h = s.h(2); if (h < 0.6) giant(s, 150); else if (h < 0.8) pineChunk(s, 130); else ruinChunk(s, 130); },
+    far: (s) => {
+      if (s.h(3) > 0.45) return;
+      const o = s.at(330 + s.h(4) * 150, (s.h(5) - 0.5) * 120, 0);
+      if (s.clearPlan(o, 44)) tower(s.f, o, 30 + s.h(6) * 10, 270 + s.h(7) * 80, WOODS, rgb(0x2f8fae), s.seed(5));
+    },
+    crossing: (s) => {
+      const fwd = 42, over = s.h(51) < 0.55;
+      if (over) {
+        // A gate of the ruin, the course through it.
+        const under = s.hi + s.ringR + 26;
+        if (under > 290) return;
+        const L = 96 + s.h(52) * 20;
+        const a = s.at(-L, fwd, 0), b = s.at(L, fwd, 0);
+        if (!s.clearPlan(a, 30) || !s.clearPlan(b, 30)) return;
+        for (let k = 0; k <= 10; k++) { const t = k / 10; if (!s.clear([a[0] + (b[0] - a[0]) * t, under + 12, a[2] + (b[2] - a[2]) * t], 12)) return; }
+        chunk(s.f, a, 30, 10, GROVE_CHUNK, s.seed(6)); chunk(s.f, b, 30, 10, GROVE_CHUNK, s.seed(7));
+        stoneGate(s.f, [a[0], 10, a[2]], [b[0], 10, b[2]], under, WOODS, s.seed(8), GEMS[Math.floor(s.h(53) * 3)]);
+        dress(s.f, a[0], a[2], 30, 10, s.seed(6), 6, s.yaw); dress(s.f, b[0], b[2], 30, 10, s.seed(7), 6, s.yaw);
+      } else {
+        // A hollow log on two stands of ground, the course over it.
+        const r = 12, y = s.lo - s.ringR - 24 - r, L = 80;
+        if (y < 34 || y > 96) return;
+        const a = s.at(-L, fwd, 0), b = s.at(L, fwd, 0);
+        if (!s.clearPlan(a, 24) || !s.clearPlan(b, 24)) return;
+        for (let k = 0; k <= 10; k++) { const t = k / 10; if (!s.clear([a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t], r)) return; }
+        chunk(s.f, a, 24, y - r + 2, GROVE_CHUNK, s.seed(6)); chunk(s.f, b, 24, y - r + 2, GROVE_CHUNK, s.seed(7));
+        hollowLog(s.f, [a[0] - (b[0] - a[0]) * 0.05, y + 2, a[2] - (b[2] - a[2]) * 0.05], [b[0] + (b[0] - a[0]) * 0.05, y + 2, b[2] + (b[2] - a[2]) * 0.05], r, WOODS, s.seed(8));
+      }
+    },
+    under: (s) => {
+      const o = s.at((s.h(61) - 0.5) * 70, 20, 0), h = s.h(62);
+      if (h < 0.4) {
+        const R = 18 + s.h(63) * 8;
+        if (s.clear([o[0], 6, o[2]], R + 6)) pond(s.f, o[0], 0, o[2], R, WOODS, s.seed(9));
+      } else if (h < 0.75) {
+        const R = 16 + s.h(63) * 8, T = 6 + s.h(64) * 3, seed = s.seed(9);
+        if (!s.clear([o[0], T + 14, o[2]], R + 18)) return;
+        chunk(s.f, o, R, T, GROVE_CHUNK, seed);
+        if (s.h(65) < 0.5) pot(s.f, o[0], T, o[2], 3, CLAY, BANDS[seed % 2], seed); else crystalCluster(s.f, o[0], T, o[2], 3.6, GEMS[seed % 3], WOODS, seed);
+        dress(s.f, o[0], o[2], R, T, seed, 6, s.yaw);
+      } else if (s.clear([o[0], 10, o[2]], 22)) {
+        bushes(s.f, o[0], 0, o[2], 9 + s.h(63) * 5, WOODS, s.seed(9));
+        fern(s.f, o[0] + 16, 0, o[2] + 8, 13, WOODS, s.seed(10));
+      }
+    },
+    sky: (s) => {
+      // The roof of leaves, and what hangs out of it: boughs and vines. Nothing with a coin on it.
+      for (let i = 0; i < 2; i++) {
+        const r = 58 + s.h(70 + i) * 30;
+        const c = s.at(s.h(72 + i) * 260, (s.h(74 + i) - 0.5) * 150, Math.max(330, s.hi + 120) + s.h(76 + i) * 50);
+        if (!s.clear(c, r)) continue;
+        leaves(s.f, c, r, WOODS, s.seed(11 + i), 0, 0.55);
+        const end = c[1] - r * 0.4 - (60 + s.h(78 + i) * 70);
+        if (s.clear([c[0], end, c[2]], 10) && s.clear([c[0], (end + c[1]) / 2, c[2]], 10)) vine(s.f, [c[0], c[1] - r * 0.4, c[2]], c[1] - r * 0.4 - end, WOODS, s.seed(13 + i));
+      }
+      if (s.h(80) < 0.6) {
+        const top = Math.max(330, s.hi + 130) + s.h(81) * 20;
+        const from = s.at(130 + s.h(82) * 60, (s.h(83) - 0.5) * 60, top);
+        const to = s.at(40 + s.ringR + s.h(84) * 20, (s.h(83) - 0.5) * 60 + 40, Math.max(s.hi + s.ringR + 62, 170) + s.h(85) * 20);
+        if (s.clear(to, 36) && s.clear([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2], 26) && s.clear(from, 50)) {
+          bough(s.f, from, to, 9, WOODS, s.seed(15), 2);
+          leaves(s.f, from, 56, WOODS, s.seed(16), 0, 0.55);
+        }
+      }
+      // Fairy lights near the course, and now and then a crystal turning in the air.
+      for (let i = 0; i < 2; i++) {
+        const p = s.at(18 + s.h(86 + i) * 90, (s.h(88 + i) - 0.5) * 150, Math.max(20, s.y + (s.h(90 + i) - 0.5) * 70));
+        if (!s.clear(p, 10)) continue;
+        if (i === 1 && s.h(92) < 0.3) crystal(s.f, p, 4, 7, GEMS[Math.floor(s.h(93) * 3)]);
+        else wisp(s.f, p, 2.6, [rgb(0xffffff), rgb(0xbfeaff), rgb(0xfff2a0)][Math.floor(s.h(94 + i) * 3)]);
+      }
+    },
+    support: (f, foot, R, H, seed) => {
+      // A pad stands on a column of the ruin, with a patch of turf at its foot.
+      const r = Math.min(R * 0.6, 13);
+      chunk(f, foot, r * 2.3, 7, GROVE_CHUNK, seed);
+      ruinPillar(f, [foot[0], foot[1] + 6, foot[2]], H - 6 - r * 0.2, r * 0.74, WOODS, seed, true);
+    },
+  };
 }
