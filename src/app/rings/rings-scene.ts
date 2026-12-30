@@ -446,7 +446,7 @@ export class RingsWorld {
       if (!m) {
         m = buildBackdrop(id);
         this.backdrops.set(id, m);
-        this.scene.add(m);
+        this.root.add(m); // with the rest of the world, so another mode that has the scene does not show it
       }
       m.visible = true;
       (m.material as THREE.MeshBasicMaterial).opacity = opacity;
@@ -1267,7 +1267,7 @@ export class RingsWorld {
     this.disposed = true;
     this.clearAll();
     for (const m of this.backdrops.values()) {
-      this.scene.remove(m);
+      this.root.remove(m);
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     }
