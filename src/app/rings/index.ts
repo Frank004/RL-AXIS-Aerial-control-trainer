@@ -22,6 +22,7 @@ import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
 import { RingsWorld, type RingsCamSettings } from './rings-scene.ts';
+import type { TelemetryInput } from './dev-telemetry.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
 /** Sky and fog of a Rings map, for the scene that draws it. */
@@ -31,6 +32,12 @@ export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths:
 /** Where the car and the camera are this frame. */
 export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number }
 /** What the driving controls read this frame. */
+/** Development only (`?telemetry` on the dev server): the car's readout and run recording. */
+let telemetry: ((sim: RingsSim, input: TelemetryInput) => void) | null = null;
+if (import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('telemetry')) {
+  void import('./dev-telemetry.ts').then((m) => { telemetry = m.makeTelemetry(); });
+}
+
 export interface RingsControls { gas: number; brake: number; jump: boolean; boost: number; handbrake: number }
 
 /** The part of the 3D world the runtime uses. `RingsWorld` is the real one; tests pass a stand-in. */
@@ -180,6 +187,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         handbrake: controls.handbrake,
         dodgeDeadzone,
       }));
+      telemetry?.(run.sim, { gas: controls.gas, brake: controls.brake, steer: stick.ex, jump: controls.jump, boost: controls.boost, handbrake: controls.handbrake });
 
       if (run.banner) {
         run.bannerT -= dt;
