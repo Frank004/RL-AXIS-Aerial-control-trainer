@@ -79,7 +79,8 @@ export const FLIGHT = {
   jumpMinSec: 0.025,
   /**
    * The sticky force still pulls the car toward the deck, along its down, for its first 3 ticks in
-   * the air after a jump (RLBot wiki: 325 UU/s², 8.125 UU/s in all).
+   * the air after a jump (RLBot wiki: 325 UU/s², 8.125 UU/s in all). Off a wall or a ramp it is more,
+   * by the face's lean (`SURFACE.stickyBase`), for as long as a wheel is in reach of the face.
    */
   stickyAccel: 325 * RL_SCALE,
   stickySec: 0.025,
@@ -194,8 +195,11 @@ export const RING_SCALES = {
 } as const;
 
 /** The 6 selectable Rings worlds, ordered from easiest to hardest. */
-export const RINGS_MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
+export const RINGS_MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'] as const;
 export type RingsMapId = (typeof RINGS_MAPS)[number];
+/** The maps whose 20 levels are generated from ring patterns; the Gauntlet's levels are built by hand (gauntlet.ts). */
+export type GeneratedRingsMapId = Exclude<RingsMapId, 'gauntlet'>;
+export const GENERATED_RINGS_MAPS = RINGS_MAPS.filter((m): m is GeneratedRingsMapId => m !== 'gauntlet');
 
 /** Centralized difficulty tier & visual accent metadata for each Rings world. */
 export const RINGS_MAP_META: Record<RingsMapId, { tier: 1 | 2 | 3 | 4 | 5 | 6; accent: string }> = {
@@ -205,6 +209,7 @@ export const RINGS_MAP_META: Record<RingsMapId, { tier: 1 | 2 | 3 | 4 | 5 | 6; a
   fire: { tier: 4, accent: '#ff6b35' },
   caves: { tier: 5, accent: '#b37aff' },
   jungle: { tier: 6, accent: '#a8e838' },
+  gauntlet: { tier: 6, accent: '#ffb02e' },
 };
 
 /**
@@ -226,5 +231,9 @@ export type RingsCamera = (typeof RINGS_CAMERAS)[number];
 /** Debounce / cooldown duration after a death before respawning (Kismet `ResetDelay`). */
 export const RESET_DELAY_SEC = 0.55;
 
-/** Total number of levels in the Rings course. */
+/** Number of levels in a generated Rings course. */
 export const TOTAL_RINGS_LEVELS = 20;
+/** Number of levels in the Gauntlet. */
+export const GAUNTLET_LEVELS = 20;
+/** How many levels `mapId`'s course has. */
+export const ringsLevelCount = (mapId: RingsMapId): number => (mapId === 'gauntlet' ? GAUNTLET_LEVELS : TOTAL_RINGS_LEVELS);

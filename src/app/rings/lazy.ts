@@ -104,6 +104,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     toggleCamera() { rt?.toggleCamera(); },
     frame(timeSec, dtSec, lowDetail) { return rt ? rt.frame(timeSec, dtSec, lowDetail) : null; },
     boosting() { return !!rt && rt.boosting(); },
+    supersonic() { return !!rt && rt.supersonic(); },
     driving(): DriveAudioState | null { return rt ? rt.driving() : null; },
     wheels() { return rt ? rt.wheels() : null; },
 

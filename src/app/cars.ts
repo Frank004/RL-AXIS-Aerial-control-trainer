@@ -763,6 +763,19 @@ function buildBox(): THREE.Group {
     addMesh(g, 'detail_spoiler_strut', beveledBox(0.065, 0.12, 0.18, 0.01), m.trim, [sx * 0.42, 0.87, -1.58], [0.24, 0, 0]);
   }
 
+  // Axle arms and coil struts from the tray to the hubs: out of sight until the wheels hang.
+  const armParts: THREE.BufferGeometry[] = [], strutParts: THREE.BufferGeometry[] = [];
+  for (const [axle, inner] of [[WHEEL_SPEC, 0.36], [REAR_WHEEL_SPEC, 0.52]] as const) {
+    for (const sx of [-1, 1] as const) {
+      const hubX = sx * (axle.x - 0.14);
+      for (const dz of [-0.16, 0.16]) armParts.push(strutBetween([sx * inner, -0.36, axle.z + dz], [hubX, axle.y - 0.05, axle.z], 0.04));
+      strutParts.push(strutBetween([sx * 0.52, 0.22, axle.z], [hubX - sx * 0.02, axle.y, axle.z], 0.055, 10));
+    }
+    armParts.push(strutBetween([-0.52, 0.22, axle.z], [0.52, 0.22, axle.z], 0.045)); // the tower the coils hang from
+  }
+  addMesh(g, 'detail_suspension', mergeParts(armParts), m.steel);
+  addMesh(g, 'detail_shock_spring', mergeParts(strutParts), m.accent);
+
   // Underbody flat rally tray + front steel skid plate
   addMesh(g, 'detail_underbody', beveledBox(1.58, 0.05, 3.3, 0.015), m.chassis, [0, -0.39, -0.04]);
   addMesh(g, 'detail_skid_plate', beveledBox(0.86, 0.035, 0.56, 0.01), m.steel, [0, -0.405, 1.72], [-0.14, 0, 0]);

@@ -4,6 +4,7 @@ import { qFromPYR, qRotate } from '../src/core/math.ts';
 import {
   FLIGHT,
   RING_GEOM,
+  GENERATED_RINGS_MAPS,
   RINGS_MAPS,
   RingsSim,
   RocketFlightModel,
@@ -45,7 +46,7 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
   });
 
   it('starts every level on the pad that ends the one before, front edge on front edge, in all 6 maps', () => {
-    for (const mapId of RINGS_MAPS) {
+    for (const mapId of GENERATED_RINGS_MAPS) {
       const course = getEndlessCourse(mapId);
       const original = getRingsCourse(mapId);
       expect(course).toHaveLength(TOTAL_RINGS_LEVELS);
@@ -105,7 +106,7 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
   });
 
   it('keeps every ring above the floor and obstacles and scenery standing on it', () => {
-    for (const mapId of RINGS_MAPS) {
+    for (const mapId of GENERATED_RINGS_MAPS) {
       const course = getEndlessCourse(mapId);
       const original = getRingsCourse(mapId);
       for (let i = 0; i < course.length; i++) {
@@ -232,7 +233,7 @@ describe('RingsSim on the Endless route', () => {
         beaconPos: [0, 40, z0 + 100] as [number, number, number],
         obstacles: [],
         props: [],
-        icebergs: [],
+        icebergs: [], surfaces: [], hazards: [],
       };
     });
   }

@@ -54,6 +54,7 @@ function frame(now: number) {
         : S.screen === 'practice' && S.prac.boosting; // the review draws the same car twice (attempt and correction), so no flame there
   const driving = S.overlays.length || S.review || S.screen !== 'rings' || !S.rings.running ? null : S.rings.driving();
   S.scene.setBoost(boosting);
+  S.scene.setSupersonic(!S.overlays.length && !S.review && S.screen === 'rings' && S.rings.running && S.rings.supersonic());
   // The wheels hold their pose through a pause; any other screen gets them back straight.
   S.scene.setWheels(S.review || S.screen !== 'rings' || !S.rings.running ? null : S.rings.wheels(), S.overlays.length ? 0 : S.lastDt);
   S.audio.setBoost(boosting);

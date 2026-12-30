@@ -9,15 +9,16 @@
 import pkg from '../../package.json';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
 import { html } from './dom.ts';
-import { store, ACTIONS, GUIDE_POS, type ActionId, type RunKind } from './store.ts';
+import { store, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, isDefaultCam, type ActionId, type RunKind } from './store.ts';
 import { t, fmt, getLang, type Key } from './i18n.ts';
+import { RING_CAM_MODES } from '../core/rings/camera.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG } from '../core/scoring.ts';
 import { ENDLESS_LIVES_OPTIONS, RECENT_WINDOW, type BoardEntry } from '../core/endless.ts';
 import { TOUCH_SECONDS } from '../core/touch.ts';
 import type { GuideAction, RollSet } from '../core/guide.ts';
 
 /** Settings are grouped the way Rocket League does it: how the game plays, how it is controlled, how it looks. */
-export const SETTINGS_TABS = ['gameplay', 'controls', 'interface'] as const;
+export const SETTINGS_TABS = ['gameplay', 'camera', 'controls', 'interface'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** Which board the ball-touch run goes on with the current settings. */
@@ -140,12 +141,22 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field"><label>${t('set.effects')}</label><div class="ctl">${check('effects', p.effects)}</div></div>
     <div class="field"><label>${t('set.sound')}</label><div class="ctl">${check('sound', p.sound)}</div></div>
     <div class="field"><label>${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>`;
+  const camera = () => html`
+    <p class="msg">${t('set.cam.d')}</p>
+    <div class="field"><label>${t('set.camPreset')}</label><div class="ctl"><select data-in="cam-preset" aria-label="${t('set.camPreset')}"><option value="default" ?selected="${isDefaultCam(p)}">${t('set.camPreset.default')}</option><option value="custom" ?selected="${!isDefaultCam(p)}">${t('set.camPreset.custom')}</option></select></div></div>
+    <div class="field"><label>${t('set.ringCamMode')}</label><div class="ctl">${RING_CAM_MODES.map((v) => html`<button class="btn small${p.ringCamMode === v ? ' sel' : ''}" data-act="ring-cam-mode" data-v="${v}" aria-pressed="${p.ringCamMode === v}">${t(`set.ringCamMode.${v}` as Key)}</button>`)}</div></div>
+    ${CAM_KEYS.map((k) => { const l = CAM_LIMITS[k]; return html`<div class="field"><label>${t(`set.${k}` as Key)}</label><div class="ctl"><input type="range" min="${l.min}" max="${l.max}" step="${l.step}" value="${p[k]}" data-in="cam" data-k="${k}" aria-label="${t(`set.${k}` as Key)}"><input type="number" min="${l.min}" max="${l.max}" step="${l.step}" value="${p[k]}" data-in="cam" data-k="${k}" aria-label="${t(`set.${k}` as Key)}"></div></div>`; })}
+    <div class="field"><label>${t('set.camInvertSwivel')}</label><div class="ctl">${check('cam-invert', p.camInvertSwivel)}</div></div>`;
+  const prof = (k: 'steeringSensitivity' | 'freeLookDeadzone', label: Key, min: number, max: number, step: number) =>
+    html`<div class="field"><label>${t(label)}</label><div class="ctl"><input type="range" min="${min}" max="${max}" step="${step}" value="${pr[k]}" data-in="prof" data-k="${k}" aria-label="${t(label)}"><input type="number" min="${min}" max="${max}" step="${step}" value="${pr[k]}" data-in="prof" data-k="${k}" aria-label="${t(label)}"></div></div>`;
   // The controller's own name (`Gamepad.id`) is whatever the device reports: it is shown as text, cut to 60 characters.
   const deviceName = controller.deviceName();
   const controls = () => html`
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${deviceName ? html` — <span class="num">${deviceName.slice(0, 60)}</span>` : ''}</p>
+    ${prof('steeringSensitivity', 'set.steerSens', 0.5, 5, 0.05)}
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>
+    ${prof('freeLookDeadzone', 'set.freeLookDead', 0, 0.5, 0.01)}
     <div class="field"><label>${t('set.dodgeDead')}</label><div class="ctl"><input type="range" min="0.1" max="0.95" step="0.05" value="${pr.dodgeDeadzone}" data-in="dodge-dead"><input type="number" min="0.1" max="0.95" step="0.05" value="${pr.dodgeDeadzone}" data-in="dodge-dead"></div></div>
     <div class="field"><label>${t('set.invert')}</label><div class="ctl">${check('invert', tu.invertPitch)}</div></div>
     <div class="field"><label>${t('set.stick')}</label><div class="ctl"><select data-in="stick"><option value="left" ?selected="${pr.axisX === 0}">${t('set.stick.left')}</option><option value="right" ?selected="${pr.axisX === 2}">${t('set.stick.right')}</option></select>
@@ -164,6 +175,6 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="diag"><canvas id="diag-stick" width="110" height="110"></canvas><dl>
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
     <div class="row mt-8"><button class="btn small danger" data-act="reset-profile">${t('set.reset')}</button></div>`;
-  const body = o.tab === 'gameplay' ? gameplay() : o.tab === 'controls' ? controls() : iface();
+  const body = o.tab === 'gameplay' ? gameplay() : o.tab === 'camera' ? camera() : o.tab === 'controls' ? controls() : iface();
   return html`<div class="card wide"><header><h2>${t('set.title')}</h2>${o.back}${tabs}</header><div class="tabpage" role="tabpanel">${body}</div></div>`;
 }

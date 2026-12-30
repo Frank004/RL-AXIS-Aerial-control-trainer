@@ -228,7 +228,11 @@ describe('Rings setup navigation', () => {
     expect(focused()).toBe(fire);
     moveRings(items, ice, 0, 1);
     expect(focused()).toBe(items.find((b) => b.dataset.v === 'forest'));
+    // The seventh map sits alone on a third line of the grid.
+    const gauntlet = items.find((b) => b.dataset.v === 'gauntlet')!;
     moveRings(items, fire, 1, 0);
+    expect(focused()).toBe(gauntlet);
+    moveRings(items, gauntlet, 1, 0);
     expect(focused()).toBe(course);
     // Coming back up skips the rest of the map grid and returns to the selected map.
     moveRings(items, course, -1, 0);

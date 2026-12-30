@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { RingsWorld } from '../src/app/rings/rings-scene.ts';
+import { RL_CAM_DEFAULT, RingsWorld } from '../src/app/rings/rings-scene.ts';
 import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
-import { angleBetweenDeg, qFromPYR } from '../src/core/math.ts';
+import { DEG, angleBetweenDeg, qFromPYR, qRotate } from '../src/core/math.ts';
 import {
   FLIGHT,
   LANDING,
@@ -185,7 +185,48 @@ describe('RingsWorld on the Endless route', () => {
   });
 });
 
+describe('RingsWorld free look', () => {
+  it('looking all the way up from a pad keeps the camera above the deck, at the longest distance too', () => {
+    for (const distance of [270, 400]) {
+      const { world } = makeWorld();
+      const sim = new RingsSim({ mapId: 'beach', mode: 'normal' });
+      const deck = sim.currentLevel.startPlatform.surfaceY;
+      const cam = { ...RL_CAM_DEFAULT, distance };
+      let shot = world.sync(sim, 1, 'chase', 0, 1 / 60, cam);
+      for (let f = 0; f < 60; f++) shot = world.sync(sim, 1, 'chase', f / 60, 1 / 60, cam, { x: 0, y: 1 });
+      expect(shot.camPos[1]).toBeGreaterThan(deck);
+      expect(shot.camLook[1]).toBeGreaterThan(shot.camPos[1]); // still looking up
+    }
+  });
+});
+
 describe('RingsWorld landing', () => {
+  it('a jump right after a tilted landing shows the car as the sim has it, not the landing playing on in the air', () => {
+    const { world } = makeWorld();
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal' });
+    world.sync(sim, 1, 'chase', 0, 1 / 60);
+    // Seven degrees nose up: the springs take the whole lean, so the landing plays from there.
+    const q = qFromPYR(7, sim.currentLevel.spawnYawDeg, 0);
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.state.grounded = false;
+    sim.state.pos[1] = sim.currentLevel.startPlatform.surfaceY + FLIGHT.carRestHeight + 1.2;
+    sim.state.vel = [0, -12, 4];
+    sim.state.rot[0] = q[0]; sim.state.rot[1] = q[1]; sim.state.rot[2] = q[2]; sim.state.rot[3] = q[3];
+    sim.prev = cloneFlightState(sim.state);
+    const show = (input: FlightInput) => {
+      for (let k = 0; k < 2; k++) sim.stepTick(input);
+      const shown = world.sync(sim, 1, 'chase', 0, 1 / 60);
+      return angleBetweenDeg(shown.playerQuat, stateQuat(sim.state.rot));
+    };
+    let f = 0;
+    while (!sim.state.grounded && f++ < 60) show(NEUTRAL);
+    expect(sim.state.landSeq).toBe(1);
+    expect(show({ ...NEUTRAL, jump: true })).toBeGreaterThan(2);
+    expect(sim.state.grounded).toBe(false);
+    show(NEUTRAL);
+    expect(show(NEUTRAL)).toBeLessThan(1);
+  });
+
   it('tips the car onto its wheels over several frames after a tilted landing, keeping it on the deck, and spawns it placed', () => {
     const { world } = makeWorld();
     const sim = new RingsSim({ mapId: 'beach', mode: 'normal' });
@@ -204,7 +245,7 @@ describe('RingsWorld landing', () => {
     const steps: number[] = [];
     let lowest = Infinity;
     let landedAt = -1;
-    let tiltAfterLanding = 0;
+    let tiltOnDeck = 0;
     let prevQ = world.sync(sim, 1, 'chase', 0, 1 / 60).playerQuat;
     for (let f = 1; f < 90; f++) {
       // Gas on the first tick starts the run; from there the car falls and sits on the pad.
@@ -214,12 +255,13 @@ describe('RingsWorld landing', () => {
       prevQ = shown.playerQuat;
       lowest = Math.min(lowest, shown.playerPos[1] + lowestPoint(shown.playerQuat) - pad.surfaceY);
       if (landedAt < 0 && sim.state.grounded) landedAt = f;
-      if (landedAt > 0 && f === landedAt + 2) tiltAfterLanding = angleBetweenDeg(shown.playerQuat, stateQuat(sim.state.rot));
+      // On its tail wheels, not yet on the ground: the sim itself tips it over.
+      if (!sim.state.grounded && sim.state.wheels > 0) tiltOnDeck = Math.max(tiltOnDeck, Math.acos(qRotate(shown.playerQuat, [0, 1, 0])[1]) * DEG);
     }
     expect(landedAt).toBeGreaterThan(0);
     expect(sim.state.landSeq).toBe(1);
-    // Still tilted two frames after the sim snapped flat, and flat by the end.
-    expect(tiltAfterLanding).toBeGreaterThan(5);
+    // Seen leaning with its first wheels on the deck, and flat by the end.
+    expect(tiltOnDeck).toBeGreaterThan(10);
     expect(angleBetweenDeg(prevQ, stateQuat(sim.state.rot))).toBeLessThan(0.5);
     // No frame turns the car more than a few degrees, and the tyres never go under the deck past the springs' travel.
     expect(Math.max(...steps)).toBeLessThan(8);

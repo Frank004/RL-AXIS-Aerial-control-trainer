@@ -52,9 +52,11 @@ const validPrefs = () => ({
   lang: 'es', car: 'box', level: 'hard', guideMode: 'eval', reducedMotion: true, sound: false, autoAdvance: true, briefDelaySec: 2.5, practiceArrivalSec: 6,
   rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, effects: false, guidePos: 'left', ballSkin: 'pr',
   endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20, ringsBoostTank: true,
+  camFov: 110, camDistance: 280, camHeight: 110, camAngle: -4, camStiffness: 0.45,
+  camSwivel: 10, camTransition: 1.2, camInvertSwivel: true, ringCamMode: 'hold',
 });
 const validProfile = () => ({
-  version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, axisX: 2, axisY: 3,
+  version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, steeringSensitivity: 1.5, freeLookDeadzone: 0.2, axisX: 2, axisY: 3,
   pad: {
     rollLeft: { kind: 'axis', index: 4, dir: -1 }, rollRight: { kind: 'axis', index: 5, dir: 1 }, airRoll: null, boost: { kind: 'button', index: 1 },
     gas: { kind: 'button', index: 7 }, brake: { kind: 'button', index: 6 }, jump: { kind: 'button', index: 0 }, handbrake: { kind: 'button', index: 10 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 17 },
@@ -103,6 +105,7 @@ describe('decodePrefs', () => {
       lang: 1, car: 'tank', level: 'insane', guideMode: {}, reducedMotion: 'yes', sound: 'no', autoAdvance: 1, briefDelaySec: '2', practiceArrivalSec: null,
       rolls: 'all', zoneBox: 0, touchGhost: 'false', timerSec: '3', showHitbox: [], effects: 'low', guidePos: 'top', ballSkin: 'mx', endlessLives: true,
       ringsMap: 'moon', ringsMode: 'easy', ringsRoute: 'loop', ringsCamera: 'fps', ringsStartLevel: '5', ringsBoostTank: 'yes',
+      camFov: 200, camDistance: '270', camHeight: 10, camAngle: 5, camStiffness: Number.NaN,
     };
     expect(decodePrefs(bad)).toEqual(d);
     for (const k of Object.keys(bad)) { // one bad field at a time: only that one changes
@@ -268,7 +271,7 @@ describe('decodeStats', () => {
     const stats = decodeStats({ rings: { ...old, 'ice:hard': { timeSec: 300, deaths: 9, date: '2026-01-01T00:00:00.000Z' }, 'forest:normal': { timeSec: 222, deaths: 1, date: '2026-01-02T00:00:00.000Z' } } });
     expect(stats.rings.normal).toEqual(old.normal);
     expect(stats.rings.impossible).toEqual(old.impossible);
-    expect(RINGS_KEYS).toHaveLength(27); // 6 maps × 3 modes, 6 Endless maps, 3 bare modes
+    expect(RINGS_KEYS).toHaveLength(31); // 7 maps × 3 modes, 7 Endless maps, 3 bare modes
 
     // through the store: a bare key is still the ice map's best, and only the ice map's
     const s = await boot(makeStorage({ [KEYS.stats]: JSON.stringify({ rings: { ...old, 'ice:hard': { timeSec: 300, deaths: 9, date: 'd' } } }) }));

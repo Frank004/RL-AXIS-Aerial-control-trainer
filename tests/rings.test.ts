@@ -7,6 +7,7 @@ import {
   PLATFORM_GEOM,
   FLIGHT,
   RING_GEOM,
+  GENERATED_RINGS_MAPS,
   RINGS_MAPS,
   RingsSim,
   RocketFlightModel,
@@ -16,11 +17,11 @@ import {
   getRingsCourse,
   makeFlightState,
   RL_SCALE,
-  curveAt,
   type FlightState,
   platformUnder,
   resolveRingImpacts,
   sideSpeed,
+  stepSupersonic,
   speedOf,
   type FlightInput,
   type FlightModel,
@@ -61,7 +62,7 @@ describe('Rings maps, courses & escalating difficulty', () => {
     let jungleHangingObs = 0, jungleFloorObs = 0;
     let jungleHangingProps = 0, jungleFloorProps = 0;
 
-    for (const mapId of RINGS_MAPS) {
+    for (const mapId of GENERATED_RINGS_MAPS) {
       const course = getRingsCourse(mapId);
       expect(course).toHaveLength(TOTAL_RINGS_LEVELS);
       let rSum = 0, rCnt = 0, obCnt = 0;
@@ -322,6 +323,26 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(FLIGHT.maxSpeed - s.vel[2]).toBeCloseTo(FLIGHT.dodgeImpulse * FLIGHT.flipBackwardMaxSpeedScale * FLIGHT.flipBackwardScale, 4);
   });
 
+  it('turns the car through a flip a tick of torque faster than its top spin, as RocketSim, which caps the spin after turning', () => {
+    const model = new RocketFlightModel();
+    const turn = (input: Partial<FlightInput>) => {
+      const s = makeFlightState([0, 90, 0], [0, 0, 0], [0, 0, 0, 1], false);
+      s.jumped = true; s.hasFlip = true; s.flipTimer = 1.0;
+      model.step(s, { ...NEUTRAL, ...input, jump: true }, [], DT);
+      let deg = 0;
+      for (let i = 1; i < 0.65 * TICK_RATE; i++) {
+        const before = stateQuat(s.rot);
+        model.step(s, NEUTRAL, [], DT);
+        deg += angleBetweenDeg(before, stateQuat(s.rot));
+      }
+      return deg;
+    };
+    // RocketSim turns 268° on a front flip and 277° on a side flip in the 0.65 s of torque; the
+    // reference footage shows 7.36 rad/s mid flip, where 5.5 would give 203°.
+    expect(Math.abs(turn({ pitch: -1 }) - 268)).toBeLessThan(6);
+    expect(Math.abs(turn({ roll: 1 }) - 277)).toBeLessThan(6);
+  });
+
   it('flip cancel takes the pitch out of a front flip, and pitch stays locked 0.3 s after the torque', () => {
     const model = new RocketFlightModel();
     const s = makeFlightState([0, 60, 0], [0, 0, 0], [0, 0, 0, 1], false);
@@ -329,8 +350,12 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     model.step(s, { ...NEUTRAL, pitch: -1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
     // Pulling back fully cancels the flip's torque, and air control is back: the first tick's spin
     // damps away, and a held roll turns the car inside the flip's 0.65 s.
+    // The torque starts the tick after the press, as `_UpdateAirTorque` runs before it is read.
+    const pressed = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    expect(pressed).toBeLessThan(0.15);
+    model.step(s, NEUTRAL, [], DT);
     const oneTick = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
-    expect(oneTick).toBeCloseTo(FLIGHT.flipTorquePitch * DT, 6);
+    expect(oneTick).toBeCloseTo(pressed + FLIGHT.flipTorquePitch * DT, 6);
     for (let i = 0; i < 10; i++) model.step(s, { ...NEUTRAL, pitch: 1 }, [], DT);
     const damped = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
     expect(damped).toBeLessThan(oneTick * 0.85); // RocketSim's gentle pitch damping, e^(-2.88 t)
@@ -381,23 +406,55 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(s.vel[2]).toBe(0);
   });
 
-  it('steers by the speed curve about the wheelbase, the other way in reverse, and holds the line with no slide', () => {
+  /** Degrees turned after each time in `secs`, driving on a wide pad from `speed` UU/s; `input` held for `heldSec`, then the throttle alone. */
+  const turned = (speed: number, input: Partial<FlightInput>, secs: readonly number[], heldSec = Infinity) => {
     const model = new RocketFlightModel();
-    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
-    const v = 1000 * RL_SCALE;
-    const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, v], [0, 0, 0, 1], true);
-    model.step(s, { ...NEUTRAL, gas: 1, steer: 1 }, [wide], DT);
-    const v1 = v + FLIGHT.throttleAccel * curveAt(FLIGHT.driveTorqueCurve, v) * DT; // the drive goes in first
-    const yawRate = (v1 * Math.tan(0.18203)) / FLIGHT.wheelbase;
-    expect(pyrFromQ(stateQuat(s.rot)).yaw).toBeCloseTo(yawRate * DEG * DT, 3);
-    expect(s.vel[0]).toBeLessThan(0); // nose turned right (-X) and the tyres took the velocity with it
-    const r = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, -v], [0, 0, 0, 1], true);
-    model.step(r, { ...NEUTRAL, brake: 1, steer: 1 }, [wide], DT);
-    expect(pyrFromQ(stateQuat(r.rot)).yaw).toBeLessThan(0);
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 100000, halfWidth: 100000 };
+    const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, speed * RL_SCALE], [0, 0, 0, 1], true);
+    let yaw = 0;
+    const at: number[] = [];
+    for (let i = 1; i <= Math.round(Math.max(...secs) * TICK_RATE); i++) {
+      const before = pyrFromQ(stateQuat(s.rot)).yaw;
+      model.step(s, { ...NEUTRAL, ...(i <= heldSec * TICK_RATE ? input : { gas: input.gas ?? 0 }) }, [wide], DT);
+      yaw += ((pyrFromQ(stateQuat(s.rot)).yaw - before + 540) % 360) - 180;
+      if (secs.some((t) => Math.round(t * TICK_RATE) === i)) at.push(yaw);
+    }
+    return { at, s };
+  };
+  const expectTurn = (got: readonly number[], want: readonly number[], within: number) => {
+    got.forEach((g, i) => expect(Math.abs(g - want[i]), `turned ${g}, RocketSim ${want[i]}`).toBeLessThan(within));
+  };
+
+  it('steers as RocketSim: a moment to start turning, then the curve; the other way in reverse', () => {
+    // Degrees at full lock and full throttle (RocketSim c2baacb8, flat plane) after 0.1, 0.3, 0.6 and 1.2 s.
+    const secs = [0.1, 0.3, 0.6, 1.2];
+    expectTurn(turned(700, { gas: 1, steer: 1 }, secs).at, [7, 34, 77, 159], 3);
+    expectTurn(turned(1400, { gas: 1, steer: 1 }, secs).at, [6, 30, 69, 147], 3);
+    expectTurn(turned(2200, { gas: 1, steer: 1 }, secs).at, [6, 27, 61, 130], 3);
+    expect(turned(-1000, { brake: 1, steer: 1 }, [0.3]).at[0]).toBeLessThan(-15);
     // Standing still the wheels turn nothing.
-    const still = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, 0], [0, 0, 0, 1], true);
-    model.step(still, { ...NEUTRAL, steer: 1 }, [wide], DT);
-    expect(pyrFromQ(stateQuat(still.rot)).yaw).toBeCloseTo(0, 12);
+    expect(turned(0, { steer: 1 }, [0.3]).at[0]).toBeCloseTo(0, 9);
+  });
+
+  it('powerslides as RocketSim: slow to swing, then faster, and still turning with the wheels straightened', () => {
+    // The reference footage's powerslide has this shape: half a turn in 1.2 s, the other half in 0.67.
+    const secs = [0.1, 0.4, 1, 1.75];
+    const slide = { gas: 1, steer: 1, handbrake: 1 };
+    expectTurn(turned(700, slide, secs).at, [7, 50, 175, 379], 5);
+    expectTurn(turned(1100, slide, secs).at, [7, 54, 183, 358], 6);
+    expectTurn(turned(1400, slide, secs).at, [7, 54, 182, 334], 7);
+    // Let go after 0.6 s, about 90 degrees round: it coasts on to 172 with the stick centred.
+    expectTurn(turned(1400, slide, [0.7, 1, 1.75], 0.6).at, [110, 155, 172], 8);
+    // It carries on across the pad: RocketSim is 1600 UU away after 1.8 s of it.
+    const { s } = turned(1400, slide, [1.8]);
+    expect(Math.abs(Math.hypot(s.pos[0], s.pos[2]) / RL_SCALE - 1600)).toBeLessThan(100);
+  });
+
+  it('goes on turning in the air when it jumps out of a turn', () => {
+    const { s } = turned(1000, { gas: 1, steer: 1 }, [0.5]);
+    new RocketFlightModel().step(s, { ...NEUTRAL, gas: 1, jump: true }, [{ ...TEST_PLAT, halfLength: 100000, halfWidth: 100000 }], DT);
+    expect(s.grounded).toBe(false);
+    expect(-s.rot[5]).toBeGreaterThan(1.5);
   });
 
   it('the handbrake comes on at 5/s and off at 2/s, widens the steering and lets the car slide sideways', () => {
@@ -412,14 +469,14 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     }
     expect(slide.handbrakeVal).toBeCloseTo(1, 6); // 0.2 s to full
     const yawG = pyrFromQ(stateQuat(grip.rot)).yaw, yawS = pyrFromQ(stateQuat(slide.rot)).yaw;
-    expect(yawS).toBeGreaterThan(yawG * 1.3);
+    expect(yawS).toBeGreaterThan(yawG);
     // Gripping, the velocity follows the nose; sliding, it lags behind it.
     const angleOff = (st: FlightState) => {
       const nose = qRotate(stateQuat(st.rot), [0, 0, 1]);
       const sp = Math.hypot(st.vel[0], st.vel[2]);
       return Math.acos((st.vel[0] * nose[0] + st.vel[2] * nose[2]) / sp) * DEG;
     };
-    expect(angleOff(grip)).toBeLessThan(1);
+    expect(angleOff(grip)).toBeLessThan(4);
     expect(angleOff(slide)).toBeGreaterThan(8);
     for (let i = 0; i < 30; i++) model.step(slide, { ...NEUTRAL, gas: 1 }, [wide], DT);
     expect(slide.handbrakeVal).toBeCloseTo(0.5, 6); // 0.5 s to let go
@@ -433,7 +490,7 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(Number.isFinite(vz)).toBe(true);
   });
 
-  it('sideSpeed reads the slide across the nose: none while gripping, a powerslide\'s worth while drifting', () => {
+  it('sideSpeed reads the slide across the nose: a little while gripping, a powerslide\'s worth while drifting', () => {
     const model = new RocketFlightModel();
     const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
     const v = 1000 * RL_SCALE;
@@ -443,8 +500,9 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
       model.step(grip, { ...NEUTRAL, gas: 1, steer: 1 }, [wide], DT);
       model.step(slide, { ...NEUTRAL, gas: 1, steer: 1, handbrake: 1 }, [wide], DT);
     }
-    expect(sideSpeed(grip) / RL_SCALE).toBeLessThan(5);
-    expect(sideSpeed(slide) / RL_SCALE).toBeGreaterThan(100);
+    // RocketSim, half a second in: 44 UU/s steering at full lock, 689 in the slide.
+    expect(sideSpeed(grip) / RL_SCALE).toBeLessThan(80);
+    expect(Math.abs(sideSpeed(slide) / RL_SCALE - 689)).toBeLessThan(70);
     // Pure sideways motion of a car facing +Z is all side speed, either way.
     const across = makeFlightState([0, 0, 0], [-3, 0, 0], [0, 0, 0, 1], true);
     expect(sideSpeed(across)).toBeCloseTo(3, 9);
@@ -626,7 +684,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
         beaconPos: [0, 40, 60],
         obstacles: [],
         props: [],
-        icebergs: [],
+        icebergs: [], surfaces: [], hazards: [],
       };
     });
   }
@@ -801,7 +859,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
       beaconPos: [0, 43, 86],
       obstacles: [],
       props: [],
-      icebergs: [],
+      icebergs: [], surfaces: [], hazards: [],
     };
     const sim = new RingsSim({ mode: 'normal', course: [level], flightModel: new RocketFlightModel() });
     sim.phase = 'flying' as RingsPhase; // the loop below compares the phase the compiler just saw set
@@ -991,5 +1049,23 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(formatRingsTime(0)).toBe('00:00.0');
     expect(formatRingsTime(65.47)).toBe('01:05.4');
     expect(formatRingsTime(125.99)).toBe('02:05.9');
+  });
+});
+
+describe('supersonic', () => {
+  it('starts at 2200 uu/s, holds a second down to 2100, then needs 2200 again', () => {
+    const s = { on: false, time: 0 };
+    const uu = (v: number): number => v * RL_SCALE;
+    stepSupersonic(s, uu(2190), 0.1);
+    expect(s.on).toBe(false);
+    stepSupersonic(s, uu(2200), 0.1);
+    expect(s.on).toBe(true);
+    for (let i = 0; i < 9; i++) stepSupersonic(s, uu(2150), 0.1);
+    expect(s.on).toBe(true);
+    stepSupersonic(s, uu(2090), 0.1);
+    expect(s.on).toBe(false);
+    stepSupersonic(s, uu(2200), 0.1);
+    for (let i = 0; i < 12; i++) stepSupersonic(s, uu(2150), 0.1);
+    expect(s.on).toBe(false);
   });
 });

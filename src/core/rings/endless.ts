@@ -1,6 +1,8 @@
 import { RAD, type Vec3 } from '../math.ts';
 import type { RingsMapId } from './constants.ts';
 import { getRingsCourse, type RingPlatform, type RingsLevel } from './course.ts';
+import { moveHazard } from './hazards.ts';
+import type { Surface } from './surfaces.ts';
 
 /**
  * The Endless course: a map's 20 levels joined into one run.
@@ -137,6 +139,10 @@ function moveLevel(level: RingsLevel, m: RigidMove, pad: RingPlatform): RingsLev
       }
       return [{ base: [moved[0], o.base[1], moved[2]] as Vec3, height: Math.max(10, o.height + m.dy), baseRadius: o.baseRadius }];
     }),
+    surfaces: level.surfaces.map((s): Surface => s.kind === 'quad'
+      ? { ...s, center: movePoint(m, s.center), u: rotateDir(m, s.u), v: rotateDir(m, s.v), n: rotateDir(m, s.n), arrow: s.arrow && rotateDir(m, s.arrow) }
+      : { ...s, origin: movePoint(m, s.origin), axis: rotateDir(m, s.axis), e0: rotateDir(m, s.e0) }),
+    hazards: level.hazards.map((h) => moveHazard(h, (p) => movePoint(m, p), (v) => rotateDir(m, v))),
     props,
     icebergs: props,
   };

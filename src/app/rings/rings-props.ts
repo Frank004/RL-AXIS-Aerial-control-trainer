@@ -1392,6 +1392,8 @@ const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
     obstacles: [jungleTrunkSpire(14), jungleTrunkSpire(39)],
     hangingObstacles: [hangingJungleVine(23), hangingJungleVine(51)],
   }),
+  // The Gauntlet is a grey box: no scenery of its own. Its pieces are drawn by rings-pieces.ts.
+  gauntlet: () => ({ props: [], scatter: new THREE.BufferGeometry(), obstacles: [] }),
 };
 
 const kits = new Map<RingsMapId, WorldKit>();
