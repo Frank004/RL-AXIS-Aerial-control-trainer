@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
 import { REDWOOD_TOP, worldKit, type PropModel } from './rings-props.ts';
+import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
+import { buildGauntletScenery } from './gauntlet-scenery.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -247,6 +249,11 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
   },
 };
 
+/** The theme a level is drawn in: its map's, or for the Gauntlet the world its number falls in. */
+export function themeOf(level: { mapId: RingsMapId; number: number }): RingsWorldTheme {
+  return level.mapId === 'gauntlet' ? GAUNTLET_WORLDS[worldIndexOf(level.number)].theme : RINGS_THEMES[level.mapId];
+}
+
 /** Name of the ground-clutter mesh: the first thing dropped when a machine struggles. */
 export const GROUND_CLUTTER = 'ground-clutter';
 
@@ -300,6 +307,10 @@ function addInstancedProps(
  * world, so a level load only writes instance matrices.
  */
 export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void {
+  if (level.mapId === 'gauntlet') {
+    buildGauntletScenery(level, target);
+    return;
+  }
   const kit = worldKit(level.mapId);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();

@@ -2,21 +2,16 @@ import * as THREE from 'three';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
 import { SURFACE, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
+import { worldAt, type PiecePalette } from './gauntlet-worlds.ts';
 
 /**
- * The Gauntlet's course pieces as plain grey-box meshes: slabs to drive on, panels with an arrow,
- * and the hazards that end an attempt. There is no theme here on purpose: this is the level's
- * shape for playtesting, and its look is decided separately.
+ * The Gauntlet's course pieces, in the colours of the world they stand in: slabs to drive on, panels
+ * with an arrow, and the hazards that knock the car about. A piece is built like a block from a toy
+ * construction kit: a bright face to drive on, a plain body behind it and a pale line round its edge.
  *
- * What can be driven on is light with a bright rim; a panel is dark with a bright arrow; anything
- * that kills is red.
+ * Whatever the world, a hazard is red: no world's pieces or scenery are.
  */
 const COLOR = {
-  slab: 0x7d8794,
-  slabBack: 0x3a4049,
-  rim: 0xffb02e,
-  panel: 0x2c313a,
-  arrow: 0xffe066,
   hazard: 0xff3b30,
   hazardGlow: 0x5a0a06,
   arm: 0x8a2520,
@@ -57,19 +52,23 @@ function arrowGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(s);
 }
 
-function buildSurface(s: Surface, slabMat: THREE.Material, panelMat: THREE.Material): THREE.Object3D {
+/** The materials of one world's pieces. */
+interface PieceMats { top: THREE.Material; side: THREE.Material; panel: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; pal: PiecePalette }
+
+function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
   const g = new THREE.Group();
   if (s.kind === 'quad') {
     // Local X along the length, Y along the width, Z out of the driven face; the slab lies behind it.
     const geo = new THREE.BoxGeometry(s.halfU * 2, s.halfV * 2, SURFACE.thickness);
-    const mesh = new THREE.Mesh(geo, s.drivable ? slabMat : panelMat);
+    // A box's faces come in the order +X, -X, +Y, -Y, +Z, -Z: the driven face is +Z.
+    const mesh = new THREE.Mesh(geo, s.drivable ? [m.side, m.side, m.side, m.side, m.top, m.side] : m.panel);
     mesh.position.z = -SURFACE.thickness / 2;
-    const rim = edgesOf(geo, s.drivable ? COLOR.rim : COLOR.arrow);
+    const rim = edgesOf(geo, s.drivable ? m.pal.trim : m.pal.arrow);
     rim.position.z = -SURFACE.thickness / 2;
     g.add(mesh, rim);
     if (s.arrow) {
       const size = Math.min(s.halfU, s.halfV) * 1.5;
-      const arrow = new THREE.Mesh(arrowGeometry(), new THREE.MeshBasicMaterial({ color: COLOR.arrow, side: THREE.DoubleSide }));
+      const arrow = new THREE.Mesh(arrowGeometry(), new THREE.MeshBasicMaterial({ color: m.pal.arrow, side: THREE.DoubleSide }));
       arrow.scale.set(size, size, 1);
       // The arrow's direction in the panel's own frame.
       const ax = s.arrow[0] * s.u[0] + s.arrow[1] * s.u[1] + s.arrow[2] * s.u[2];
@@ -90,12 +89,12 @@ function buildSurface(s: Surface, slabMat: THREE.Material, panelMat: THREE.Mater
     const inner = new THREE.CylinderGeometry(s.radius, s.radius, s.halfLen * 2, segs, 1, true, 0, s.sweep);
     const outer = new THREE.CylinderGeometry(s.radius + SURFACE.thickness, s.radius + SURFACE.thickness, s.halfLen * 2, segs, 1, true, 0, s.sweep);
     g.add(
-      new THREE.Mesh(inner, new THREE.MeshStandardMaterial({ color: COLOR.slab, roughness: 0.6, metalness: 0.15, side: THREE.BackSide, transparent: true, opacity: 0.35, depthWrite: false })),
-      new THREE.Mesh(outer, new THREE.MeshStandardMaterial({ color: COLOR.slabBack, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.18, depthWrite: false })),
+      new THREE.Mesh(inner, m.shell),
+      new THREE.Mesh(outer, m.shellBack),
     );
     const hoops = 6;
     for (let k = 0; k <= hoops; k++) {
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(s.radius, 0.18, 6, 40), new THREE.MeshBasicMaterial({ color: COLOR.rim }));
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(s.radius, 0.18, 6, 40), new THREE.MeshBasicMaterial({ color: m.pal.trim }));
       hoop.rotation.x = Math.PI / 2;
       hoop.position.y = -s.halfLen + (k / hoops) * s.halfLen * 2;
       g.add(hoop);
@@ -119,7 +118,8 @@ function buildSurface(s: Surface, slabMat: THREE.Material, panelMat: THREE.Mater
     // The shape's plane becomes local X-Z and its depth runs along local Y, centred on the origin.
     solid.rotateX(Math.PI / 2);
     solid.translate(0, s.halfLen, 0);
-    g.add(new THREE.Mesh(solid, slabMat), edgesOf(solid, COLOR.rim));
+    // An extruded shape has two groups: its two flat ends, then everything round them.
+    g.add(new THREE.Mesh(solid, [m.side, m.top]), edgesOf(solid, m.pal.trim));
   }
   g.position.set(s.origin[0], s.origin[1], s.origin[2]);
   // CylinderGeometry's angle 0 is local +Z and grows toward local +X: local Z = e0, local X = axis × e0, local Y = axis.
@@ -158,12 +158,30 @@ function buildHazard(h: Hazard, hazardMat: THREE.Material, armMat: THREE.Materia
  */
 export function buildCoursePieces(level: RingsLevel, target: THREE.Group): PiecesHandle | null {
   if (!level.surfaces.length && !level.hazards.length) return null;
-  const slabMat = new THREE.MeshStandardMaterial({ color: COLOR.slab, roughness: 0.6, metalness: 0.15 });
-  const panelMat = new THREE.MeshStandardMaterial({ color: COLOR.panel, roughness: 0.85, metalness: 0.05 });
+  // One set of materials per world in the level: two across a transition, one otherwise.
+  const mats = new Map<string, PieceMats>();
+  const matsAt = (progress: number): PieceMats => {
+    const world = worldAt(level.number, progress);
+    let m = mats.get(world.id);
+    if (!m) {
+      const pal = world.pieces;
+      m = {
+        pal,
+        top: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.35, metalness: 0.05 }),
+        side: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.75, metalness: 0.05 }),
+        panel: new THREE.MeshStandardMaterial({ color: pal.panel, roughness: 0.85, metalness: 0.05 }),
+        shell: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.5, metalness: 0.05, side: THREE.BackSide, transparent: true, opacity: 0.4, depthWrite: false }),
+        shellBack: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.2, depthWrite: false }),
+      };
+      mats.set(world.id, m);
+    }
+    return m;
+  };
   const hazardMat = new THREE.MeshStandardMaterial({ color: COLOR.hazard, emissive: COLOR.hazardGlow, roughness: 0.4, metalness: 0.3 });
   const armMat = new THREE.MeshStandardMaterial({ color: COLOR.arm, roughness: 0.7 });
 
-  for (const s of level.surfaces) target.add(buildSurface(s, slabMat, panelMat));
+  // Pieces are listed in the order the level is flown, so their place in the list is their place in the level.
+  level.surfaces.forEach((s, i) => target.add(buildSurface(s, matsAt(i / Math.max(1, level.surfaces.length - 1)))));
 
   const moving: { hazard: Hazard; obj: THREE.Object3D }[] = [];
   for (const h of level.hazards) {

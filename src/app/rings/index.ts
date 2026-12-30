@@ -152,7 +152,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
     setActive(on) {
       world.setActive(on);
-      return on && ctx ? RingsWorld.themeFor(ctx.sim.mapId) : null;
+      return on && ctx ? RingsWorld.themeFor(ctx.sim.currentLevel) : null;
     },
 
     setupView(o) {
