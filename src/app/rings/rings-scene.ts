@@ -16,6 +16,7 @@ import {
   stepSettle,
   stepSuspension,
   SUSPENSION,
+  WHEELS,
   type RingPlatform,
   type RingsCamera,
   type RingsLevel,
@@ -198,8 +199,8 @@ export class RingsWorld {
   /** The landing being played out over the sim's pose (landing.ts), and the landing it is from. */
   private readonly settle = makeSettle();
   private readonly suspension = makeSuspension();
-  private readonly drive: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: false, clearance: Infinity };
-  private readonly susp: SuspensionView = { pitch: 0, roll: 0, droop: 0, lift: 0, heave: 0 };
+  private readonly drive: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: false, gaps: [0, 0, 0, 0] };
+  private readonly susp: SuspensionView = { pitch: 0, roll: 0, droop: this.suspension.droop, lift: 0, heave: 0 };
   /** The last face the wheels were on, so a jump off a wall keeps the wheels on it as long as they reach. */
   private lastFace: Surface | null = null;
   private lastLandSeq = 0;
@@ -722,6 +723,25 @@ export class RingsWorld {
     return n;
   }
 
+  /**
+   * Narrows `gaps` to the face with unit normal `n` that the pivot of a car in pose `q` is `d` from.
+   * A face turned away from the wheels, or one a wheel is already well past, is not one to reach.
+   */
+  private wheelGaps(q: Quat, n: Vec3, d: number, gaps: number[]): void {
+    const up = qRotate(q, [0, 1, 0]);
+    const axle = qRotate(q, [1, 0, 0]);
+    const facing = up[0] * n[0] + up[1] * n[1] + up[2] * n[2];
+    if (facing <= SUSPENSION.faceAlign) return;
+    // A tyre is round and wide, so tilted it reaches further than the point under its axle does.
+    const across = axle[0] * n[0] + axle[1] * n[1] + axle[2] * n[2];
+    const reach = SUSPENSION.tyreRadius * (Math.sqrt(Math.max(0, 1 - across * across)) - facing) + SUSPENSION.tyreHalfWidth * Math.abs(across);
+    for (let i = 0; i < WHEELS.length; i++) {
+      const p = qRotate(q, WHEELS[i] as Vec3);
+      const gap = (d + p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - reach) / facing;
+      if (gap > -SUSPENSION.under && gap < gaps[i]) gaps[i] = gap;
+    }
+  }
+
   /** The suspension for this frame: what the drive does to the body and how far the wheels hang. */
   private stepBody(sim: RingsSim, shown: { quat: Quat; pos: Vec3 }, deckY: number | null, dt: number): SuspensionView {
     const st = sim.state;
@@ -733,28 +753,19 @@ export class RingsWorld {
     if (st.contact) this.lastFace = st.contact;
     else if (st.grounded) this.lastFace = null;
 
-    // Height of the pivot over its resting height on whatever is under the wheels. The dip is put
-    // back: it is the body that sinks, not the ground that comes closer.
-    let clearance = Infinity;
-    if (st.contact) {
-      clearance = st.contactDist - FLIGHT.carRestHeight;
-    } else if (deckY !== null) {
-      const up = qRotate(shown.quat, [0, 1, 0]);
-      const gap = shown.pos[1] + dip - deckY - FLIGHT.carRestHeight;
-      if (up[1] > SUSPENSION.faceAlign && gap > -SUSPENSION.under) clearance = gap;
+    // How far each wheel is from the face under it. The dip is put back: it is the body that
+    // sinks, not the ground that comes closer.
+    const drive = this.drive;
+    drive.gaps.fill(Infinity);
+    const face = st.contact ?? (st.grounded ? null : this.lastFace);
+    if (face) {
+      const at = sampleSurface(face, shown.pos);
+      if (at.edge <= 0) this.wheelGaps(shown.quat, at.n, at.d, drive.gaps);
     }
-    if (!st.grounded && !st.contact && this.lastFace) {
-      const at = sampleSurface(this.lastFace, shown.pos);
-      const up = qRotate(shown.quat, [0, 1, 0]);
-      const gap = at.d - FLIGHT.carRestHeight;
-      const facing = up[0] * at.n[0] + up[1] * at.n[1] + up[2] * at.n[2];
-      if (at.edge <= 0 && facing > SUSPENSION.faceAlign && gap > -SUSPENSION.under) clearance = Math.min(clearance, gap);
-    }
+    if (!st.contact && deckY !== null) this.wheelGaps(shown.quat, [0, 1, 0], shown.pos[1] + dip - deckY, drive.gaps);
 
     // What the wheels did to the body over the sim's last tick: its change of velocity less
     // gravity, so it holds on any face and through a pause.
-    const drive = this.drive;
-    drive.clearance = clearance;
     drive.grounded = st.grounded;
     drive.forwardAccel = drive.rightAccel = 0;
     if (st.grounded && sim.prev.grounded && sim.phase === 'flying') {
@@ -773,10 +784,10 @@ export class RingsWorld {
     const out = this.susp;
     out.pitch = this.suspension.pitch;
     out.roll = this.suspension.roll;
-    out.droop = this.suspension.droop;
     // Over a pad `presentedPose` has lowered the whole car by the dip, so the wheels come back up
     // by it; on any other face it has not, so the body goes down toward its wheels instead.
-    out.lift = deckY !== null ? dip : 0;
+    // The dip is straight down and the wheels travel along the car's own up, so a tilted car takes more.
+    out.lift = deckY !== null ? dip / Math.max(0.5, qRotate(shown.quat, [0, 1, 0])[1]) : 0;
     out.heave = deckY !== null ? 0 : -dip;
     return out;
   }

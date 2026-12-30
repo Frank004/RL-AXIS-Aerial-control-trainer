@@ -9,8 +9,8 @@ import {
   type SuspensionInput,
 } from '../src/core/rings/index.ts';
 
-const REST: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: true, clearance: 0 };
-const AIR: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: false, clearance: Infinity };
+const REST: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: true, gaps: [0, 0, 0, 0] };
+const AIR: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: false, gaps: [Infinity, Infinity, Infinity, Infinity] };
 
 function run(s: Suspension, input: SuspensionInput, sec: number, fps = 60): Suspension {
   for (let i = 0; i < Math.round(sec * fps); i++) stepSuspension(s, input, 1 / fps);
@@ -22,29 +22,38 @@ describe('rings suspension', () => {
     const s = run(makeSuspension(), REST, 1);
     expect(s.pitch).toBe(0);
     expect(s.roll).toBe(0);
-    expect(s.droop).toBe(0);
+    expect(s.droop).toEqual([0, 0, 0, 0]);
   });
 
   it('hangs its wheels by the whole travel in the air, within 0.2 s and without bouncing', () => {
     const s = makeSuspension();
     run(s, AIR, 0.2);
-    expect(s.droop).toBeGreaterThan(0.9 * SUSPENSION.droop);
+    for (const d of s.droop) expect(d).toBeGreaterThan(0.9 * SUSPENSION.droop);
     for (let i = 0; i < 60; i++) {
       stepSuspension(s, AIR, 1 / 60);
-      expect(s.droop).toBeLessThanOrEqual(LANDING.maxTravel);
+      for (const d of s.droop) expect(d).toBeLessThanOrEqual(LANDING.maxTravel);
     }
-    expect(s.droop).toBeCloseTo(LANDING.maxTravel, 4);
+    for (const d of s.droop) expect(d).toBeCloseTo(LANDING.maxTravel, 4);
   });
 
-  it('leaves the wheels on the ground while the pivot is within their travel of it', () => {
+  it('leaves the wheels on the ground while it is within their travel', () => {
+    const at = (g: number) => ({ ...AIR, gaps: [g, g, g, g] });
     const s = makeSuspension();
-    stepSuspension(s, { ...AIR, clearance: 0.2 }, 1 / 60);
-    expect(s.droop).toBe(0.2);
+    stepSuspension(s, at(0.2), 1 / 60);
+    expect(s.droop).toEqual([0.2, 0.2, 0.2, 0.2]);
     run(s, AIR, 1);
-    stepSuspension(s, { ...AIR, clearance: 0.1 }, 1 / 60); // coming down: the tyres touch first
-    expect(s.droop).toBe(0.1);
+    stepSuspension(s, at(0.1), 1 / 60); // coming down: the tyres touch first
+    expect(s.droop).toEqual([0.1, 0.1, 0.1, 0.1]);
     stepSuspension(s, REST, 1 / 60);
-    expect(s.droop).toBe(0);
+    expect(s.droop).toEqual([0, 0, 0, 0]);
+  });
+
+  it('gives each wheel its own gap on a tilted landing', () => {
+    const s = run(makeSuspension(), AIR, 1);
+    // Nose down with the front tyres touching: they take none of the travel, the rear ones reach.
+    stepSuspension(s, { ...AIR, gaps: [0, -0.01, 0.3, 2] }, 1 / 60);
+    expect(s.droop.slice(0, 3)).toEqual([0, -0.01, 0.3]); // a tyre under the face is pushed up
+    expect(s.droop[3]).toBeCloseTo(SUSPENSION.droop, 4);
   });
 
   it('squats under acceleration, dives under braking and comes back level', () => {
@@ -81,7 +90,7 @@ describe('rings suspension', () => {
       expect(a.pitch).toBeCloseTo(b.pitch, 3);
       expect(a.roll).toBeCloseTo(b.roll, 3);
       const c = run(makeSuspension(), AIR, sec, 60), d = run(makeSuspension(), AIR, sec, 144);
-      expect(Math.abs(c.droop - d.droop)).toBeLessThan(0.01);
+      expect(Math.abs(c.droop[0] - d.droop[0])).toBeLessThan(0.01);
     }
   });
 });
