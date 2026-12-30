@@ -1,0 +1,660 @@
+import { describe, expect, it } from 'vitest';
+import { DT, stateQuat } from '../src/core/physics.ts';
+import {
+  FLIGHT,
+  GAUNTLET_LEVELS,
+  RING_GEOM,
+  RingsSim,
+  RocketFlightModel,
+  distToSegment,
+  getEndlessCourse,
+  getRingsCourse,
+  makeFlightState,
+  reachToward,
+  ringsLevelCount,
+  sideSpeed,
+  RL_SCALE,
+  type FlightInput,
+  type FlightState,
+} from '../src/core/rings/index.ts';
+import { qRotate, type Vec3 } from '../src/core/math.ts';
+import { gauntletLine } from '../src/core/rings/gauntlet.ts';
+import { hazardHits, hazardPose, hazardReach, hazardTouch, type Hazard } from '../src/core/rings/hazards.ts';
+import { cross3, dot3, qFromUpForward, sampleSurface, type QuadSurface, type Surface } from '../src/core/rings/surfaces.ts';
+
+const NEUTRAL: FlightInput = { pitch: 0, yaw: 0, roll: 0, steer: 0, stickY: 0, gas: 0, brake: 0, jump: false, boost: 0 };
+const GAS: FlightInput = { ...NEUTRAL, gas: 1 };
+const DEG = 180 / Math.PI;
+
+/** A slab big enough that the car never reaches its edge in a test. */
+function slab(role: QuadSurface['role'], center: Vec3, u: Vec3, v: Vec3, n: Vec3): QuadSurface {
+  return { kind: 'quad', role, center, u, v, n, halfU: 400, halfV: 400, drivable: true };
+}
+
+/** Steps the car alone against `surfaces`; returns the first tick `until` holds, or -1. */
+function run(state: FlightState, input: FlightInput, surfaces: readonly Surface[], ticks: number, until?: (s: FlightState) => boolean): number {
+  const model = new RocketFlightModel();
+  for (let i = 0; i < ticks; i++) {
+    model.step(state, input, [], DT, surfaces);
+    if (until?.(state)) return i;
+  }
+  return -1;
+}
+
+describe('Surfaces: what the car does when it reaches a wall, a ceiling or a ramp', () => {
+  it('reads a slide across the nose on a wall as it does on a pad', () => {
+    // Wheels on a wall, nose up it, sliding along it: all of that speed is across the nose.
+    const onWall = makeFlightState([0, 50, 0], [0, 0, 20], qFromUpForward([1, 0, 0], [0, 1, 0]), true);
+    expect(sideSpeed(onWall)).toBeCloseTo(20, 6);
+    const onCeiling = makeFlightState([0, 50, 0], [20, 0, 0], qFromUpForward([0, -1, 0], [0, 0, 1]), true);
+    expect(sideSpeed(onCeiling)).toBeCloseTo(20, 6);
+  });
+  // The wall's driven face looks along +X; the car comes at it from that side.
+  const wall = slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
+
+  it('takes a wall wheels first and keeps driving along it', () => {
+    const car = makeFlightState([3, 100, 0], [-6, 0, 40], qFromUpForward([1, 0, 0], [0, 0, 1]));
+    expect(run(car, GAS, [wall], 120, (s) => s.contact === wall)).toBeGreaterThan(0);
+    expect(car.grounded).toBe(true);
+    run(car, GAS, [wall], 240);
+    // Two seconds later it is still on the wall, at wheel height from it, not sinking into it.
+    expect(car.contact).toBe(wall);
+    expect(car.pos[0]).toBeCloseTo(FLIGHT.carRestHeight, 2);
+    expect(Math.abs(car.vel[0])).toBeLessThan(0.01);
+    expect(car.vel[2]).toBeGreaterThan(40);
+  });
+
+  it('bounces off the same wall when it arrives roof first', () => {
+    const car = makeFlightState([3, 100, 0], [-6, 0, 40], qFromUpForward([-1, 0, 0], [0, 0, 1]));
+    expect(run(car, NEUTRAL, [wall], 120, (s) => s.lastAction === 'bounce')).toBeGreaterThan(0);
+    expect(car.contact).toBeNull();
+    expect(car.grounded).toBe(false);
+    // Thrown back at 0.3 of the speed it came in with, and most of its speed along the wall kept.
+    expect(car.vel[0]).toBeGreaterThan(0);
+    expect(car.vel[0]).toBeLessThan(6 * 0.3 + 0.3);
+    expect(car.vel[2]).toBeGreaterThan(35);
+    // It never ends up behind the face.
+    run(car, NEUTRAL, [wall], 60);
+    expect(car.pos[0]).toBeGreaterThan(0);
+  });
+
+  it('never passes through a slab from behind', () => {
+    const car = makeFlightState([-6, 100, 0], [20, 0, 0], qFromUpForward([0, 1, 0], [1, 0, 0]));
+    run(car, NEUTRAL, [wall], 90);
+    expect(car.contact).toBeNull();
+    expect(car.pos[0]).toBeLessThan(0);
+  });
+
+  it('holds a ceiling for about a quarter of a second, then lets the car drop', () => {
+    const ceiling = slab('ceiling', [0, 100, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0]);
+    const car = makeFlightState([0, 97, 0], [0, 16, 40], qFromUpForward([0, -1, 0], [0, 0, 1]));
+    const on = run(car, GAS, [ceiling], 120, (s) => s.contact === ceiling);
+    expect(on).toBeGreaterThan(0);
+    const off = run(car, GAS, [ceiling], 240, (s) => s.contact === null);
+    // RocketSim: 0.5 g of sticky force against 1 g of weight over 12 UU of suspension travel, 0.27 s.
+    expect((off + 1) * DT).toBeGreaterThan(0.2);
+    expect((off + 1) * DT).toBeLessThan(0.35);
+    run(car, GAS, [ceiling], 60);
+    expect(car.grounded).toBe(false);
+    expect(car.vel[1]).toBeLessThan(0);
+  });
+
+  it('carries the car from the run-in onto the ramp and launches it along the lip', () => {
+    const lvl = getRingsCourse('gauntlet')[0];
+    const ramp = lvl.surfaces.find((s) => s.role === 'ramp')!;
+    const runIn = lvl.surfaces.find((s): s is QuadSurface => s.kind === 'quad' && s.role === 'floor')!;
+    expect(ramp.kind).toBe('arc');
+    const back = -(runIn.halfU - 2);
+    const start: Vec3 = [0, 1, 2].map((i) => runIn.center[i] + runIn.u[i] * back + runIn.n[i] * FLIGHT.carRestHeight) as Vec3;
+    const car = makeFlightState(start, [runIn.u[0] * 50, runIn.u[1] * 50, runIn.u[2] * 50], qFromUpForward(runIn.n, runIn.u), true);
+    car.contact = runIn;
+    const model = new RocketFlightModel();
+    const seen: string[] = ['floor'];
+    for (let i = 0; i < 360 && seen[seen.length - 1] !== 'air'; i++) {
+      model.step(car, GAS, lvl.platforms, DT, lvl.surfaces);
+      const on = car.contact ? car.contact.role : car.grounded ? 'pad' : 'air';
+      if (seen[seen.length - 1] !== on) seen.push(on);
+    }
+    expect(seen).toEqual(['floor', 'ramp', 'air']);
+    const speed = Math.hypot(car.vel[0], car.vel[1], car.vel[2]);
+    const climb = Math.asin(car.vel[1] / speed) * DEG;
+    const lip = (ramp.kind === 'arc' ? ramp.sweep : 0) * DEG;
+    expect(Math.abs(climb - lip)).toBeLessThan(2);
+    expect(speed).toBeGreaterThan(45);
+    // Past the lip the car only flies: the ramp's end does not hit it and add a kick.
+    for (let i = 0; i < 24; i++) {
+      const upBefore = car.vel[1];
+      car.lastAction = null;
+      model.step(car, GAS, lvl.platforms, DT, lvl.surfaces);
+      expect(car.lastAction).not.toBe('bounce');
+      expect(car.vel[1]).toBeLessThan(upBefore);
+    }
+  });
+});
+
+describe('Hazards: where they are is a function of the clock alone', () => {
+  const course = getRingsCourse('gauntlet');
+  const moving = course.flatMap((l) => l.hazards).filter((h) => h.motion);
+  const still = course.flatMap((l) => l.hazards).filter((h) => !h.motion);
+
+  it('has both kinds in the course', () => {
+    expect(moving.length).toBeGreaterThan(0);
+    expect(still.length).toBeGreaterThan(0);
+    expect(moving.some((h) => h.motion!.kind === 'spin')).toBe(true);
+    expect(moving.some((h) => h.motion!.kind === 'swing')).toBe(true);
+  });
+
+  it('gives the same pose for the same time and stays inside its reach', () => {
+    for (const h of moving) {
+      const reach = hazardReach(h);
+      for (let t = 0; t < 6; t += 0.37) {
+        const a = hazardPose(h, t), b = hazardPose(h, t);
+        expect(a).toEqual(b);
+        expect(Math.hypot(a.center[0] - reach.center[0], a.center[1] - reach.center[1], a.center[2] - reach.center[2])).toBeLessThanOrEqual(reach.radius + 1e-6);
+        expect(Math.hypot(a.u[0], a.u[1], a.u[2])).toBeCloseTo(1, 6);
+        expect(hazardHits(h, t, a.center, RING_GEOM.carRadius)).toBe(true);
+      }
+    }
+  });
+
+  it('brings a swinging saw back to where it was one period later', () => {
+    const saw = moving.find((h) => h.motion!.kind === 'swing')!;
+    const p = saw.motion!.periodSec!;
+    const a = hazardPose(saw, 0.4), b = hazardPose(saw, 0.4 + p);
+    for (let i = 0; i < 3; i++) expect(b.center[i]).toBeCloseTo(a.center[i], 6);
+    // and it does move in between
+    const mid = hazardPose(saw, 0.4 + p / 4);
+    expect(Math.hypot(mid.center[0] - a.center[0], mid.center[1] - a.center[1], mid.center[2] - a.center[2])).toBeGreaterThan(1);
+  });
+
+  it('knocks the car back when it touches one, and the run goes on', () => {
+    // The early levels have no hazards: the first with a gate's beam is late in the course.
+    const gated = getRingsCourse('gauntlet').find((l) => l.hazards.some((h) => h.role === 'beam'))!;
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: gated.number });
+    const beam: Hazard = sim.currentLevel.hazards.find((h) => h.role === 'beam')!;
+    const n = beam.n;
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.phase).toBe('flying');
+    // Flying at the beam from one car length in front of it.
+    const from: Vec3 = [beam.center[0] - n[0] * 4, beam.center[1] - n[1] * 4, beam.center[2] - n[2] * 4];
+    // The beam stands in a gate: the car is going for that gate's ring, so it is on course there.
+    const rings = sim.currentLevel.rings;
+    sim.ringIndex = rings.reduce((best, r, i) => (Math.hypot(r.center[0] - beam.center[0], r.center[2] - beam.center[2]) < Math.hypot(rings[best].center[0] - beam.center[0], rings[best].center[2] - beam.center[2]) ? i : best), 0);
+    sim.state.pos = from;
+    sim.state.vel = [n[0] * 30, n[1] * 30, n[2] * 30];
+    sim.state.grounded = false;
+    let bounced = false;
+    for (let i = 0; i < 40; i++) {
+      sim.stepTick(NEUTRAL);
+      if (sim.drainEvents().some((e) => e.type === 'jump_action' && e.action === 'bounce')) bounced = true;
+    }
+    expect(bounced).toBe(true);
+    expect(dot3(sim.state.vel, n)).toBeLessThan(0);
+    expect(dot3([sim.state.pos[0] - beam.center[0], sim.state.pos[1] - beam.center[1], sim.state.pos[2] - beam.center[2]], n)).toBeLessThan(0);
+    expect(sim.phase).toBe('flying');
+    expect(sim.deaths).toBe(0);
+    expect(sim.lastResetReason).toBeNull();
+  });
+
+  it('is hit harder by a saw that swings at it than by one that stands still', () => {
+    const saw = moving.find((h) => h.motion!.kind === 'swing')!;
+    // At the bottom of its swing the saw moves fastest.
+    const t = saw.motion!.periodSec! / 2 - saw.motion!.phase * saw.motion!.periodSec! / (2 * Math.PI);
+    const pose = hazardPose(saw, t);
+    const touch = hazardTouch(saw, t, pose.center, RING_GEOM.carRadius, DT)!;
+    expect(touch).not.toBeNull();
+    expect(Math.hypot(...touch.vel)).toBeGreaterThan(5);
+    expect(Math.hypot(...touch.n)).toBeCloseTo(1, 6);
+    const beam = still[0];
+    expect(hazardTouch(beam, 0, beam.center, RING_GEOM.carRadius, DT)!.vel).toEqual([0, 0, 0]);
+    expect(hazardTouch(beam, 0, [beam.center[0] + 50, beam.center[1], beam.center[2]], RING_GEOM.carRadius, DT)).toBeNull();
+  });
+});
+
+describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to', () => {
+  const fall = (sim: RingsSim) => {
+    sim.triggerReset('manual');
+    for (let i = 0; i < 600 && sim.phase !== 'ready'; i++) sim.stepTick(NEUTRAL);
+    expect(sim.phase).toBe('ready');
+  };
+  const land = (sim: RingsSim, ringIndex: number) => {
+    const lvl = sim.currentLevel;
+    const pad = lvl.platforms.find((p) => p.kind === 'break')!;
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.ringIndex = ringIndex;
+    sim.state.pos = [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]];
+    sim.state.vel = [0, 0, 0];
+    sim.state.grounded = true;
+    sim.state.contact = null;
+    sim.stepTick(NEUTRAL);
+    return pad;
+  };
+
+  it('every level has at least one', () => {
+    for (const lvl of getRingsCourse('gauntlet')) expect(lvl.platforms.some((p) => p.kind === 'break'), `L${lvl.number}`).toBe(true);
+  });
+
+  it('puts the car back on the pad, going for the same ring, with a death counted', () => {
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
+    const pad = land(sim, 3);
+    expect(sim.checkpoint?.pad).toBe(pad);
+    fall(sim);
+    expect(sim.deaths).toBe(1);
+    expect(sim.level).toBe(1);
+    expect(sim.ringIndex).toBe(3);
+    expect(Math.abs(sim.state.pos[0] - pad.center[0])).toBeLessThan(pad.halfWidth);
+    expect(Math.abs(sim.state.pos[2] - pad.center[2])).toBeLessThan(pad.halfLength);
+    expect(sim.state.pos[1]).toBeCloseTo(pad.surfaceY + FLIGHT.carRestHeight, 6);
+    expect(sim.state.grounded).toBe(true);
+    // and again from the same pad
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    fall(sim);
+    expect(sim.ringIndex).toBe(3);
+  });
+
+  it('keeps Hard and Impossible on their own rule, and the older maps without checkpoints', () => {
+    const hard = new RingsSim({ mapId: 'gauntlet', mode: 'hard', startLevel: 2 });
+    land(hard, 4);
+    fall(hard);
+    expect(hard.level).toBe(1);
+    expect(hard.ringIndex).toBe(0);
+
+    const impossible = new RingsSim({ mapId: 'gauntlet', mode: 'impossible', startLevel: 1 });
+    land(impossible, 3);
+    fall(impossible);
+    expect(impossible.ringIndex).toBe(0);
+    expect(impossible.state.pos[2]).toBeCloseTo(impossible.currentLevel.spawnPos[2], 6);
+
+    const jungle = getRingsCourse('jungle').find((l) => l.platforms.some((p) => p.kind === 'break'))!;
+    const old = new RingsSim({ mapId: 'jungle', mode: 'normal', startLevel: jungle.number });
+    land(old, 5);
+    expect(old.checkpoint).toBeNull();
+    fall(old);
+    expect(old.ringIndex).toBe(0);
+  });
+});
+
+describe('Gauntlet: the twenty levels', () => {
+  const course = getRingsCourse('gauntlet');
+
+  it('has twenty levels of forty rings, each with faces to drive on, and hazards only late in the course', () => {
+    expect(course).toHaveLength(GAUNTLET_LEVELS);
+    expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
+    expect(ringsLevelCount('beach')).toBe(20);
+    expect(course).toHaveLength(20);
+    expect(course.some((l) => l.hazards.length > 0)).toBe(true);
+    course.forEach((lvl, i) => {
+      expect(lvl.number).toBe(i + 1);
+      expect(lvl.mapId).toBe('gauntlet');
+      expect(lvl.rings).toHaveLength(40);
+      expect(lvl.surfaces.length).toBeGreaterThanOrEqual(3);
+      // Nothing that knocks the car about before the last quarter of the course.
+      if (i < 15) expect(lvl.hazards).toHaveLength(0);
+    });
+    expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
+  });
+
+  it('keeps rings apart and spreads every level across the map instead of along one line', () => {
+    const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    course.forEach((lvl) => {
+      const c = lvl.rings.map((r) => r.center);
+      const gaps = c.slice(1).map((q, i) => dist(q, c[i])).sort((x, y) => x - y);
+      // No two rings in a row closer than a column's or a dive's step, and the usual step is a second and more of flight.
+      expect(gaps[0], `L${lvl.number} closest rings`).toBeGreaterThanOrEqual(40);
+      expect(gaps[gaps.length >> 1], `L${lvl.number} usual gap`).toBeGreaterThanOrEqual(80);
+      // The level sweeps sideways and changes height.
+      const span = (k: number) => Math.max(...c.map((q) => q[k])) - Math.min(...c.map((q) => q[k]));
+      expect(span(0), `L${lvl.number} width`).toBeGreaterThan(300);
+      expect(span(1), `L${lvl.number} height`).toBeGreaterThan(30);
+      // And never comes back across itself: its pieces are solid.
+      for (let i = 0; i < c.length; i++) for (let j = i + 4; j < c.length; j++) expect(dist(c[i], c[j]), `L${lvl.number} rings ${i} and ${j}`).toBeGreaterThan(150);
+    });
+  });
+
+  it('puts more pieces in a level as the course goes on', () => {
+    const pieces = (from: number, to: number) => course.slice(from, to).reduce((n, l) => n + l.surfaces.length, 0);
+    expect(pieces(5, 10)).toBeGreaterThan(pieces(0, 5));
+    expect(pieces(10, 20) / 2).toBeGreaterThan(pieces(0, 5));
+    // From level 13 on there is always a row of pieces to take one after another.
+    course.slice(12).forEach((lvl) => expect(lvl.surfaces.length, `L${lvl.number}`).toBeGreaterThanOrEqual(6));
+  });
+
+  it('uses every piece of the vocabulary somewhere in the course', () => {
+    const roles = new Set(course.flatMap((l) => l.surfaces.map((s) => s.role)));
+    for (const role of ['floor', 'wall', 'ceiling', 'panel', 'ramp', 'curve', 'tube']) expect(roles.has(role as Surface['role']), role).toBe(true);
+    const hazards = new Set(course.flatMap((l) => l.hazards.map((h) => h.role)));
+    for (const role of ['beam', 'saw', 'rotor']) expect(hazards.has(role as Hazard['role']), role).toBe(true);
+  });
+
+  it('builds the same course every time', () => {
+    expect(JSON.stringify(getRingsCourse('gauntlet'))).toBe(JSON.stringify(course));
+  });
+
+  it('keeps surfaces as unit, square frames', () => {
+    for (const lvl of course) {
+      for (const s of lvl.surfaces) {
+        if (s.kind === 'quad') {
+          expect(Math.hypot(...s.u)).toBeCloseTo(1, 6);
+          expect(Math.hypot(...s.n)).toBeCloseTo(1, 6);
+          expect(dot3(s.u, s.v)).toBeCloseTo(0, 6);
+          expect(dot3(s.u, s.n)).toBeCloseTo(0, 6);
+        } else {
+          expect(Math.hypot(...s.axis)).toBeCloseTo(1, 6);
+          expect(dot3(s.axis, s.e0)).toBeCloseTo(0, 6);
+          expect(s.radius).toBeGreaterThan(10);
+        }
+      }
+    }
+  });
+
+  it('keeps the written line inside the off-course leash and clear of every slab', () => {
+    for (const lvl of course) {
+      const line = gauntletLine(lvl.number);
+      let ring = 0;
+      let anchor: Vec3 = lvl.spawnPos;
+      for (let i = 1; i < line.length; i++) {
+        // Walk each stretch in steps of about a car length.
+        const a = line[i - 1], b = line[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 4));
+        for (let k = 1; k <= steps; k++) {
+          const p: Vec3 = [a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps, a[2] + (b[2] - a[2]) * k / steps];
+          const tag = `L${lvl.number} at ${p.map((x) => x.toFixed(0)).join(',')}`;
+          if (ring < lvl.rings.length) {
+            const target = lvl.rings[ring].center;
+            expect(distToSegment(p, anchor, target), tag).toBeLessThan(RING_GEOM.offCourseDist - 25);
+            if (Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]) < 1) { anchor = target; ring++; }
+          }
+          // The line never runs inside a slab's thickness, nor crosses one between two steps.
+          const q: Vec3 = [a[0] + (b[0] - a[0]) * (k - 1) / steps, a[1] + (b[1] - a[1]) * (k - 1) / steps, a[2] + (b[2] - a[2]) * (k - 1) / steps];
+          for (const s of lvl.surfaces) {
+            const at = sampleSurface(s, p);
+            if (at.edge !== 0) continue;
+            expect(at.d > 0 || at.d < -1.2, `${tag} inside a ${s.role}`).toBe(true);
+            const before = sampleSurface(s, q);
+            if (before.edge === 0) expect(before.d > 0, `${tag} through a ${s.role}`).toBe(at.d > 0);
+          }
+        }
+      }
+      expect(ring, `L${lvl.number} rings on the line`).toBe(lvl.rings.length);
+    }
+  });
+
+  it('leaves every ring that is not a gate clear of hazards and off the faces', () => {
+    for (const lvl of course) {
+      for (const r of lvl.rings) {
+        const gate = lvl.hazards.some((h) => h.role === 'beam' && Math.hypot(h.center[0] - r.center[0], h.center[1] - r.center[1], h.center[2] - r.center[2]) < 12);
+        for (const h of lvl.hazards) {
+          if (gate && h.role === 'beam') continue;
+          const reach = hazardReach(h);
+          const gap = Math.hypot(r.center[0] - reach.center[0], r.center[1] - reach.center[1], r.center[2] - reach.center[2]) - reach.radius;
+          expect(gap, `L${lvl.number} ring near a ${h.role}`).toBeGreaterThan(8);
+        }
+        for (const s of lvl.surfaces) {
+          const at = sampleSurface(s, r.center);
+          if (at.edge === 0 && s.role !== 'tube') expect(Math.abs(at.d), `L${lvl.number} ring near a ${s.role}`).toBeGreaterThan(8);
+        }
+      }
+    }
+  });
+
+  it('moves surfaces and hazards with their level in Endless', () => {
+    const endless = getEndlessCourse('gauntlet');
+    expect(endless).toHaveLength(course.length);
+    for (let i = 0; i < course.length; i++) {
+      const from = course[i], to = endless[i];
+      expect(to.surfaces).toHaveLength(from.surfaces.length);
+      expect(to.hazards).toHaveLength(from.hazards.length);
+      // A rigid move: every piece keeps its distance to the level's first ring.
+      const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const anchor = (s: Surface) => (s.kind === 'quad' ? s.center : s.origin);
+      from.surfaces.forEach((s, k) => expect(dist(anchor(to.surfaces[k]), to.rings[0].center)).toBeCloseTo(dist(anchor(s), from.rings[0].center), 6));
+      from.hazards.forEach((h, k) => {
+        expect(dist(to.hazards[k].center, to.rings[0].center)).toBeCloseTo(dist(h.center, from.rings[0].center), 6);
+        expect(dist(hazardPose(to.hazards[k], 1.3).center, to.rings[0].center)).toBeCloseTo(dist(hazardPose(h, 1.3).center, from.rings[0].center), 6);
+      });
+    }
+  });
+});
+
+describe('Jumps and landings on the new faces', () => {
+  const wall = slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
+  const pad = { kind: 'start' as const, center: [0, 10, 0] as Vec3, surfaceY: 10, halfWidth: 500, halfLength: 5000, yawDeg: 0 };
+
+  /** Speed away from the wall half a second after a jump held for `holdTicks`. */
+  const wallJump = (holdTicks: number) => {
+    const car = makeFlightState([FLIGHT.carRestHeight, 100, 0], [0, 0, 30], qFromUpForward([1, 0, 0], [0, 0, 1]), true);
+    car.contact = wall;
+    const model = new RocketFlightModel();
+    for (let i = 0; i < 20; i++) model.step(car, GAS, [], DT, [wall]);
+    for (let i = 0; i < 60; i++) model.step(car, { ...GAS, jump: i < holdTicks }, [], DT, [wall]);
+    return car.vel[0];
+  };
+
+  it('jumps off a wall by the floor rule: a tap is a short jump, a hold a long one', () => {
+    const tap = wallJump(2), hold = wallJump(30);
+    expect(tap).toBeGreaterThan(8);
+    expect(hold).toBeGreaterThan(tap * 1.6);
+    // The same two pushes as off a pad: the first impulse, then the hold for up to 0.2 s. Off a wall
+    // the sticky force is three times a floor's, 975 UU/s² (`_UpdateWheels`), for the 4 ticks the
+    // wheels still reach it: RocketSim's wall jump loses 32.5 UU/s to it.
+    const pushes = (ticks: number) => 875 / 3 + 1460 * ticks * DT - 975 * 4 * DT;
+    expect(tap / RL_SCALE).toBeCloseTo(pushes(3), 0);
+    expect(hold / RL_SCALE).toBeCloseTo(pushes(24), 0);
+  });
+
+  /** A car beside the wall, leaning `lean` degrees off square, its lowest point `gap` UU off it, moving in at `closing` UU/s. */
+  const beside = (lean: number, gap: number, closing: number, input: FlightInput = NEUTRAL, ticks = 90) => {
+    const q = qFromUpForward([Math.cos(lean / DEG), Math.sin(lean / DEG), 0], [0, 0, 1]);
+    const car = makeFlightState([reachToward(q, [1, 0, 0]) + gap * RL_SCALE, 100, 0], [-closing * RL_SCALE, 0, 35], q);
+    const at = run(car, input, [wall], ticks, (s) => s.contact === wall);
+    return { car, sec: at < 0 ? Infinity : (at + 1) * DT };
+  };
+
+  it('catches the car within its wheels\' reach, 11 UU, without it moving in; past that it does not', () => {
+    // RocketSim: gliding along a wall, wheels up to 11 UU off it, the car is on it at once.
+    for (const gap of [0, 4, 8, 10]) expect(beside(0, gap, 0).sec).toBeLessThan(0.02);
+    expect(beside(0, 14, 0).sec).toBe(Infinity);
+    // Drawn in from there to its resting height, not moved to it.
+    const { car } = beside(0, 10, 0);
+    expect(car.contactDist).toBeGreaterThan(FLIGHT.carRestHeight + 8 * RL_SCALE);
+    run(car, GAS, [wall], 30);
+    expect(car.contactDist).toBe(FLIGHT.carRestHeight);
+  });
+
+  it('lets go of a car on its way off faster than the pull can stop', () => {
+    // RocketSim, square to the wall at its resting height: caught at 100 UU/s, gone at 200.
+    expect(beside(0, 0.5, -100).sec).toBeLessThan(0.05);
+    expect(beside(0, 0.5, -200).sec).toBe(Infinity);
+  });
+
+  it('pulls a leaning car onto its wheels up to 75° off square, and the roof and sides past that still bounce', () => {
+    // RocketSim without throttle: 30° 0.24 s and 55° 0.34 s gliding; 75° 0.34 s closing at 300 UU/s; 80° never.
+    expect(Math.abs(beside(30, 3, 0).sec - 0.24)).toBeLessThan(0.05);
+    expect(Math.abs(beside(55, 1, 0).sec - 0.34)).toBeLessThan(0.05);
+    expect(Math.abs(beside(65, 3, 300).sec - 0.2)).toBeLessThan(0.05);
+    expect(Math.abs(beside(74, 3, 300).sec - 0.34)).toBeLessThan(0.08);
+    expect(beside(80, 3, 300).sec).toBe(Infinity);
+    // Throttle adds the auto-roll (RocketSim: 45° in 0.23 s against 0.33 without).
+    expect(beside(45, 3, 0, GAS).sec).toBeLessThan(beside(45, 3, 0).sec - 0.04);
+  });
+
+  it('stays on a wall without throttle and slides down it', () => {
+    const car = makeFlightState([FLIGHT.carRestHeight, 100, 0], [0, 0, 0], qFromUpForward([1, 0, 0], [0, 0, 1]), true);
+    car.contact = wall;
+    run(car, NEUTRAL, [wall], 60);
+    expect(car.contact).toBe(wall);
+    // RocketSim: 294 UU/s down after half a second.
+    expect(Math.abs(-car.vel[1] / RL_SCALE - 294)).toBeLessThan(25);
+  });
+
+  it('does not take the car back on the ticks after a jump off it', () => {
+    const car = makeFlightState([FLIGHT.carRestHeight, 100, 0], [0, 0, 30], qFromUpForward([1, 0, 0], [0, 0, 1]), true);
+    car.contact = wall;
+    run(car, { ...GAS, jump: true }, [wall], 1);
+    expect(run(car, GAS, [wall], 60, (s) => s.grounded)).toBe(-1);
+  });
+
+  it('wavedash: a flip just before the wheels touch keeps its push on the ground', () => {
+    const model = new RocketFlightModel();
+    const car = makeFlightState([0, 10 + FLIGHT.carRestHeight, -4000], [0, 0, 30], [0, 0, 0, 1], true);
+    let dodged = -1, speedBefore = 0;
+    for (let i = 0; i < 300 && !(dodged >= 0 && car.grounded); i++) {
+      const inp: FlightInput = { ...GAS };
+      const height = car.pos[1] - (10 + FLIGHT.carRestHeight);
+      if (i === 10 || i === 11) inp.jump = true;
+      else if (!car.grounded && dodged < 0) {
+        // Nose up a little on the way, then the flip forward just above the pad.
+        inp.pitch = i < 30 ? 1 : 0;
+        if (car.vel[1] < 0 && height < 0.5) { speedBefore = car.vel[2]; inp.pitch = -1; inp.jump = true; dodged = i; }
+      }
+      model.step(car, inp, [pad], DT, []);
+    }
+    expect(dodged).toBeGreaterThan(0);
+    expect(car.grounded).toBe(true);
+    // The flip's 500 uu/s is in the speed and the landing leaves it there.
+    expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
+    for (let i = 0; i < 30; i++) model.step(car, GAS, [pad], DT, []);
+    expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
+  });
+});
+
+describe('Powerslide: the same tyres on a pad, a wall and a ceiling', () => {
+  const faces: Record<string, { surface: Surface; up: Vec3 }> = {
+    floor: { surface: slab('floor', [0, 100, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]), up: [0, 1, 0] },
+    wall: { surface: slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]), up: [1, 0, 0] },
+    ceiling: { surface: slab('ceiling', [0, 100, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0]), up: [0, -1, 0] },
+  };
+  const V = 1414 * RL_SCALE;
+  /** Degrees between where the car points and where it goes, and its speed in UU/s. */
+  const slide = (face: string, held: number, sec: number) => {
+    const { surface, up } = faces[face];
+    const at: Vec3 = [up[0] * FLIGHT.carRestHeight, 100 + up[1] * FLIGHT.carRestHeight, 0];
+    const car = makeFlightState(at, [0, 0, V], qFromUpForward(up, [0, 0, 1]), true);
+    car.contact = surface;
+    const model = new RocketFlightModel();
+    for (let i = 0; i < Math.round(sec / DT); i++) model.step(car, { ...GAS, steer: 1, handbrake: i * DT < held - 1e-6 ? 1 : 0 }, [], DT, [surface]);
+    const speed = Math.hypot(...car.vel);
+    return { car, surface, slip: Math.acos(Math.min(1, dot3(car.vel, qRotate(stateQuat(car.rot), [0, 0, 1])) / speed)) * DEG, speed: speed / RL_SCALE };
+  };
+
+  it.each([
+    // face, handbrake held (s), after (s), RocketSim: slip (degrees), speed (UU/s)
+    ['floor', 0, 0.5, 3.9, 1361], ['floor', 0.15, 0.5, 8.6, 1153], ['floor', 1, 0.5, 49.1, 1266],
+    ['wall', 0, 0.5, 5.1, 1215], ['wall', 0.15, 0.5, 10.5, 961], ['wall', 1, 0.5, 59.2, 1195],
+    ['ceiling', 0, 0.2, 5.7, 1401], ['ceiling', 0.15, 0.2, 10.4, 1388], ['ceiling', 1, 0.2, 11.3, 1393],
+  ])('%s, handbrake for %f s: slides as in RocketSim', (face, held, sec, slip, speed) => {
+    const got = slide(face, held, sec);
+    expect(got.car.contact).toBe(got.surface);
+    expect(Math.abs(got.slip - slip)).toBeLessThan(3);
+    expect(Math.abs(got.speed - speed)).toBeLessThan(25);
+  });
+
+  it.each([
+    // face, handbrake, RocketSim: speed left along the way it was going a quarter of a second after touching
+    ['floor', 1, 1099], ['floor', 0, 192], ['wall', 1, 1154], ['wall', 0, 344],
+  ])('%s, coming down square across its travel with the handbrake at %i: keeps the speed RocketSim keeps', (face, handbrake, left) => {
+    const { surface, up } = faces[face];
+    const right: Vec3 = face === 'floor' ? [1, 0, 0] : [0, 1, 0];
+    const gap = FLIGHT.carRestHeight + 43 * RL_SCALE;
+    const car = makeFlightState([up[0] * gap, 100 + up[1] * gap, 0], [up[0] * -300 * RL_SCALE, up[1] * -300 * RL_SCALE, 1400 * RL_SCALE], qFromUpForward(up, right));
+    const held: FlightInput = { ...GAS, handbrake };
+    expect(run(car, held, [surface], 60, (s) => s.contact === surface)).toBeGreaterThan(0);
+    // No tick takes the sideways speed at once.
+    const model = new RocketFlightModel();
+    for (let i = 0; i < 30; i++) {
+      const before = car.vel[2];
+      model.step(car, held, [], DT, [surface]);
+      expect((before - car.vel[2]) / RL_SCALE).toBeLessThan(65);
+    }
+    expect(Math.abs(car.vel[2] / RL_SCALE - left)).toBeLessThan(70);
+  });
+});
+
+describe('Ramp lips', () => {
+  it('no ramp of the course adds a kick, whatever the speed and wherever the car goes off it', () => {
+    const model = new RocketFlightModel();
+    let left = 0;
+    for (const level of getRingsCourse('gauntlet')) for (const ramp of level.surfaces) {
+      if (ramp.kind !== 'arc' || ramp.role !== 'ramp') continue;
+      for (const speed of [30, 50, 81]) for (const steer of [-0.3, 0, 0.3]) for (const side of [-0.6, 0, 0.6]) {
+        const n = ramp.e0.map((k) => -k) as Vec3;
+        const ahead = cross3(ramp.axis, ramp.e0);
+        const pos = ramp.origin.map((k, i) => k + ramp.e0[i] * (ramp.radius - FLIGHT.carRestHeight) + ahead[i] * 0.5 + ramp.axis[i] * side * ramp.halfLen) as Vec3;
+        const car = makeFlightState(pos, ahead.map((k) => k * speed) as Vec3, qFromUpForward(n, ahead), true);
+        car.contact = ramp;
+        if (run(car, { ...GAS, steer }, [ramp], 240, (s) => s.contact === null) < 0) continue;
+        left++;
+        for (let i = 0; i < 30; i++) {
+          const up = car.vel[1];
+          model.step(car, NEUTRAL, [], DT, [ramp]);
+          expect(car.lastAction).not.toBe('bounce');
+          expect(car.vel[1]).toBeLessThan(up);
+        }
+      }
+    }
+    expect(left).toBeGreaterThan(50);
+  });
+});
+
+describe('Wavedash: one rule for a pad, a wall and a curve', () => {
+  const pad = { kind: 'start' as const, center: [0, 0, 0] as Vec3, surfaceY: 0, halfWidth: 500, halfLength: 5000, yawDeg: 0 };
+  const wall = slab('wall', [0, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
+  const curve: Surface = { kind: 'arc', role: 'curve', drivable: true, origin: [0, 40, 0], axis: [-1, 0, 0], e0: [0, -1, 0], radius: 40, sweep: Math.PI / 2, halfLen: 100 };
+  const at = 30 / DEG; // where on the curve
+  const faces: Record<string, { foot: Vec3; n: Vec3; ahead: Vec3; gap: number; closing: number; speed: number }> = {
+    pad: { foot: [0, 0, 0], n: [0, 1, 0], ahead: [0, 0, 1], gap: 95.92, closing: 254.6, speed: 1000 },
+    wall: { foot: [0, 0, 0], n: [1, 0, 0], ahead: [0, 0, 1], gap: 95.92, closing: 254.6, speed: 1000 },
+    curve: { foot: [0, 40 - 40 * Math.cos(at), 40 * Math.sin(at)], n: [0, Math.cos(at), -Math.sin(at)], ahead: [0, Math.sin(at), Math.cos(at)], gap: 60, closing: 150, speed: 900 },
+  };
+
+  /** Nose `tilt` degrees up off the face, a dodge on tick `dodge`: ticks from it to the ground (Infinity when thrown off) and the speed half a second on. */
+  const dash = (face: string, tilt: number, dodge: number, way: 'front' | 'side') => {
+    const f = faces[face];
+    const c = Math.cos(tilt / DEG), s = Math.sin(tilt / DEG);
+    const mix = (a: Vec3, x: number, b: Vec3, y: number) => a.map((v, i) => v * x + b[i] * y) as Vec3;
+    const up = mix(f.n, c, f.ahead, -s);
+    // RocketSim's pivot is `gap` out; this game's car rides lower on its wheels, along its own up.
+    const pos = mix(mix(f.foot, 1, f.n, f.gap * RL_SCALE), 1, up, FLIGHT.carRestHeight - 17 * RL_SCALE);
+    const car = makeFlightState(pos, mix(f.ahead, f.speed * RL_SCALE, f.n, -f.closing * RL_SCALE), qFromUpForward(up, mix(f.ahead, c, f.n, s)));
+    const model = new RocketFlightModel();
+    let down = Infinity;
+    for (let i = 0; i < dodge + 41 || i < dodge + down + 60; i++) {
+      const press = i === dodge;
+      model.step(car, press ? { ...NEUTRAL, jump: true, ...(way === 'front' ? { pitch: -1 } : { roll: 1 }) } : NEUTRAL, face === 'pad' ? [pad] : [], DT, face === 'pad' ? [] : [face === 'wall' ? wall : curve]);
+      if (down === Infinity && i >= dodge && car.grounded) down = i - dodge;
+      if (down === Infinity && i >= dodge + 40) break;
+    }
+    return { down, speed: dot3(car.vel, f.ahead) / RL_SCALE };
+  };
+
+  // RocketSim: ticks from the dodge to three wheels down (Infinity: thrown off), and the speed along
+  // the face half a second later. A dodge pushes along the ground of the world, so off a wall part of
+  // the push goes outward: its window is shorter, and it keeps 500 cos(tilt) of the 500 UU/s.
+  it.each<[string, number, number, 'front' | 'side', number, number]>([
+    ['pad', 15, 16, 'front', Infinity, 0], ['pad', 15, 20, 'front', 6, 1231], ['pad', 15, 23, 'front', 5, 1227], ['pad', 15, 26, 'front', 3, 1224], ['pad', 15, 28, 'front', 1, 1224],
+    ['pad', 30, 21, 'front', 9, 1218], ['pad', 30, 25, 'front', 7, 1213], ['pad', 30, 28, 'front', 5, 1211], ['pad', 30, 31, 'front', 3, 1209],
+    ['wall', 15, 24, 'front', Infinity, 0], ['wall', 15, 28, 'front', 7, 1453], ['wall', 15, 31, 'front', 6, 1457], ['wall', 15, 34, 'front', 3, 1467], ['wall', 15, 36, 'front', 2, 1472],
+    ['wall', 30, 30, 'front', Infinity, 0], ['wall', 30, 34, 'front', Infinity, 0], ['wall', 30, 37, 'front', Infinity, 0], ['wall', 30, 40, 'front', 3, 1458], ['wall', 30, 42, 'front', 1, 1480],
+  ])('%s, nose %i° up, dodge on tick %i (%s): %f ticks to the ground', (face, tilt, tick, way, down, speed) => {
+    const got = dash(face, tilt, tick, way);
+    if (down === Infinity) { expect(got.down).toBe(Infinity); return; }
+    expect(Math.abs(got.down - down)).toBeLessThanOrEqual(2);
+    expect(Math.abs(got.speed - speed)).toBeLessThan(35);
+  });
+
+  it.each<[string, number, number[], 'front' | 'side', number[]]>([
+    // face, tilt, ticks of the dodge, way, RocketSim's ticks to the ground
+    ['curve', 15, [6, 10, 13, 16, 18], 'front', [7, 5, 4, 2, 1]],
+    ['curve', 30, [10, 14, 17, 20, 22], 'front', [6, 5, 4, 2, 1]],
+    ['curve', 15, [6, 13, 16, 18], 'side', [Infinity, 5, 3, 1]],
+    ['curve', 30, [10, 17, 20, 22], 'side', [Infinity, 6, 3, 1]],
+    // Toward the wall a side dodge is caught at any moment.
+    ['wall', 30, [24, 30, 34, 37, 40, 42], 'side', [8, 7, 5, 4, 2, 1]],
+  ])('%s, nose %i° up, dodges on ticks %j (%s): on the ground in RocketSim\'s ticks', (face, tilt, ticks, way, downs) => {
+    ticks.forEach((tick, i) => {
+      const { down } = dash(face, tilt, tick, way);
+      if (downs[i] === Infinity) expect(down).toBe(Infinity);
+      else expect(Math.abs(down - downs[i])).toBeLessThanOrEqual(3);
+    });
+  });
+});

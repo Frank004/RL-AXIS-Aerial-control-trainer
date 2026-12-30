@@ -20,6 +20,8 @@ export interface DriveAudioState {
   throttle: number;
   /** How hard the tyres slide sideways in [0, 1] (a powerslide); 0 or absent while they grip. */
   slide?: number;
+  /** Wheels off everything: the engine sounds, the tyres do not. */
+  airborne?: boolean;
 }
 
 export interface DriveVoice {
@@ -495,7 +497,7 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
       const freq = c.baseFreqHz + c.speedFreqSpanHz * speed + c.throttleFreqBoostHz * throttle;
       const cutoff = c.filterBaseHz + c.filterSpeedSpanHz * speed + c.filterThrottleSpanHz * throttle;
       const eGain = c.engineBaseGain + c.engineSpeedGain * speed + c.engineThrottleGain * throttle;
-      const tGain = c.tireMaxGain * speed;
+      const tGain = state.airborne ? 0 : c.tireMaxGain * speed;
 
       g.mainOsc.frequency.setTargetAtTime(freq, t0, smooth);
       g.subOsc.frequency.setTargetAtTime(freq, t0, smooth);

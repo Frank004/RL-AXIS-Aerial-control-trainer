@@ -13,7 +13,7 @@ import { openReview, branchFromHere, closeReview, stepReview } from './modes/rev
 import { openRingsSetup, startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { S } from './state.ts';
-import { store, BALL_SKINS, ACTIONS, GUIDE_POS } from './store.ts';
+import { store, BALL_SKINS, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, defaultCamPrefs, isDefaultCam } from './store.ts';
 import { rollsNote, SETTINGS_TABS } from './ui-views.ts';
 import { $, markNav, applyLanguage } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
@@ -21,6 +21,7 @@ import { renderOverlay } from './ui/overlays.ts';
 import { estimate, renderPractice } from './ui/practice-panel.ts';
 import { pyrFromQ } from '../core/math.ts';
 import { TICK_RATE, makeState, stateQuat } from '../core/physics.ts';
+import { RING_CAM_MODES } from '../core/rings/camera.ts';
 import { RINGS_MAPS, RINGS_MODES, RINGS_ROUTES } from '../core/rings/constants.ts';
 import { POSE_LIBRARY } from '../core/rounds.ts';
 import type { RoundSetup } from '../core/roundsim.ts';
@@ -46,6 +47,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },
+  'ring-cam-mode': (el) => { const v = choice(el, RING_CAM_MODES); if (!v) return; store.prefs.ringCamMode = v; store.savePrefs(); renderOverlay(); },
   'rings-boost': () => { store.prefs.ringsBoostTank = !store.prefs.ringsBoostTank; store.savePrefs(); renderOverlay(); },
   'rings-route': (el) => { const v = choice(el, RINGS_ROUTES); if (!v) return; store.prefs.ringsRoute = v; S.ringsLevelOpen = false; store.savePrefs(); renderOverlay(); },
   'rings-lvl-toggle': () => {
@@ -145,6 +147,12 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'reset-stats': (el) => { store.resetStats(); if (S.match) S.match.record = 0; el.textContent = t('set.resetDone'); },
 };
 
+/** The preset follows the values as they are edited, without redrawing the tab under a slider being dragged. */
+function showCamPreset() {
+  const sel = document.querySelector<HTMLSelectElement>('select[data-in="cam-preset"]');
+  if (sel) sel.value = isDefaultCam(store.prefs) ? 'default' : 'custom';
+}
+
 /** Fields (`data-in`): sliders, number boxes and checkboxes. */
 const inputs: Record<string, (el: HTMLInputElement) => void> = {
   tune: (el) => {
@@ -152,6 +160,24 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     if (k !== 'sensitivity' && k !== 'deadzone') return;
     const v = Math.min(+el.max, Math.max(+el.min, +el.value || 0));
     store.profile.tuning[k] = v; store.saveProfile();
+    el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
+  },
+  cam: (el) => {
+    const k = CAM_KEYS.find((c) => c === el.dataset.k);
+    if (!k) return;
+    const l = CAM_LIMITS[k];
+    const n = Number(el.value);
+    const v = Math.min(l.max, Math.max(l.min, Number.isFinite(n) ? n : l.def));
+    store.prefs[k] = v; store.savePrefs();
+    el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
+    showCamPreset();
+  },
+  'cam-invert': (el) => { store.prefs.camInvertSwivel = el.checked; store.savePrefs(); showCamPreset(); },
+  prof: (el) => {
+    const k = el.dataset.k;
+    if (k !== 'steeringSensitivity' && k !== 'freeLookDeadzone') return;
+    const v = Math.min(+el.max, Math.max(+el.min, +el.value || 0));
+    store.profile[k] = v; store.saveProfile();
     el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
   },
   'dodge-dead': (el) => {
@@ -187,6 +213,8 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
 };
 /** Dropdowns (`data-in` on a `select`). */
 const selects: Record<string, (el: HTMLSelectElement) => void> = {
+  // "Custom" only says the values differ from the preset: choosing it changes nothing.
+  'cam-preset': (el) => { if (el.value === 'default') { Object.assign(store.prefs, defaultCamPrefs()); store.savePrefs(); } renderOverlay(); },
   stick: (el) => { const right = el.value === 'right'; store.profile.axisX = right ? 2 : 0; store.profile.axisY = right ? 3 : 1; store.saveProfile(); renderOverlay(); },
   axis: (el) => { const k = el.dataset.k; if (k !== 'axisX' && k !== 'axisY') return; store.profile[k] = +el.value; store.saveProfile(); },
   lib: (el) => { setTarget([...POSE_LIBRARY[+el.value].pyr] as [number, number, number]); const keep = el.value; renderPractice(); $<HTMLSelectElement>('p-lib').value = keep; estimate(); },

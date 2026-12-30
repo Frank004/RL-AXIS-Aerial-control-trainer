@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, coarseShape, joinEdges, joinShape } from './car-assembly.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
+import { FLIGHT } from '../core/rings/constants.ts';
 import { installGrade } from './grade.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
@@ -58,14 +59,34 @@ export interface WheelState {
   smoke: number;
 }
 
+/** How the player's body and wheels sit on the suspension this frame (Rings). */
+export interface SuspensionView {
+  /** Body pitch (rad), nose down positive, and roll (rad), top toward the car's left positive. */
+  pitch: number;
+  roll: number;
+  /** How far each wheel hangs below its place on the ground, along the car's own down (u): front left, front right, rear left, rear right. */
+  droop: readonly number[];
+  /** How far the wheels move up and the body moves down or up, both along the car's own up (u). */
+  lift: number;
+  heave: number;
+}
+
 /**
  * Most the wheels are drawn rolling in one frame (radians). Past half the gap between spokes (60°
  * on the six-spoke rim, 72° on the five) they seem to turn backwards, whatever the frame rate.
  */
 const MAX_ROLL_STEP = 0.4;
+/** The links between body and hubs: their outer ends go where the wheels go. */
+const LINKS = /^detail_(suspension|shock)/;
+/** Where a link leaves the body, out from the middle of the car, front and rear (cars.ts). */
+const LINK_IN = { front: 0.36, rear: 0.52 };
+/** How far inboard of the wheel's centre a link ends on the hub. */
+const HUB_IN = 0.14;
+/** The vertices of the links, each with the wheel it goes to and how much of that wheel's travel it takes. */
+interface Links { geometry: THREE.BufferGeometry; base: Float32Array; wheel: Uint8Array; take: Float32Array }
 /** A piece of a wheel on the player's model and the turn it was built with. */
-interface WheelPart { node: THREE.Object3D; base: THREE.Quaternion; front: boolean; rolls: boolean }
-const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
+interface WheelPart { node: THREE.Object3D; base: THREE.Quaternion; baseY: number; front: boolean; rolls: boolean; wheel: number; hang: number }
+const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 export class Scene3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -102,6 +123,21 @@ export class Scene3D {
   private rearTyres = {} as Record<CarKind, THREE.Object3D[]>;
   private wheelRadius = {} as Record<CarKind, number>;
   private wheelsPosed = false;
+  /** Everything on the player's model but the wheels: what leans and dips on the suspension. */
+  private chassis = {} as Record<CarKind, THREE.Object3D>;
+  /** How far under the built model the tyres must hang to stand on the ground. */
+  private restDrop = {} as Record<CarKind, number>;
+  private links = {} as Record<CarKind, Links[]>;
+  /** Each wheel's centre as built, in the model, and how far this frame's pose moves the link on it. */
+  private hubs = {} as Record<CarKind, THREE.Vector3[]>;
+  private hubMoves = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** How far the body can sink before its underside meets the ground. */
+  private bodyClear = {} as Record<CarKind, number>;
+  private readonly qBack = new THREE.Quaternion();
+  private sprung = false;
+  private readonly flameBase = new THREE.Vector3();
+  private readonly qPitch = new THREE.Quaternion();
+  private readonly vPivot = new THREE.Vector3();
   private wheelRoll = 0;
   private wheelRollRate = 0;
   private smoke = new TyreSmoke();
@@ -127,6 +163,8 @@ export class Scene3D {
   private car: CarKind = 'rally';
   /** Boost flame: two cones out of the back of the player's car, shown only while the boost fires. */
   private flame = new THREE.Group();
+  /** Supersonic streaks: two pale trails off the rear wheels, shown only at supersonic speed. */
+  private sonic = new THREE.Group();
   /** Ball that comes in with the ghost, and the copy that flies off after contact. */
   private ballSkin: BallSkin = 'classic';
   /** One hexagon texture per skin: plain white for the classic ball, a flag otherwise. Loaded on first use. Declared before the balls, which take it. */
@@ -220,6 +258,14 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
+    for (const side of [-1, 1]) {
+      const streak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 6.5, 8), new THREE.MeshBasicMaterial({ color: 0xd8f2ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+      streak.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
+      streak.position.set(side * 0.8, -0.28, -3.25);
+      this.sonic.add(streak);
+    }
+    this.sonic.visible = false;
+    this.player.add(this.sonic);
     const ballBody = this.ball.children[0];
     ballBody.castShadow = true;
     ballBody.layers.enable(SHADOW_LAYER);
@@ -337,20 +383,99 @@ export class Scene3D {
   private rigWheels(kind: CarKind, m: THREE.Object3D) {
     const parts: WheelPart[] = [];
     const rear: THREE.Object3D[] = [];
-    let radius = 0;
+    let radius = 0, bottom = Infinity;
     m.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || !WHEEL_PART.test(o.name)) return;
       const front = o.position.z > 0;
-      parts.push({ node: o, base: o.quaternion.clone(), front, rolls: !NO_ROLL.test(o.name) });
+      parts.push({ node: o, base: o.quaternion.clone(), baseY: o.position.y, front, rolls: !NO_ROLL.test(o.name), wheel: (front ? 0 : 2) + (o.position.x > 0 ? 0 : 1), hang: 0 });
       if (!TYRE.test(o.name)) return;
       if (!front) rear.push(o);
       o.geometry.computeBoundingBox();
       const bb = o.geometry.boundingBox!;
       radius = Math.max(radius, (bb.max.y - bb.min.y) / 2);
+      bottom = Math.min(bottom, o.position.y + bb.min.y);
     });
+    const root = parts[0]?.node.parent;
+    if (root) {
+      const chassis = new THREE.Group();
+      for (const child of root.children.filter((o) => !WHEEL_PART.test(o.name))) chassis.add(child);
+      root.add(chassis);
+      this.chassis[kind] = chassis;
+      this.rigLinks(kind, chassis, parts);
+    }
+    this.restDrop[kind] = Number.isFinite(bottom) ? Math.max(0, FLIGHT.carRestHeight + MODEL_SHIFT[1] + bottom) : 0;
     this.wheelParts[kind] = parts;
     this.rearTyres[kind] = rear;
     this.wheelRadius[kind] = radius || 0.4;
+  }
+
+  /**
+   * The body's clearance over the ground, how far each wheel may travel (a third of its diameter, as
+   * on the game's car) and the links to the hubs, whose outer ends will follow the wheels.
+   */
+  private rigLinks(kind: CarKind, chassis: THREE.Object3D, parts: WheelPart[]) {
+    const hubs = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (const p of parts) {
+      if (!TYRE.test(p.node.name) || !(p.node instanceof THREE.Mesh)) continue;
+      hubs[p.wheel].copy(p.node.position);
+      const bb = p.node.geometry.boundingBox!;
+      const hang = (bb.max.y - bb.min.y) / 3;
+      for (const other of parts) if (other.wheel === p.wheel) other.hang = hang;
+    }
+    this.hubs[kind] = hubs;
+    const links: Links[] = [];
+    let low = Infinity;
+    for (const o of chassis.children) {
+      if (!(o instanceof THREE.Mesh)) continue;
+      if (!LINKS.test(o.name)) {
+        o.geometry.computeBoundingBox();
+        low = Math.min(low, o.position.y + o.geometry.boundingBox!.min.y);
+        continue;
+      }
+      // Its own copy: the ghost and the outline share the model's and stay as built.
+      o.geometry = o.geometry.clone();
+      o.frustumCulled = false;
+      const at = o.geometry.getAttribute('position');
+      const base = new Float32Array(at.array), wheel = new Uint8Array(at.count), take = new Float32Array(at.count);
+      for (let i = 0; i < at.count; i++) {
+        const x = at.getX(i), front = at.getZ(i) > 0;
+        wheel[i] = (front ? 0 : 2) + (x > 0 ? 0 : 1);
+        const from = front ? LINK_IN.front : LINK_IN.rear, to = Math.abs(hubs[wheel[i]].x) - HUB_IN;
+        take[i] = Math.max(0, Math.min(1, (Math.abs(x) - from) / (to - from)));
+      }
+      links.push({ geometry: o.geometry, base, wheel, take });
+    }
+    this.links[kind] = links;
+    this.bodyClear[kind] = Math.max(0, FLIGHT.carRestHeight + MODEL_SHIFT[1] + low);
+  }
+
+  /** Stretch the links so their outer ends are still on the hubs, wherever body and wheels have gone. */
+  private poseLinks(kind: CarKind) {
+    const chassis = this.chassis[kind], hubs = this.hubs[kind];
+    if (!chassis || !hubs) return;
+    this.qBack.copy(chassis.quaternion).invert();
+    for (let i = 0; i < 4; i++) {
+      const moved = this.hubMoves[i];
+      // The hub's new place as the body sees it, less where the body was built to meet it.
+      moved.copy(hubs[i]);
+      for (const p of this.wheelParts[kind]) {
+        if (p.wheel !== i) continue;
+        moved.y += p.node.position.y - p.baseY;
+        break;
+      }
+      moved.sub(chassis.position).applyQuaternion(this.qBack).sub(hubs[i]);
+    }
+    for (const l of this.links[kind] ?? []) {
+      const at = l.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const out = at.array as Float32Array;
+      for (let i = 0; i < l.wheel.length; i++) {
+        const m = this.hubMoves[l.wheel[i]], k = l.take[i], j = i * 3;
+        out[j] = l.base[j] + m.x * k;
+        out[j + 1] = l.base[j + 1] + m.y * k;
+        out[j + 2] = l.base[j + 2] + m.z * k;
+      }
+      at.needsUpdate = true;
+    }
   }
 
   /**
@@ -381,6 +506,53 @@ export class Scene3D {
     this.wheelsPosed = true;
     this.smokeAmount = w.smoke;
     this.smokeDt = dt;
+  }
+
+  /**
+   * Pose the player's car on its suspension: the body leans and dips, the wheels stay with the
+   * ground or hang. Null puts the model back as it was built. With reduced motion there is no lean.
+   */
+  setSuspension(s: SuspensionView | null) {
+    if (!s) {
+      if (!this.sprung) return;
+      this.sprung = false;
+      for (const k of CAR_KINDS) {
+        for (const p of this.wheelParts[k] ?? []) p.node.position.y = p.baseY;
+        this.chassis[k]?.position.set(0, 0, 0);
+        this.chassis[k]?.quaternion.identity();
+        this.poseLinks(k);
+      }
+      this.flame.position.copy(this.flameBase);
+      this.flame.quaternion.identity();
+      this.sonic.position.copy(this.flame.position);
+      this.sonic.quaternion.identity();
+      return;
+    }
+    this.sprung = true;
+    const lean = this.motion ? 1 : 0;
+    // The car's right is -X: nose down is a turn about +X, top to the left a turn about -Z.
+    this.qPitch.setFromAxisAngle(AXIS_X, s.pitch * lean);
+    // The body stops where its underside meets the ground, or a third of a wheel down.
+    // A third of a wheel is the same travel the wheels hang by.
+    const clear = Math.min(this.bodyClear[this.car] ?? Infinity, this.wheelParts[this.car]?.[0]?.hang ?? Infinity);
+    const over = Math.max(0, s.lift - clear), heave = Math.max(-clear, s.heave) + over;
+    const chassis = this.chassis[this.car];
+    if (chassis) {
+      chassis.quaternion.setFromAxisAngle(AXIS_Z, -s.roll * lean).multiply(this.qPitch);
+      // About the car's pivot, which the model sits `MODEL_SHIFT` away from.
+      this.vPivot.set(-MODEL_SHIFT[0], -MODEL_SHIFT[1], -MODEL_SHIFT[2]);
+      chassis.position.copy(this.vPivot).applyQuaternion(chassis.quaternion).negate().add(this.vPivot);
+      chassis.position.y += heave;
+      this.flame.quaternion.copy(chassis.quaternion);
+      this.flame.position.copy(this.flameBase).applyQuaternion(chassis.quaternion);
+      this.flame.position.y += heave;
+      this.sonic.position.copy(this.flame.position);
+      this.sonic.quaternion.copy(this.flame.quaternion);
+    }
+    // The wheels take the whole lift: they stay on the ground whether or not the body has stopped.
+    const rest = this.restDrop[this.car] ?? 0;
+    for (const p of this.wheelParts[this.car] ?? []) p.node.position.y = p.baseY + Math.max(-p.hang, -rest - s.droop[p.wheel]) + s.lift;
+    this.poseLinks(this.car);
   }
 
   /** Move the smoke on and puff it out under the rear tyres, where the player's car is drawn now. */
@@ -467,12 +639,19 @@ export class Scene3D {
   setCar(kind: CarKind) {
     this.car = kind;
     if (this.halfExtents[kind]) this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
+    this.flameBase.copy(this.flame.position);
+    this.sonic.position.copy(this.flame.position);
     for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
     for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
     for (const k of CAR_KINDS) {
       if (this.playerModels[k]) this.playerModels[k].visible = k === kind;
       if (this.ghostModels[k]) this.ghostModels[k].visible = k === kind;
     }
+  }
+  /** Show the supersonic streaks off the rear wheels. */
+  setSupersonic(on: boolean) {
+    this.sonic.visible = on;
+    if (on) this.sonic.scale.z = 0.85 + 0.15 * Math.sin(performance.now() * 0.02);
   }
   /** Show the boost flame. It flickers a little so it reads as fire, not as a fixed part of the car. */
   setBoost(on: boolean) {

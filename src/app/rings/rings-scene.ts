@@ -1,22 +1,36 @@
 import * as THREE from 'three';
+import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
   FLIGHT,
   PLATFORM_GEOM,
   RING_GEOM,
+  RL_SCALE,
   makeSettle,
+  makeSuspension,
   platformUnder,
   presentedPose,
+  reachToward,
+  releaseSettle,
+  resetSuspension,
   startSettle,
   stepSettle,
+  stepSuspension,
+  SUSPENSION,
+  WHEELS,
   type RingPlatform,
   type RingsCamera,
   type RingsLevel,
   type RingsMapId,
   type RingsRoute,
   type RingsSim,
+  type SuspensionInput,
 } from '../../core/rings/index.ts';
+import { DT } from '../../core/physics.ts';
+import { sampleSurface, type Surface } from '../../core/rings/surfaces.ts';
+import type { SuspensionView } from '../scene.ts';
+import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
   GROUND_CLUTTER,
@@ -56,7 +70,12 @@ interface Segment {
   beaconHalo: THREE.Mesh | null;
   /** Build steps still to run, in order; empty once the segment is complete. */
   steps: (() => void)[];
+  /** The Gauntlet's moving hazards in this level, if it has any pieces. */
+  pieces: PiecesHandle | null;
 }
+
+/** How near the camera may come to a slab's face before it is held off it. */
+const CAM_SLAB_CLEARANCE = 0.8;
 
 interface PadEntry {
   group: THREE.Group;
@@ -138,14 +157,21 @@ function makeDiscGeometry(): THREE.CircleGeometry {
 const BOLT_GEOM = makeBoltGeometry();
 const DISC_GEOM = makeDiscGeometry();
 
+/** The player's camera, in Rocket League's settings and units: degrees across the screen, uu, uu, degrees, 0..1. */
+export interface RingsCamSettings { fov: number; distance: number; height: number; angle: number; stiffness: number; swivel: number; transition: number; invertSwivel: boolean }
+/** The game's factory camera. */
+export const RL_CAM_DEFAULT: RingsCamSettings = { fov: 90, distance: 270, height: 100, angle: -3, stiffness: 0, swivel: 2.5, transition: 1, invertSwivel: false };
+
 /** Rocket League Car Cam / Ring Cam parameters (rigidly anchored to the car, zero position lag). */
 const RL_CAM = {
-  distance: 14.8,
-  height: 4.5,
-  lookHeight: 2.8,
-  lookForward: 3.6,
+  /** How much further back a camera with no stiffness sits at top speed, as a share of its distance. */
+  looseFallBack: 0.2,
+  /** How far the view follows a climb or a dive, degrees per u/s of vertical speed, and its limits. */
+  pitchFollow: 0.14,
+  pitchFollowMax: 7,
   swivelRate: 7.5,
-  beaconTurnRate: 8.0,
+  /** Seconds to move between the car camera and the ring camera at Transition Speed 1 (this game's choice). */
+  transitionSec: 0.6,
   pitchBiasRate: 5.5,
   airSwivelMinSpeed: 6,
   teleportSq: 225,
@@ -213,10 +239,27 @@ export class RingsWorld {
   private lastCarPos = new THREE.Vector3();
   private camInit = false;
   private heading = new THREE.Vector3(0, 0, 1);
-  private beaconDir = new THREE.Vector3(0, 0, 1);
+  /** How far the ring camera's view is turned toward the next ring, degrees. */
+  private ringNudge = { yaw: 0, pitch: 0 };
   private pitchBias = 0;
+  /** On a wall or ceiling: which way the point the camera hangs from stands off the car, and how far the view tilts with the nose (degrees). */
+  private readonly camUp = new THREE.Vector3(0, 1, 0);
+  private facePitch = 0;
+  /** How far the camera is lowered for a ceiling over the car or just ahead of it (u). */
+  private ceilDrop = 0;
+  /** 0 the car camera, 1 the ring camera, and in between while it moves. */
+  private camBlend = 0;
+  private camTurn: CamTurn = { orbit: 0, look: 0 };
+  private freeLook: FreeLook = { yaw: 0, pitch: 0 };
+  private readonly ringPos = new THREE.Vector3();
+  private readonly ringLook = new THREE.Vector3();
   /** The landing being played out over the sim's pose (landing.ts), and the landing it is from. */
   private readonly settle = makeSettle();
+  private readonly suspension = makeSuspension();
+  private readonly drive: SuspensionInput = { forwardAccel: 0, rightAccel: 0, grounded: false, gaps: [0, 0, 0, 0] };
+  private readonly susp: SuspensionView = { pitch: 0, roll: 0, droop: this.suspension.droop, lift: 0, heave: 0 };
+  /** The last face the wheels were on, so a jump off a wall keeps the wheels on it as long as they reach. */
+  private lastFace: Surface | null = null;
   private lastLandSeq = 0;
   private readonly tmpCar = new THREE.Vector3();
   private readonly tmpCur = new THREE.Vector3();
@@ -387,6 +430,7 @@ export class RingsWorld {
       occluders: [],
       beaconMesh: null,
       beaconHalo: null,
+      pieces: null,
       steps: [],
     };
     this.levelGroup.add(seg.group);
@@ -421,8 +465,12 @@ export class RingsWorld {
       if (clutter) clutter.visible = !this.lowDetail;
     });
 
+    // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)
+    seg.steps.push(() => { seg.pieces = buildCoursePieces(level, seg.group); });
+
     // 5. Everything in a level is fixed in place except the spinning beacon: freeze the rest so
-    //    the renderer stops recomputing some hundred transforms every frame.
+    //    the renderer stops recomputing some hundred transforms every frame. Moving hazards are
+    //    frozen too: their handle writes their matrices itself each frame.
     seg.steps.push(() => {
       seg.group.traverse((o) => {
         if (o === seg.group || o === seg.beaconMesh || o === seg.beaconHalo) return;
@@ -748,6 +796,75 @@ export class RingsWorld {
     return n;
   }
 
+  /**
+   * Narrows `gaps` to the face with unit normal `n` that the pivot of a car in pose `q` is `d` from.
+   * A face turned away from the wheels, or one a wheel is already well past, is not one to reach.
+   */
+  private wheelGaps(q: Quat, n: Vec3, d: number, gaps: number[]): void {
+    const up = qRotate(q, [0, 1, 0]);
+    const axle = qRotate(q, [1, 0, 0]);
+    const facing = up[0] * n[0] + up[1] * n[1] + up[2] * n[2];
+    if (facing <= SUSPENSION.faceAlign) return;
+    // A tyre is round and wide, so tilted it reaches further than the point under its axle does.
+    const across = axle[0] * n[0] + axle[1] * n[1] + axle[2] * n[2];
+    const reach = SUSPENSION.tyreRadius * (Math.sqrt(Math.max(0, 1 - across * across)) - facing) + SUSPENSION.tyreHalfWidth * Math.abs(across);
+    for (let i = 0; i < WHEELS.length; i++) {
+      const p = qRotate(q, WHEELS[i] as Vec3);
+      const gap = (d + p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - reach) / facing;
+      if (gap > -SUSPENSION.under && gap < gaps[i]) gaps[i] = gap;
+    }
+  }
+
+  /** The suspension for this frame: what the drive does to the body and how far the wheels hang. */
+  private stepBody(sim: RingsSim, shown: { quat: Quat; pos: Vec3 }, deckY: number | null, dt: number): SuspensionView {
+    const st = sim.state;
+    const dip = this.settle.dip;
+    if (sim.phase === 'ready' || sim.phase === 'resetting') {
+      resetSuspension(this.suspension);
+      this.lastFace = null;
+    }
+    if (st.contact) this.lastFace = st.contact;
+    else if (st.grounded) this.lastFace = null;
+
+    // How far each wheel is from the face under it. The dip is put back: it is the body that
+    // sinks, not the ground that comes closer.
+    const drive = this.drive;
+    drive.gaps.fill(Infinity);
+    const face = st.contact ?? (st.grounded ? null : this.lastFace);
+    if (face) {
+      const at = sampleSurface(face, shown.pos);
+      if (at.edge <= 0) this.wheelGaps(shown.quat, at.n, at.d, drive.gaps);
+    }
+    if (!st.contact && deckY !== null) this.wheelGaps(shown.quat, [0, 1, 0], shown.pos[1] + dip - deckY, drive.gaps);
+
+    // What the wheels did to the body over the sim's last tick: its change of velocity less
+    // gravity, so it holds on any face and through a pause.
+    drive.grounded = st.grounded;
+    drive.forwardAccel = drive.rightAccel = 0;
+    if (st.grounded && sim.prev.grounded && sim.phase === 'flying') {
+      const ax = (st.vel[0] - sim.prev.vel[0]) / DT;
+      const ay = (st.vel[1] - sim.prev.vel[1]) / DT + FLIGHT.gravity;
+      const az = (st.vel[2] - sim.prev.vel[2]) / DT;
+      const fwd = qRotate(shown.quat, [0, 0, 1]);
+      const right = qRotate(shown.quat, [-1, 0, 0]);
+      // Nothing on the ground pushes harder than the brakes; past that it is a bump.
+      const max = FLIGHT.brakeAccel;
+      drive.forwardAccel = Math.max(-max, Math.min(max, ax * fwd[0] + ay * fwd[1] + az * fwd[2]));
+      drive.rightAccel = Math.max(-max, Math.min(max, ax * right[0] + ay * right[1] + az * right[2]));
+    }
+    stepSuspension(this.suspension, drive, dt);
+
+    const out = this.susp;
+    out.pitch = this.suspension.pitch;
+    out.roll = this.suspension.roll;
+    // Over a pad `presentedPose` has lowered the whole car by the dip, so the wheels come back up
+    // by it; on any other face it has not, so the body goes down toward its wheels instead.
+    // The dip is straight down and the wheels travel along the car's own up, so a tilted car takes more.
+    out.lift = deckY !== null ? dip / Math.max(0.5, qRotate(shown.quat, [0, 1, 0])[1]) : 0;
+    out.heave = deckY !== null ? 0 : -dip;
+    return out;
+  }
+
   /** Lay the contact patch under the car, turned with it; `deckY` is null with no deck below. */
   private placeContact(q: Quat, x: number, y: number, z: number, deckY: number | null): void {
     const gap = deckY === null ? Infinity : y - deckY;
@@ -766,7 +883,9 @@ export class RingsWorld {
     cameraMode: RingsCamera,
     timeSec: number,
     dtSec = 1 / 60,
-  ): { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number } {
+    cam: RingsCamSettings = RL_CAM_DEFAULT,
+    stick: { x: number; y: number } = { x: 0, y: 0 },
+  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number } {
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
@@ -779,9 +898,9 @@ export class RingsWorld {
     const pz = sim.prev.pos[2] + (sim.state.pos[2] - sim.prev.pos[2]) * a;
     const playerPos: Vec3 = [px, py, pz];
 
-    // A landing snaps the sim's pose flat on its tick; the settle plays the tilt out from there.
-    // The pose the deck was hit in is the whole of the settle, so on that tick the sim's own
-    // pose is taken whole too, not part way from the airborne one before it.
+    // With its wheels in reach of the deck the sim puts the car flat on it; the settle plays the
+    // last of the lean out from there. That lean is the whole of the settle, so on that tick the
+    // sim's own pose is taken whole too, not part way from the airborne one before it.
     const st = sim.state;
     const landed = st.landSeq !== this.lastLandSeq;
     if (sim.phase === 'ready' || sim.phase === 'resetting') {
@@ -794,9 +913,23 @@ export class RingsWorld {
     }
     const rotA = st.landSeq !== sim.prev.landSeq ? 1 : a;
     const playerQuat = qSlerp(stateQuat(sim.prev.rot), stateQuat(st.rot), rotA);
-    stepSettle(this.settle, dt);
-    const deck = platformUnder(px, pz, lvl.platforms);
+    if (st.grounded) stepSettle(this.settle, dt);
+    else releaseSettle(this.settle, dt);
+    // On a wall, ramp or ceiling the car is held by that face, not by a pad it may be over.
+    const deck = st.contact ? null : platformUnder(px, pz, lvl.platforms);
     const shown = presentedPose(this.settle, playerQuat, playerPos, deck ? deck.surfaceY : null);
+    if (st.contact && this.settle.active) {
+      // Settling onto a wall, ramp or ceiling: no tyre or corner goes into the face while the tilt plays out.
+      const at = sampleSurface(st.contact, shown.pos);
+      const lift = reachToward(shown.quat, at.n) - at.d;
+      if (lift > 0) shown.pos = [shown.pos[0] + at.n[0] * lift, shown.pos[1] + at.n[1] * lift, shown.pos[2] + at.n[2] * lift];
+    }
+
+    const susp = this.stepBody(sim, shown, deck ? deck.surfaceY : null, dt);
+
+    // Saws and rotors, at the hazards' clock for this frame.
+    const hazardSec = sim.hazardSec + (sim.phase === 'flying' ? a * DT : 0);
+    for (const seg of this.segments.values()) seg.pieces?.update(hazardSec);
 
     this.placeContact(playerQuat, px, py, pz, deck ? deck.surfaceY : null);
 
@@ -857,37 +990,32 @@ export class RingsWorld {
       const nLen = Math.hypot(nose[0], nose[2]);
       if (nLen > 1e-3) this.heading.set(nose[0] / nLen, 0, nose[2] / nLen);
       else this.heading.set(0, 0, 1);
-      this.beaconDir.subVectors(curRing, carVec);
-      if (this.beaconDir.lengthSq() > 1e-4) this.beaconDir.normalize();
-      else this.beaconDir.copy(this.heading);
+      this.ringNudge = { yaw: 0, pitch: 0 };
       this.pitchBias = 0;
+      this.camUp.set(0, 1, 0);
+      this.facePitch = 0;
+      this.ceilDrop = 0;
+      this.freeLook = { yaw: 0, pitch: 0 };
       this.camInit = true;
     } else {
       this.smoothAim.lerp(rawAim, 1 - Math.exp(-7 * dt));
     }
 
-    if (cameraMode === 'beacon') {
-      const dir = this.tmpDir.subVectors(this.smoothAim, carVec);
-      if (dir.lengthSq() > 0.25) {
-        dir.normalize();
-        this.beaconDir.lerp(dir, 1 - Math.exp(-RL_CAM.beaconTurnRate * dt)).normalize();
-      }
-      this.camPos.set(
-        carVec.x - this.beaconDir.x * RL_CAM.distance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y - this.beaconDir.y * RL_CAM.distance * 0.45 + RL_CAM.height),
-        carVec.z - this.beaconDir.z * RL_CAM.distance,
-      );
-      this.camLook.set(
-        carVec.x + this.beaconDir.x * 10,
-        carVec.y + this.beaconDir.y * 10 + 1.8,
-        carVec.z + this.beaconDir.z * 10,
-      );
-    } else {
+    // The game's units to the world's; a camera with no stiffness falls back as the car speeds up.
+    const camHeight = cam.height * RL_SCALE;
+    const camDistance = cam.distance * RL_SCALE * (1 + (1 - cam.stiffness) * RL_CAM.looseFallBack * Math.min(1, spd / FLIGHT.maxSpeed));
+
+    // Both cameras are worked out every frame, so a switch moves between two live ones.
+    // The car camera.
+    // On a wall or ceiling the picture stays upright: only the point the camera hangs from moves off the face.
+    const faceN = st.contact ? sampleSurface(st.contact, playerPos).n : null;
+    {
       const hDir = this.tmpDir;
       let hasTargetHeading = false;
       if (sim.state.grounded) {
         const nLen = Math.hypot(nose[0], nose[2]);
-        if (nLen > 1e-3) {
+        // Driving straight up or down a wall the nose has no compass direction: the view holds the one it had.
+        if (nLen > (faceN ? FACE_CAM.minHeading : 1e-3)) {
           hDir.set(nose[0] / nLen, 0, nose[2] / nLen);
           hasTargetHeading = true;
         }
@@ -909,28 +1037,129 @@ export class RingsWorld {
         if (this.heading.lengthSq() > 1e-6) this.heading.normalize();
       }
 
-      const wantPitchBias = sim.state.grounded ? 0 : Math.max(-2.0, Math.min(2.2, vel[1] * 0.045));
+      // `pitchBias` is in degrees here: how far the view leans with a climb or a dive.
+      const wantPitchBias = sim.state.grounded ? 0 : Math.max(-RL_CAM.pitchFollowMax, Math.min(RL_CAM.pitchFollowMax, vel[1] * RL_CAM.pitchFollow));
       this.pitchBias += (wantPitchBias - this.pitchBias) * (1 - Math.exp(-RL_CAM.pitchBiasRate * dt));
 
+      // The game's car camera: a point `height` over the car, and the camera `distance` behind it
+      // along the line of sight, which runs with the car's heading tilted by `angle`. The car sits
+      // under the middle of the picture, not on it.
+      // Free look swings that line of sight round the point over the car.
+      this.freeLook = stepFreeLook(this.freeLook, stick.x, stick.y, cam.swivel, cam.invertSwivel, dt);
+      const kFace = teleported ? 1 : 1 - Math.exp(-FACE_CAM.rate * dt);
+      const upWant = facePivotUp(faceN);
+      this.camUp.x += (upWant[0] - this.camUp.x) * kFace;
+      this.camUp.y += (upWant[1] - this.camUp.y) * kFace;
+      this.camUp.z += (upWant[2] - this.camUp.z) * kFace;
+      this.facePitch += (facePitchWanted(faceN, nose) - this.facePitch) * kFace;
+      const tilt = (cam.angle + this.pitchBias + this.facePitch - this.freeLook.pitch) * (Math.PI / 180);
+      const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+      const turnY = this.freeLook.yaw * (Math.PI / 180), cosY = Math.cos(turnY), sinY = Math.sin(turnY);
+      const hx = this.heading.x * cosY - this.heading.z * sinY, hz = this.heading.z * cosY + this.heading.x * sinY;
+      const sx = hx * cosT, sy = sinT, sz = hz * cosT;
       this.camPos.set(
-        carVec.x - this.heading.x * RL_CAM.distance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y + RL_CAM.height - this.pitchBias * 0.55),
-        carVec.z - this.heading.z * RL_CAM.distance,
+        carVec.x + this.camUp.x * camHeight - sx * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + this.camUp.y * camHeight - sy * camDistance),
+        carVec.z + this.camUp.z * camHeight - sz * camDistance,
       );
-      this.camLook.set(
-        carVec.x + this.heading.x * RL_CAM.lookForward,
-        carVec.y + RL_CAM.lookHeight + this.pitchBias,
-        carVec.z + this.heading.z * RL_CAM.lookForward,
+      this.camLook.set(this.camPos.x + sx * 10, this.camPos.y + sy * 10, this.camPos.z + sz * 10);
+      // Looking up drops the camera: the pad under the car, or under the camera, stops it.
+      if (this.freeLook.pitch < 0) {
+        for (const deck of [platformUnder(px, pz, lvl.platforms), platformUnder(this.camPos.x, this.camPos.z, lvl.platforms)]) {
+          if (!deck || py < deck.surfaceY) continue;
+          const lift = deck.surfaceY + CAM_SLAB_CLEARANCE - this.camPos.y;
+          if (lift > 0) { this.camPos.y += lift; this.camLook.y += lift; }
+        }
+      }
+      this.tmpDir.set(sx, sy, sz);
+    }
+
+    // The ring camera: the car camera with its view turned a little toward the next ring. It hints
+    // at where the ring is and never takes the view off where the car is going.
+    {
+      const sight = this.tmpDir;
+      const want = ringNudgeWanted(
+        [sight.x, sight.y, sight.z],
+        [this.smoothAim.x - carVec.x, this.smoothAim.y - carVec.y, this.smoothAim.z - carVec.z],
       );
+      const k = 1 - Math.exp(-RING_NUDGE.rate * dt);
+      this.ringNudge.yaw += (want.yaw - this.ringNudge.yaw) * k;
+      this.ringNudge.pitch += (want.pitch - this.ringNudge.pitch) * k;
+      const s = turnSight([sight.x, sight.y, sight.z], this.ringNudge.yaw, this.ringNudge.pitch);
+      this.ringPos.set(
+        carVec.x + this.camUp.x * camHeight - s[0] * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + this.camUp.y * camHeight - s[1] * camDistance),
+        carVec.z + this.camUp.z * camHeight - s[2] * camDistance,
+      );
+      this.ringLook.set(this.ringPos.x + s[0] * 10, this.ringPos.y + s[1] * 10, this.ringPos.z + s[2] * 10);
+    }
+
+    // A ceiling over the car, or where the car will be shortly: both cameras come down under it ahead of time.
+    {
+      const unders: number[] = [];
+      const lead = CEILING_CAM.aheadSec;
+      for (const s of lvl.surfaces) {
+        if (s.kind !== 'quad' || s.n[1] > -0.7) continue;
+        for (const k of [0, 0.5, 1]) {
+          const at = sampleSurface(s, [px + vel[0] * lead * k, py, pz + vel[2] * lead * k]);
+          // Only a slab the car is under counts, and not one far overhead.
+          if (at.edge === 0 && at.d > 0 && at.d < 30) { unders.push(py + at.d); break; }
+        }
+      }
+      const want = Math.max(ceilingDrop(this.camPos.y, unders), ceilingDrop(this.ringPos.y, unders));
+      this.ceilDrop = teleported ? want : this.ceilDrop + (want - this.ceilDrop) * (1 - Math.exp(-CEILING_CAM.rate * dt));
+      if (this.ceilDrop > 1e-3) {
+        const floorY = RING_GEOM.waterY + 2.8;
+        for (const [pos, look] of [[this.camPos, this.camLook], [this.ringPos, this.ringLook]] as const) {
+          const d = Math.min(this.ceilDrop, Math.max(0, pos.y - floorY));
+          pos.y -= d;
+          look.y -= d;
+        }
+      }
+    }
+
+    const ring = cameraMode === 'beacon';
+    this.camBlend = teleported ? (ring ? 1 : 0) : stepCamBlend(this.camBlend, ring, RL_CAM.transitionSec, cam.transition, dt);
+    if (this.camBlend <= 0 || this.camBlend >= 1) {
+      this.camTurn = { orbit: 0, look: 0 };
+      if (this.camBlend >= 1) {
+        this.camPos.copy(this.ringPos);
+        this.camLook.copy(this.ringLook);
+      }
+    } else {
+      const mid = blendCamera(
+        [px, py, pz],
+        { pos: [this.camPos.x, this.camPos.y, this.camPos.z], look: [this.camLook.x, this.camLook.y, this.camLook.z] },
+        { pos: [this.ringPos.x, this.ringPos.y, this.ringPos.z], look: [this.ringLook.x, this.ringLook.y, this.ringLook.z] },
+        this.camBlend,
+        this.camTurn,
+      );
+      this.camTurn = mid.turn;
+      this.camPos.set(...mid.pos);
+      this.camLook.set(mid.pos[0] + mid.dir[0] * 10, mid.pos[1] + mid.dir[1] * 10, mid.pos[2] + mid.dir[2] * 10);
+    }
+
+    // A slab the car is in front of keeps the camera on the car's side of it (a ceiling, a wall on a turn).
+    for (const s of lvl.surfaces) {
+      if (s.role === 'tube') continue;
+      const atCam = sampleSurface(s, [this.camPos.x, this.camPos.y, this.camPos.z]);
+      if (atCam.edge > 0 || atCam.d >= CAM_SLAB_CLEARANCE) continue;
+      if (sampleSurface(s, playerPos).d <= 0) continue;
+      const push = CAM_SLAB_CLEARANCE - atCam.d;
+      this.camPos.x += atCam.n[0] * push;
+      this.camPos.y += atCam.n[1] * push;
+      this.camPos.z += atCam.n[2] * push;
     }
 
     // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
     this.updateCameraSightline(this.camPos.x, this.camPos.y, this.camPos.z, px, py, pz);
 
-    const fov = 60 + Math.min(10, spd * 0.11);
+    // The game gives its field of view across a 16:9 picture; the renderer wants it top to bottom.
+    const fov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * (9 / 16)) * (180 / Math.PI);
     return {
       playerPos: shown.pos,
       playerQuat: shown.quat,
+      susp,
       camPos: [this.camPos.x, this.camPos.y, this.camPos.z],
       camLook: [this.camLook.x, this.camLook.y, this.camLook.z],
       fov,

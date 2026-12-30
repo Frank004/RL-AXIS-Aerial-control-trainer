@@ -5,7 +5,7 @@
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { practicePct } from './hints.ts';
 import { reviewQuats } from './modes/review.ts';
-import type { View, Tint, CamId, BallView, ZoneState } from './scene.ts';
+import type { View, Tint, CamId, BallView, ZoneState, SuspensionView } from './scene.ts';
 import { S, IDENT } from './state.ts';
 import { store, BALL_SKINS } from './store.ts';
 import { $ } from './ui/dom-util.ts';
@@ -15,11 +15,12 @@ import { ghostPosition } from '../core/rounds.ts';
 import { poseErrorDeg } from '../core/roundsim.ts';
 import { thresholdDeg } from '../core/scoring.ts';
 
-export function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; playerPos?: Vec3; ghost?: { q: Quat; pos: Vec3 } | null; path?: Vec3 | null; tint?: Tint; zone?: { q: Quat; pct: number; err: number; final?: boolean; box?: boolean } | null; ball?: (BallView & { at: Vec3; patch?: boolean }) | null; ballFx?: boolean }) {
+export function sceneState(o: { car?: CarKind; env?: boolean; player?: Quat | null; playerPos?: Vec3; susp?: SuspensionView; ghost?: { q: Quat; pos: Vec3 } | null; path?: Vec3 | null; tint?: Tint; zone?: { q: Quat; pct: number; err: number; final?: boolean; box?: boolean } | null; ball?: (BallView & { at: Vec3; patch?: boolean }) | null; ballFx?: boolean }) {
   S.scene.setCar(o.car ?? store.prefs.car);
   S.scene.setBallSkin(store.prefs.ballSkin);
   S.scene.setEnv(o.env ?? true);
   S.scene.setPlayer(o.player ?? IDENT, o.player !== null, o.playerPos);
+  S.scene.setSuspension(o.susp ?? null);
   S.scene.setGhost(o.ghost?.q ?? IDENT, o.ghost?.pos ?? [0, 0, 0], !!o.ghost);
   S.scene.setPath(o.path ?? null, o.ghost ? null : o.ball ?? null);
   S.scene.showBallFx(o.ballFx ?? false);
@@ -66,7 +67,7 @@ export function buildViews(): View[] {
       cam: 'rings',
       shiftY: upright() ? 0.05 : 0,
       before: () => {
-        sceneState({ env: false, player: f.playerQuat, playerPos: f.playerPos, ghost: null });
+        sceneState({ env: false, player: f.playerQuat, playerPos: f.playerPos, susp: f.susp, ghost: null });
         S.scene.setRingsCamera(f.camPos, f.camLook, f.fov);
       },
     });

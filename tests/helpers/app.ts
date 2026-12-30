@@ -12,7 +12,7 @@ export function act(page: Page, section: string, name: string, value?: string): 
   return page.locator(`#${section} [data-act="${name}"]${value === undefined ? '' : `[data-v="${value}"]`}`);
 }
 
-export const SETTINGS_TABS = ['gameplay', 'controls', 'interface'] as const;
+export const SETTINGS_TABS = ['gameplay', 'camera', 'controls', 'interface'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** Open Settings from the main menu or from the pause overlay, on the given tab. */

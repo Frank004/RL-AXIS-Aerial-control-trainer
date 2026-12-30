@@ -5,7 +5,9 @@ import { en } from '../helpers/i18n.ts';
 import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
 import type { Key } from '../helpers/i18n.ts';
 
-const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
+const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'] as const;
+/** The Gauntlet is hand-built and short; the other maps have 20 generated levels. */
+const levelsOf = (_map: string) => 20;
 
 test.describe('rings', () => {
   test.beforeEach(async ({ page }) => { await openApp(page); });
@@ -98,7 +100,7 @@ test.describe('rings', () => {
     for (const map of MAPS) {
       await startRings(page, map);
       await expect(page.locator('#hud .rings-clock label')).toHaveText(`${en(`rings.map.${map}` as Key)} · ${en('rings.mode.normal')}`);
-      await expect(page.locator('#r-level')).toHaveText('1/20');
+      await expect(page.locator('#r-level')).toHaveText(`1/${levelsOf(map)}`);
       await expect(page.locator('#r-ring')).toHaveText(/^1\/\d+$/);
       await expect(page.locator('#r-deaths')).toHaveText('0');
       await expect(page.locator('#r-time')).toHaveText('00:00.0');

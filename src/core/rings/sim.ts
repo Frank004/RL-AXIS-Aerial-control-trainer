@@ -1,16 +1,20 @@
+import { stepSupersonic, type SupersonicState } from './supersonic.ts';
 import { RAD, qFromPYR, type Vec3 } from '../math.ts';
 import { DT, TICK_RATE } from '../physics.ts';
 import { evaluateStep, resolveRingImpacts, type ResetReason } from './collision.ts';
 import {
   BOOST_TANK,
+  FLIGHT,
   PLATFORM_GEOM,
   RESET_DELAY_SEC,
+  RING_GEOM,
   type RingsMapId,
   type RingsMode,
   type RingsRoute,
 } from './constants.ts';
-import { getRingsCourse, type RingGate, type RingsLevel } from './course.ts';
+import { getRingsCourse, type RingGate, type RingPlatform, type RingsLevel } from './course.ts';
 import { getEndlessCourse } from './endless.ts';
+import { HAZARD_RESTITUTION, hazardTouch, type HazardTouch } from './hazards.ts';
 import {
   RocketFlightModel,
   cloneFlightState,
@@ -93,6 +97,10 @@ export class RingsSim {
   launched = false;
   lastResetReason: ResetReason | null = null;
   lastBoost = 0;
+  /** Ticks in play since the car was last placed on a level: the clock the moving hazards run on. */
+  hazardTicks = 0;
+  /** Whether the car is supersonic (see supersonic.ts). */
+  readonly supersonic: SupersonicState = { on: false, time: 0 };
 
   state: FlightState;
   prev: FlightState;
@@ -102,6 +110,12 @@ export class RingsSim {
   private pendingEvents: RingsEvent[] = [];
   /** Set once the gold checkpoint ring is passed, until the car lands on this level's pad. */
   private padPending = false;
+  /**
+   * The last pad inside the level the car landed on, and the ring it was going for: a death puts
+   * the car back there instead of on the level's start. Normal mode and Endless only; Hard and
+   * Impossible keep their own rule.
+   */
+  checkpoint: { level: number; pad: RingPlatform; ringIndex: number } | null = null;
 
   constructor(cfg: RingsConfig) {
     this.mapId = cfg.mapId ?? cfg.course?.[0]?.mapId ?? 'ice';
@@ -163,9 +177,51 @@ export class RingsSim {
     return out;
   }
 
+  /** Back on a pad inside the level, stopped, going for the ring it was going for when it landed there. */
+  private spawnAtCheckpoint(cp: { level: number; pad: RingPlatform; ringIndex: number }): void {
+    this.spawnAtLevel(cp.level);
+    const pad = cp.pad;
+    const yaw = pad.yawDeg * (Math.PI / 180);
+    // A third of the way in from the pad's near edge: room to roll before the far edge.
+    const back = pad.halfLength * 0.35;
+    const pos: Vec3 = [pad.center[0] + Math.sin(yaw) * back, pad.surfaceY + FLIGHT.carRestHeight, pad.center[2] - Math.cos(yaw) * back];
+    this.state = makeFlightState(pos, [0, 0, 0], qFromPYR(0, pad.yawDeg, 0), true);
+    this.refillBoost();
+    this.prev = cloneFlightState(this.state);
+    this.ringIndex = cp.ringIndex;
+    this.launched = true;
+    this.checkpoint = cp;
+  }
+
+  /** A hazard knocks the car away: its speed into the hazard is thrown back, with the hazard's own motion behind it. */
+  private bumpOff(touch: HazardTouch): void {
+    const s = this.state;
+    const n = touch.n;
+    const vn = (s.vel[0] - touch.vel[0]) * n[0] + (s.vel[1] - touch.vel[1]) * n[1] + (s.vel[2] - touch.vel[2]) * n[2];
+    s.pos = [s.pos[0] + n[0] * touch.depth, s.pos[1] + n[1] * touch.depth, s.pos[2] + n[2] * touch.depth];
+    if (vn >= 0) return;
+    const k = -(1 + HAZARD_RESTITUTION) * vn;
+    s.vel = [s.vel[0] + n[0] * k, s.vel[1] + n[1] * k, s.vel[2] + n[2] * k];
+    // Knocked off whatever it was driving on.
+    if (s.grounded) { s.grounded = false; s.contact = null; s.jumped = false; s.hasFlip = true; s.flipTimer = Infinity; }
+    this.pendingEvents.push({ type: 'jump_action', action: 'bounce' });
+  }
+
+  /** Landing on a pad inside the level makes it the place a death returns to. */
+  private noteCheckpoint(lvl: RingsLevel): void {
+    const s = this.state;
+    // The Gauntlet's rule: the older maps keep their pads as places to rest, and their records.
+    if (this.mapId !== 'gauntlet' || !s.grounded || s.contact) return;
+    const pad = platformUnder(s.pos[0], s.pos[2], lvl.platforms);
+    if (!pad || pad.kind !== 'break' || this.checkpoint?.pad === pad) return;
+    if (Math.abs(s.pos[1] - (pad.surfaceY + FLIGHT.carRestHeight)) > 1) return;
+    this.checkpoint = { level: this.level, pad, ringIndex: Math.min(this.ringIndex, lvl.rings.length - 1) };
+  }
+
   /** Place the car grounded on `levelNum`'s start platform, facing Ring 0. */
   spawnAtLevel(levelNum: number): void {
     this.level = Math.max(1, Math.min(this.course.length, levelNum));
+    this.checkpoint = null;
     this.ringIndex = 0;
     const lvl = this.currentLevel;
     const q = qFromPYR(0, lvl.spawnYawDeg, 0);
@@ -177,6 +233,14 @@ export class RingsSim {
     this.launched = lvl.startPlatform.kind !== 'start';
     this.padPending = false;
     this.resetDelayTicks = 0;
+    this.hazardTicks = 0;
+    this.supersonic.on = false;
+    this.supersonic.time = 0;
+  }
+
+  /** Seconds on the moving hazards' clock (see `hazardTicks`). */
+  get hazardSec(): number {
+    return this.hazardTicks / TICK_RATE;
   }
 
   /** True while the run clock is counting: in flight, past the start line, not dead. */
@@ -234,7 +298,9 @@ export class RingsSim {
     if (this.phase === 'resetting') {
       this.resetDelayTicks--;
       if (this.resetDelayTicks <= 0) {
-        this.spawnAtLevel(this.level);
+        const cp = this.checkpoint;
+        if (cp && cp.level === this.level && (this.mode === 'normal' || this.route === 'endless')) this.spawnAtCheckpoint(cp);
+        else this.spawnAtLevel(this.level);
       }
       return;
     }
@@ -254,7 +320,8 @@ export class RingsSim {
 
     const prevPos: Vec3 = [this.state.pos[0], this.state.pos[1], this.state.pos[2]];
     const lvl = this.currentLevel;
-    this.flight.step(this.state, input, lvl.platforms, DT);
+    this.flight.step(this.state, input, lvl.platforms, DT, lvl.surfaces);
+    stepSupersonic(this.supersonic, Math.hypot(this.state.vel[0], this.state.vel[1], this.state.vel[2]), DT);
 
     if (this.state.lastAction) {
       this.pendingEvents.push({ type: 'jump_action', action: this.state.lastAction });
@@ -264,6 +331,17 @@ export class RingsSim {
 
     if (!this.launched && this.pastStartLine()) this.launched = true;
     if (this.clockRunning) this.elapsedTicks++;
+
+    this.noteCheckpoint(lvl);
+
+    if (lvl.hazards.length) {
+      this.hazardTicks++;
+      const t = this.hazardSec;
+      for (const h of lvl.hazards) {
+        const touch = hazardTouch(h, t, this.state.pos, RING_GEOM.carRadius, DT);
+        if (touch) this.bumpOff(touch);
+      }
+    }
 
     let rimImpact = resolveRingImpacts(this.state.pos, this.state.vel, lvl.rings);
     // Leaving a shared pad, the gold ring just passed is still right behind the car: keep it solid.
@@ -330,7 +408,7 @@ export class RingsSim {
   }
 
   private landedOnPad(lvl: RingsLevel): boolean {
-    return this.state.grounded && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
+    return this.state.grounded && !this.state.contact && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
   }
 
   /**

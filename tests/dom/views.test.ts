@@ -143,13 +143,14 @@ describe('values read from storage', () => {
   it.each(HOSTILE)('Settings › Controls keeps a stored tuning value %j inside the value attribute', (bad) => {
     const benign = settings('controls');
     Object.assign(store.profile.tuning, { sensitivity: bad, deadzone: bad });
-    Object.assign(store.profile, { dodgeDeadzone: bad, axisX: bad, axisY: bad });
+    Object.assign(store.profile, { dodgeDeadzone: bad, steeringSensitivity: bad, freeLookDeadzone: bad, axisX: bad, axisY: bad });
     const view = settings('controls');
     // Only "selected" may differ: no axis option matches a hostile axis number.
     const unselect = (root: ParentNode) => { root.querySelectorAll('option').forEach((o) => o.removeAttribute('selected')); return root; };
     expectInert(unselect(view), unselect(benign));
     const values = Array.from(view.querySelectorAll('[data-in="tune"], [data-in="dodge-dead"]'), (i) => i.getAttribute('value'));
     expect(values).toEqual([bad, bad, bad, bad, bad, bad]);
+    expect(Array.from(view.querySelectorAll('[data-in="prof"]'), (i) => i.getAttribute('value'))).toEqual([bad, bad, bad, bad]);
   });
 
   it.each(HOSTILE)('the interface tab and the in-run settings stay intact with %j in every setting', (bad) => {

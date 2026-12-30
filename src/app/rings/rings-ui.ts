@@ -3,7 +3,6 @@ import {
   RINGS_MAP_META,
   RINGS_MODES,
   RINGS_ROUTES,
-  TOTAL_RINGS_LEVELS,
   formatRingsTime,
   getRingsCourse,
   type ResetReason,
@@ -52,9 +51,10 @@ const MAP_SHOT: Record<RingsMapId, string> = {
   fire: `${import.meta.env.BASE_URL}rings/fire.jpg`,
   caves: `${import.meta.env.BASE_URL}rings/caves.jpg`,
   jungle: `${import.meta.env.BASE_URL}rings/jungle.jpg`,
+  gauntlet: `${import.meta.env.BASE_URL}rings/gauntlet.jpg`,
 };
 
-const MAX_TIER = RINGS_MAPS.length;
+const MAX_TIER = Math.max(...RINGS_MAPS.map((m) => RINGS_MAP_META[m].tier));
 /**
  * The boost gauge: bars in a circle over 270° of the dial, open at the bottom, that light up from
  * orange to green as the tank fills and grow along the way. Radii in the 100-unit viewBox.
@@ -294,7 +294,7 @@ export function updateRingsHud(
   const lang = getLang();
   const lvl = sim.currentLevel;
 
-  set('r-level', `${lvl.number}/${TOTAL_RINGS_LEVELS}`);
+  set('r-level', `${lvl.number}/${sim.course.length}`);
   set('r-ring', `${Math.min(sim.ringIndex + 1, lvl.rings.length)}/${lvl.rings.length}`);
   set('r-time', formatRingsTime(sim.elapsedSec));
   // The clock only counts past the start line: show it held while the car is on the platform or dead.

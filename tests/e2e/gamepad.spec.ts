@@ -37,6 +37,8 @@ test.describe('gamepad: connection and menus', () => {
     await pad.tap(BTN.A);
     await expect(page.locator('#overlay h2')).toHaveText(en('set.title'));
     await pad.tap(BTN.RIGHT); // left and right walk the tab row
+    await expect(act(page, 'overlay', 'set-tab', 'camera')).toBeFocused();
+    await pad.tap(BTN.RIGHT);
     await expect(act(page, 'overlay', 'set-tab', 'controls')).toBeFocused();
     await pad.tap(BTN.A);
     await expect(act(page, 'overlay', 'set-tab', 'controls')).toHaveAttribute('aria-selected', 'true');

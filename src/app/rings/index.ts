@@ -13,14 +13,16 @@
  */
 import type * as THREE from 'three';
 import { FLIGHT, RL_SCALE, RingsSim, forwardSpeed, sideSpeed, wheelSteerAngle, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
-import type { Effective } from '../../core/input.ts';
+import { applyDeadzone, type Effective } from '../../core/input.ts';
+import { ringCamOn } from '../../core/rings/camera.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
-import type { WheelState } from '../scene.ts';
+import type { SuspensionView, WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
-import { RingsWorld } from './rings-scene.ts';
+import { RingsWorld, type RingsCamSettings } from './rings-scene.ts';
+import type { TelemetryInput } from './dev-telemetry.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
 /** Sky and fog of a Rings map, for the scene that draws it. */
@@ -28,15 +30,32 @@ export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
 /** A finished course, as the summary shows it. */
 export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; route: RingsRoute; ranked: boolean; isNewBest: boolean }
 /** Where the car and the camera are this frame. */
-export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number }
+export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number }
 /** What the driving controls read this frame. */
+/**
+ * The engine in the air with the gas held (this game's values, from the owner's ear for the real
+ * game): it revs for `revSec`, then drops over `fallSec` to an idle that keeps running.
+ */
+export const AIR_ENGINE = { revSec: 1, fallSec: 0.35, idle: 0.08 } as const;
+/** How much of the throttle the engine still answers `airSec` after the wheels left: 1, then down to 0. */
+export function airEngineRev(airSec: number): number {
+  return Math.max(0, Math.min(1, 1 - (airSec - AIR_ENGINE.revSec) / AIR_ENGINE.fallSec));
+}
+let airSec = 0;
+
+/** Development only (`?telemetry` on the dev server): the car's readout and run recording. */
+let telemetry: ((sim: RingsSim, input: TelemetryInput) => void) | null = null;
+if (import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('telemetry')) {
+  void import('./dev-telemetry.ts').then((m) => { telemetry = m.makeTelemetry(); });
+}
+
 export interface RingsControls { gas: number; brake: number; jump: boolean; boost: number; handbrake: number }
 
 /** The part of the 3D world the runtime uses. `RingsWorld` is the real one; tests pass a stand-in. */
 export interface RingsWorldLike {
   setActive(on: boolean): void;
   setLowDetail(low: boolean): void;
-  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number): RingsFrame;
+  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings, look?: { x: number; y: number }): RingsFrame;
   dispose(): void;
 }
 
@@ -79,6 +98,8 @@ export interface RingsRuntime {
   frame(timeSec: number, dtSec: number, lowDetail: boolean): RingsFrame | null;
   /** The boost flame is on. */
   boosting(): boolean;
+  /** Whether to show the supersonic streaks off the rear wheels: supersonic with the wheels on something. */
+  supersonic(): boolean;
   /** Ground driving telemetry for engine audio, or null when airborne / idle. */
   driving(): DriveAudioState | null;
   /** What the car's wheels do: front-wheel angle, rolling speed and rear-tyre smoke. Null with no run. */
@@ -88,12 +109,12 @@ export interface RingsRuntime {
 }
 
 /**
- * Sideways sliding speed (u/s) -> tyre squeal in [0, 1]. Gripping tyres leave no side speed, so only
- * a powerslide squeals: from 60 UU/s across the nose, fully at 400 UU/s (a full-lock slide near top speed).
+ * Sideways sliding speed (u/s) -> tyre squeal in [0, 1]. Steering at full lock slips the tyres by up to
+ * 105 UU/s across the nose, so only a powerslide squeals: from 120 UU/s, fully at 700 (half a second into one).
  */
 function slideAmount(sideUps: number): number {
   const uu = sideUps / RL_SCALE;
-  return Math.min(1, Math.max(0, (uu - 60) / (400 - 60)));
+  return Math.min(1, Math.max(0, (uu - 120) / (700 - 120)));
 }
 
 interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number }
@@ -104,8 +125,14 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
   let ctx: RunCtx | null = null;
   let disposed = false;
 
-  const refreshHud = () => { if (ctx) updateRingsHud(ctx.sim, store.prefs.ringsCamera, ctx.banner); };
+  // What the camera reads from the controls, kept for the frames drawn between updates.
+  let camHeld = false, camLatched = false, look = { x: 0, y: 0 };
+  const releaseCamera = () => { camHeld = false; camLatched = false; look = { x: 0, y: 0 }; };
+  const cameraNow = (): RingsCamera => (ringCamOn(store.prefs.ringCamMode, store.prefs.ringsCamera === 'beacon', camHeld, camLatched) ? 'beacon' : 'chase');
+  const refreshHud = () => { if (ctx) updateRingsHud(ctx.sim, cameraNow(), ctx.banner); };
+  /** The on-screen button. In hold mode it cannot be held, so it latches, and nothing is stored. */
   const toggleCamera = () => {
+    if (store.prefs.ringCamMode === 'hold') { camLatched = !camLatched; return; }
     store.prefs.ringsCamera = store.prefs.ringsCamera === 'chase' ? 'beacon' : 'chase';
     store.savePrefs();
   };
@@ -115,6 +142,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     get lastRun() { return ctx?.lastRun ?? null; },
 
     start() {
+      releaseCamera();
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
@@ -140,7 +168,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         backButton: o.backButton,
       });
     },
-    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, store.prefs.ringsCamera, ctx.sim.route) : null; },
+    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, cameraNow(), ctx.sim.route) : null; },
     refreshHud,
     summaryView(navHint) {
       const r = ctx?.lastRun;
@@ -150,7 +178,11 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     update(dt, stick, controls) {
       if (!ctx) return null;
       const run = ctx;
-      if (controller.took('ringsCam')) toggleCamera();
+      // The press is read in both modes, so none is left over for later.
+      if (controller.took('ringsCam') && store.prefs.ringCamMode === 'toggle') toggleCamera();
+      camHeld = controller.held('ringsCam');
+      const stickLook = controller.freeLookStick(), lookDead = store.profile.freeLookDeadzone;
+      look = { x: applyDeadzone(stickLook.x, lookDead), y: applyDeadzone(stickLook.y, lookDead) };
       if (controller.took('ringsReset')) run.sim.triggerReset('manual');
       const dodgeDeadzone = store.profile.dodgeDeadzone;
       run.throttle = Math.max(controls.gas, controls.brake);
@@ -168,6 +200,8 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         handbrake: controls.handbrake,
         dodgeDeadzone,
       }));
+      airSec = run.sim.state.grounded ? 0 : airSec + dt;
+      telemetry?.(run.sim, { gas: controls.gas, brake: controls.brake, steer: stick.ex, jump: controls.jump, boost: controls.boost, handbrake: controls.handbrake });
 
       if (run.banner) {
         run.bannerT -= dt;
@@ -197,6 +231,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
             mapId: ev.mapId, elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: run.sim.ringsPassed,
             mode: ev.mode, route: ev.route, ranked: ev.ranked, isNewBest,
           };
+          releaseCamera();
           return run.lastRun;
         }
       }
@@ -210,13 +245,26 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     frame(timeSec, dtSec, lowDetail) {
       if (!ctx) return null;
       world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
-      return world.sync(ctx.sim, ctx.alpha, store.prefs.ringsCamera, timeSec, dtSec);
+      const p = store.prefs;
+      return world.sync(ctx.sim, ctx.alpha, cameraNow(), timeSec, dtSec, {
+        fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness,
+        swivel: p.camSwivel, transition: p.camTransition, invertSwivel: p.camInvertSwivel,
+      }, look);
     },
     boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
+    // The streaks are a trail the tyres leave: only with the wheels on a pad, wall, curve or ceiling.
+    supersonic() { return !!ctx && ctx.sim.phase === 'flying' && ctx.sim.supersonic.on && ctx.sim.state.grounded; },
     driving() {
-      if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished' || !ctx.sim.state.grounded) return null;
+      if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished') return null;
+      // In the air the engine still answers the throttle: it revs free, with no tyres on anything.
+      if (!ctx.sim.state.grounded) {
+        if (ctx.throttle < 0.05) return null;
+        const rev = airEngineRev(airSec);
+        const level = AIR_ENGINE.idle + (ctx.throttle - AIR_ENGINE.idle) * rev;
+        return { active: true, speedRatio: level, throttle: level, airborne: true };
+      }
       const v = ctx.sim.state.vel;
-      const speedRatio = Math.min(1, Math.hypot(v[0], v[2]) / FLIGHT.maxThrottleSpeed);
+      const speedRatio = Math.min(1, Math.hypot(v[0], v[1], v[2]) / FLIGHT.maxThrottleSpeed);
       if (speedRatio < 0.02 && ctx.throttle < 0.05) return null;
       return { active: true, speedRatio, throttle: ctx.throttle, slide: slideAmount(sideSpeed(ctx.sim.state)) };
     },
