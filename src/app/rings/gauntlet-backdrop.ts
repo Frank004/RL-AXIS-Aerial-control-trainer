@@ -1,56 +1,70 @@
 import * as THREE from 'three';
-import { mix, rgb } from './rings-props.ts';
+import { rgb } from './rings-props.ts';
 import type { GauntletWorldId } from './gauntlet-worlds.ts';
 
 /**
  * The far scenery of a Gauntlet world: rows of flat shapes right round the horizon, the nearest
  * the darkest, each fading into the sky at its foot. It is not touched by light or fog and it
- * travels with the car, so however far the car flies there is still a forest, a range of hills or
+ * travels with the camera, so however far the car flies there is still a forest, a range of hills or
  * a line of palms in the distance.
  */
 
 type Shape = 'peak' | 'pine' | 'round' | 'palm' | 'mesa';
 interface Row { r: number; dark: number; count: number; shapes: Shape[]; w: [number, number]; h: [number, number]; ridge: number }
 
+// The rows stand taller than the land beside the course and are clear at their foot, so they rise out of the haze
+// over it: ranges and great trees. What the land hides was never drawn dark, so nothing is left cut in pieces.
 const ROWS: Record<GauntletWorldId, { shade: number; rows: Row[] }> = {
   meadow: { shade: 0x2f8a4a, rows: [
-    { r: 1560, dark: 0.3, count: 26, shapes: ['peak', 'round'], w: [150, 260], h: [200, 420], ridge: 40 },
-    { r: 1330, dark: 0.5, count: 44, shapes: ['round'], w: [80, 150], h: [90, 200], ridge: 46 },
-    { r: 1120, dark: 0.72, count: 70, shapes: ['round', 'round', 'pine'], w: [34, 70], h: [60, 130], ridge: 36 },
+    { r: 1560, dark: 0.3, count: 22, shapes: ['peak', 'round'], w: [190, 340], h: [450, 850], ridge: 330 },
+    { r: 1330, dark: 0.5, count: 40, shapes: ['round'], w: [110, 200], h: [380, 620], ridge: 300 },
+    { r: 1120, dark: 0.72, count: 64, shapes: ['round', 'round', 'pine'], w: [44, 90], h: [300, 480], ridge: 250 },
   ] },
   grove: { shade: 0x0c3a2c, rows: [
-    { r: 1560, dark: 0.34, count: 22, shapes: ['peak'], w: [170, 300], h: [280, 560], ridge: 50 },
-    { r: 1330, dark: 0.6, count: 90, shapes: ['pine', 'pine', 'round'], w: [40, 70], h: [150, 300], ridge: 70 },
-    { r: 1120, dark: 0.86, count: 120, shapes: ['pine', 'pine', 'pine', 'round'], w: [30, 56], h: [110, 250], ridge: 56 },
+    { r: 1560, dark: 0.34, count: 20, shapes: ['peak'], w: [210, 380], h: [450, 850], ridge: 330 },
+    { r: 1330, dark: 0.6, count: 80, shapes: ['pine', 'pine', 'round'], w: [52, 92], h: [380, 620], ridge: 300 },
+    { r: 1120, dark: 0.86, count: 110, shapes: ['pine', 'pine', 'pine', 'round'], w: [36, 66], h: [300, 480], ridge: 250 },
   ] },
   jungle: { shade: 0x5a2a14, rows: [
-    { r: 1560, dark: 0.3, count: 16, shapes: ['mesa', 'peak'], w: [170, 300], h: [240, 460], ridge: 50 },
-    { r: 1330, dark: 0.55, count: 60, shapes: ['round', 'palm'], w: [60, 110], h: [120, 240], ridge: 64 },
-    { r: 1120, dark: 0.8, count: 90, shapes: ['palm', 'palm', 'round'], w: [40, 70], h: [110, 230], ridge: 50 },
+    { r: 1560, dark: 0.3, count: 15, shapes: ['mesa', 'peak'], w: [210, 380], h: [450, 850], ridge: 330 },
+    { r: 1330, dark: 0.55, count: 54, shapes: ['round', 'palm'], w: [80, 140], h: [380, 620], ridge: 300 },
+    { r: 1120, dark: 0.8, count: 84, shapes: ['palm', 'palm', 'round'], w: [48, 84], h: [300, 480], ridge: 250 },
   ] },
   dream: { shade: 0x8a4aa8, rows: [
-    { r: 1560, dark: 0.24, count: 20, shapes: ['round', 'peak'], w: [170, 300], h: [220, 440], ridge: 50 },
-    { r: 1330, dark: 0.42, count: 44, shapes: ['round'], w: [90, 160], h: [100, 220], ridge: 50 },
-    { r: 1120, dark: 0.6, count: 64, shapes: ['round'], w: [40, 80], h: [60, 150], ridge: 40 },
+    { r: 1560, dark: 0.24, count: 18, shapes: ['round', 'peak'], w: [210, 380], h: [450, 850], ridge: 330 },
+    { r: 1330, dark: 0.42, count: 40, shapes: ['round'], w: [120, 210], h: [380, 620], ridge: 300 },
+    { r: 1120, dark: 0.6, count: 60, shapes: ['round'], w: [50, 100], h: [300, 480], ridge: 250 },
   ] },
 };
 
 const hash = (n: number): number => { const v = Math.sin(n * 91.7 + 13.3) * 43758.5453; return v - Math.floor(v); };
 
-/** The far scenery of `world` against a sky of colour `sky`. Its middle belongs where the car is. */
-export function buildBackdrop(world: GauntletWorldId, sky: number): THREE.Mesh {
+/** The radius of the nearest row, before `placeBackdrop` sizes it. */
+const NEAREST = 1120;
+
+/**
+ * Stands `backdrop` round the camera at the distance where the fog has all but closed. What is
+ * nearer shows in front of it, mist and all; what is farther is lost in the fog anyway and is
+ * hidden behind it, so no pale shape of a far thing is cut out of the dark rows.
+ */
+export function placeBackdrop(backdrop: THREE.Object3D, x: number, z: number, fogNear: number, fogFar: number): void {
+  const k = (fogNear + (fogFar - fogNear) * 0.86) / NEAREST;
+  backdrop.position.set(x, 0, z);
+  backdrop.scale.setScalar(k);
+}
+
+/** The far scenery of `world`, see-through at its foot and in its farther rows, so it sits on whatever sky is behind it. Its middle belongs where the camera is. */
+export function buildBackdrop(world: GauntletWorldId): THREE.Mesh {
   const def = ROWS[world];
-  const air = rgb(sky), shade = rgb(def.shade);
+  const shade = rgb(def.shade);
   const pos: number[] = [], col: number[] = [];
   def.rows.forEach((row, ri) => {
-    const body = mix(air, shade, row.dark);
-    // A flat triangle on the row's circle: `u` is along the horizon, `v` is height; the colour fades to the sky low down.
+    // A flat triangle on the row's circle: `u` is along the horizon, `v` is height; it thins out low down, where the floor's haze is.
     const tri = (u0: number, v0: number, u1: number, v1: number, u2: number, v2: number, k: number): void => {
       for (const [u, v] of [[u0, v0], [u1, v1], [u2, v2]]) {
         const a = u / row.r;
         pos.push(Math.cos(a) * row.r, v, Math.sin(a) * row.r);
-        const c = mix(air, [body[0] * k, body[1] * k, body[2] * k], Math.min(1, 0.5 + v / 70));
-        col.push(c[0], c[1], c[2]);
+        col.push(shade[0] * k, shade[1] * k, shade[2] * k, row.dark * Math.max(0, Math.min(1, (v - 110) / 240)));
       }
     };
     const around = Math.PI * 2 * row.r;
@@ -87,9 +101,9 @@ export function buildBackdrop(world: GauntletWorldId, sky: number): THREE.Mesh {
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide, toneMapped: false }));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   m.frustumCulled = false;
-  m.renderOrder = -1;
+  m.renderOrder = -10;
   return m;
 }

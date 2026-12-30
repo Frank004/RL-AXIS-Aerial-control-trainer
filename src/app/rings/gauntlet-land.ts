@@ -1,155 +1,207 @@
+import * as THREE from 'three';
 import { mix, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, vary, type ChunkLook } from './gauntlet-meadow.ts';
 import type { WoodsLook } from './gauntlet-grove.ts';
 
 /**
- * The land beside the course: on each side a bank of earth stands up out of the simulator's floor
- * and turf rolls away from it in hills, planted all over. The floor stays bare under the course;
- * the land is what makes the props on it stand in a country and not on a table.
+ * The land beside the course: some way from the line turf rises out of the simulator's floor and
+ * rolls away in hills, planted all over. The floor stays bare under the course; the land is what
+ * makes the props on it stand in a country and not on a table.
+ *
+ * Its height at a place depends only on how far that place is from the course, seen from above, so
+ * it follows any course however it turns, and two stretches built apart meet without a seam.
  */
-
-/** A point of the course in plan, and the unit vector to its left. */
-export interface Rail { x: number; z: number; nx: number; nz: number }
-
-/** Something that grows on the land: its foot at (x, y, z), its height `s`. */
-export type Plant = (f: Form, x: number, y: number, z: number, s: number, seed: number) => void;
 
 export interface LandLook {
   chunk: ChunkLook;
-  /** How far from the course the bank stands, and how much further it wanders. */
+  /** How far from the course the land begins, and how much further its edge wanders. */
   near: number; wander: number;
-  /** How far the land runs on from its bank, and how high it has climbed by then. */
+  /** How far the land runs on from its edge, and how high it has climbed by then. */
   width: number; rise: number;
-  /** The height of the bank of earth. */
+  /** How high the first rise from the floor is. */
   bank: number;
-  plants: readonly Plant[];
+  /** What grows on it: models one unit tall, their foot at the origin. */
+  plants: readonly THREE.BufferGeometry[];
   /** The share of the land's cells that grow something, and the heights of what grows. */
   density: number; size: readonly [number, number];
 }
 
+/** A point of the course seen from above. */
+export type Plan = readonly [number, number];
+
+/** The size of a cell of land. */
+const S = 60;
+/** The sun's direction on the ground, for the shade under what grows. */
+const SHADE: readonly [number, number] = [-0.55, 0.83];
+
 const smooth = (t: number): number => t * t * (3 - 2 * t);
-/** A value between 0 and 1 that changes smoothly with `t`. */
-function drift(t: number, seed: number): number {
-  const i = Math.floor(t), u = smooth(t - i);
-  return hash(i + seed * 17.3) * (1 - u) + hash(i + 1 + seed * 17.3) * u;
-}
-function drift2(a: number, b: number, seed: number): number {
+/** A value between 0 and 1 that changes smoothly over the plane. */
+function drift(a: number, b: number, seed: number): number {
   const i = Math.floor(a), j = Math.floor(b), u = smooth(a - i), v = smooth(b - j);
   const at = (p: number, q: number): number => hash(p * 57.3 + q * 131.9 + seed * 7.7);
   return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
 }
 
-const COLS = [0, 0.05, 0.13, 0.24, 0.38, 0.55, 0.76, 1];
-
-/** The land on one side of `rail` (`side` 1 is its left), standing on the floor at `y`. */
-export function land(f: Form, rail: readonly Rail[], side: 1 | -1, y: number, L: LandLook, seed: number): void {
-  const C = L.chunk, rows = rail.length, cols = COLS.length;
-  const grid: V3[][] = [];
-  const foot: V3[] = [];
-  for (let i = 0; i < rows; i++) {
-    const r = rail[i];
-    const tx = -r.nz, tz = r.nx;
-    const edge = L.near + L.wander * drift(i * 0.31, seed);
-    const row: V3[] = [];
-    for (let j = 0; j < cols; j++) {
-      const n = i * 31 + j * 7 + seed * 101;
-      const gap = (COLS[Math.min(j + 1, cols - 1)] - COLS[Math.max(j - 1, 0)]) * 0.5 * L.width;
-      const d = COLS[j] * L.width + (j > 0 && j < cols - 1 ? (hash(n) - 0.5) * gap * 0.5 : 0);
-      const along = j > 0 ? (hash(n + 3) - 0.5) * 14 : (hash(n + 3) - 0.5) * 6;
-      const lat = (edge + d) * side;
-      const u = COLS[j];
-      const h = j === 0
-        ? L.bank * (0.75 + 0.5 * hash(n + 5))
-        : L.bank + L.rise * (Math.pow(u, 0.85) * (0.35 + 0.95 * drift2(i * 0.27, j * 0.55, seed)) + 0.22 * (drift2(i * 0.6 + 40, j * 0.9, seed + 3) - 0.35) * Math.min(1, u * 4));
-      row.push([r.x + r.nx * lat + tx * along, y + Math.max(L.bank * 0.6, h), r.z + r.nz * lat + tz * along]);
-    }
-    grid.push(row);
-    const out = (edge - 5 - hash(i + seed) * 5) * side;
-    foot.push([r.x + r.nx * out, y - 0.5, r.z + r.nz * out]);
+/**
+ * The land along `line`, standing on the floor at `y`. Only the cells nearest a stretch of the line
+ * that `own` accepts are built, so a course can be given out piece by piece; `put` is handed each
+ * plant. Nothing is built within `r` of a `block`.
+ */
+export function land(
+  f: Form, line: readonly Plan[], L: LandLook, seed: number, y: number,
+  put: (model: THREE.BufferGeometry, m: THREE.Matrix4) => void,
+  own: (stretch: number) => boolean = () => true,
+  blocks: readonly { x: number; z: number; r: number }[] = [],
+): void {
+  const C = L.chunk;
+  const reach = L.near + L.wander + L.width + S * 2;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let j = 0; j + 1 < line.length; j++) {
+    if (!own(j)) continue;
+    for (const p of [line[j], line[j + 1]]) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
   }
-  const turf = (a: V3, b: V3, c: V3, n: number): void => {
-    const k = hash(n);
-    const base = k < 0.4 ? C.top : k < 0.7 ? C.topLo : C.topHi;
-    f.flat(a, b, c, vary(base, 0.06, n + 1));
-  };
-  for (let i = 0; i + 1 < rows; i++) {
-    const a = grid[i], b = grid[i + 1];
-    // The bank: earth below, a hem of turf hanging over it.
-    const e0 = vary(C.earth[(i + seed) % C.earth.length], 0.1, i), e1 = vary(C.earth[(i + seed + 2) % C.earth.length], 0.1, i + 9);
-    const m0: V3 = [(foot[i][0] + a[0][0]) / 2, y + (a[0][1] - y) * 0.55, (foot[i][2] + a[0][2]) / 2];
-    const m1: V3 = [(foot[i + 1][0] + b[0][0]) / 2, y + (b[0][1] - y) * 0.55, (foot[i + 1][2] + b[0][2]) / 2];
-    const wall = (p: V3, q: V3, r: V3, s: V3, c: RGB): void => { if (side > 0) f.quad(p, q, r, s, c); else f.quad(s, r, q, p, c); };
-    wall(foot[i], m0, m1, foot[i + 1], darken(e0, 0.15));
-    wall(m0, a[0], b[0], m1, i % 3 === 0 ? mix(e1, C.pebble, 0.5) : e1);
-    for (let j = 0; j + 1 < cols; j++) {
-      const n = i * 53 + j * 11 + seed * 29;
-      const p = a[j], q = a[j + 1], r = b[j + 1], s = b[j];
-      const hem = j === 0;
-      // Two triangles a cell, cut one way and the other turn about, wound to face up on either side.
-      const face = (a0: V3, b0: V3, c0: V3, k: number): void => {
-        const [x, y2, z] = side > 0 ? [a0, b0, c0] : [a0, c0, b0];
-        if (hem) f.flat(x, y2, z, C.side); else turf(x, y2, z, k);
-      };
-      if ((i + j) % 2) { face(p, s, r, n); face(p, r, q, n + 1); } else { face(p, s, q, n); face(s, r, q, n + 1); }
-      // What grows in this cell.
-      if (j < 1 || !L.plants.length) continue;
-      const count = j < 3 ? 1 : 2;
-      for (let k = 0; k < count; k++) {
-        const m = n * 3 + k * 977;
-        if (hash(m) > L.density) continue;
-        const u = 0.15 + hash(m + 1) * 0.7, v = 0.15 + hash(m + 2) * 0.7;
-        const at = (c: number): number => (p[c] * (1 - u) + q[c] * u) * (1 - v) + (s[c] * (1 - u) + r[c] * u) * v;
-        const size = L.size[0] + (L.size[1] - L.size[0]) * hash(m + 3) * (0.5 + 0.5 * COLS[j + 1]);
-        L.plants[Math.floor(hash(m + 4) * L.plants.length)](f, at(0), at(1) - 1.5, at(2), size, m);
-      }
+  if (x0 > x1) return;
+  const ix0 = Math.floor((x0 - reach) / S), iz0 = Math.floor((z0 - reach) / S);
+  const W = Math.ceil((x1 + reach) / S) - ix0 + 1, H = Math.ceil((z1 + reach) / S) - iz0 + 1;
+
+  // Every corner of the grid: where it is, how far past the bank's line, which stretch is nearest, and the way out from the course.
+  const px = new Float32Array(W * H), pz = new Float32Array(W * H), py = new Float32Array(W * H);
+  const past = new Float32Array(W * H), gx = new Float32Array(W * H), gz = new Float32Array(W * H);
+  const nearest = new Int32Array(W * H);
+  for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
+    const ix = ix0 + a, iz = iz0 + b, k = b * W + a, n = ix * 127.1 + iz * 311.7;
+    const x = (ix + (hash(n) - 0.5) * 0.5) * S, z = (iz + (hash(n + 1.7) - 0.5) * 0.5) * S;
+    let best = Infinity, bx = 0, bz = 0, bj = 0;
+    for (let j = 0; j + 1 < line.length; j++) {
+      const p = line[j], q = line[j + 1];
+      const ux = q[0] - p[0], uz = q[1] - p[1];
+      const t = Math.max(0, Math.min(1, ((x - p[0]) * ux + (z - p[1]) * uz) / (ux * ux + uz * uz || 1)));
+      const cx = p[0] + ux * t, cz = p[1] + uz * t, d = Math.hypot(x - cx, z - cz);
+      if (d < best) { best = d; bx = cx; bz = cz; bj = j; }
     }
+    let over = best - (L.near + L.wander * drift(x / 260, z / 260, seed));
+    for (const s of blocks) over = Math.min(over, Math.hypot(x - s.x, z - s.z) - s.r);
+    px[k] = x; pz[k] = z; past[k] = over; nearest[k] = bj;
+    gx[k] = (x - bx) / (best || 1); gz[k] = (z - bz) / (best || 1);
+  }
+  // A cell is land when all four of its corners are past the bank's line and it is not too far out.
+  const cell = (a: number, b: number): number => {
+    if (a < 0 || b < 0 || a + 1 >= W || b + 1 >= H) return 0;
+    const k = b * W + a;
+    const lo = Math.min(past[k], past[k + 1], past[k + W], past[k + W + 1]);
+    return lo < 0 ? -1 : lo < L.width ? 1 : 0;
+  };
+  // A corner beside a cell the land's edge runs through is brought back onto that edge and laid on the floor: the land
+  // grows out of the floor there, with no step for a shadow to get under.
+  const edge = new Uint8Array(W * H);
+  for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
+    const k = b * W + a;
+    if (past[k] < 0) continue;
+    if (cell(a, b) < 0 || cell(a - 1, b) < 0 || cell(a, b - 1) < 0 || cell(a - 1, b - 1) < 0) {
+      edge[k] = 1;
+      px[k] -= gx[k] * past[k]; pz[k] -= gz[k] * past[k];
+      py[k] = y + 0.3;
+    } else {
+      const u = Math.min(1.2, past[k] / L.width);
+      const h = L.bank + L.rise * (Math.pow(u, 0.85) * (0.35 + 0.95 * drift(px[k] / 170, pz[k] / 170, seed + 1)) + 0.22 * (drift(px[k] / 80 + 40, pz[k] / 80, seed + 3) - 0.35) * Math.min(1, u * 4));
+      py[k] = y + Math.max(L.bank * 0.6, h);
+    }
+  }
+  const at = (k: number): V3 => [px[k], py[k], pz[k]];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  for (let b = 0; b + 1 < H; b++) for (let a = 0; a + 1 < W; a++) {
+    const k = b * W + a;
+    if (cell(a, b) !== 1 || !own(nearest[k])) continue;
+    const n = (ix0 + a) * 53.1 + (iz0 + b) * 11.3 + seed * 29;
+    const k00 = k, k10 = k + 1, k01 = k + W, k11 = k + W + 1;
+    const hem = edge[k00] + edge[k10] + edge[k01] + edge[k11] > 0;
+    const turf = (i: number, j: number, l: number, salt: number): void => {
+      const t = hash(n + salt);
+      const base = hem ? (t < 0.5 ? C.side : C.hem) : t < 0.4 ? C.top : t < 0.7 ? C.topLo : C.topHi;
+      f.flat(at(i), at(j), at(l), vary(base, 0.06, n + salt + 1));
+    };
+    const cut = (((ix0 + a + iz0 + b) % 2) + 2) % 2 === 1;
+    if (cut) { turf(k00, k01, k11, 0); turf(k00, k11, k10, 1); } else { turf(k00, k01, k10, 0); turf(k01, k11, k10, 1); }
+    // What grows in this cell, and the shade under it.
+    if (hem || !L.plants.length || hash(n + 5) > L.density) continue;
+    const s = 0.3 + hash(n + 6) * 0.4, t = 0.3 + hash(n + 7) * 0.4;
+    const far = Math.min(1, past[k] / L.width);
+    const size = L.size[0] + (L.size[1] - L.size[0]) * hash(n + 8) * (0.45 + 0.55 * far);
+    // The height on the cell's own two triangles.
+    const ground = (cs: number, ct: number): V3 => {
+      const P = (i: number, w: number): V3 => [px[i] * w, py[i] * w, pz[i] * w];
+      const add = (p0: V3, p1: V3, p2: V3): V3 => [p0[0] + p1[0] + p2[0], p0[1] + p1[1] + p2[1], p0[2] + p1[2] + p2[2]];
+      if (cut) return ct >= cs ? add(P(k00, 1 - ct), P(k01, ct - cs), P(k11, cs)) : add(P(k00, 1 - cs), P(k11, ct), P(k10, cs - ct));
+      return cs + ct <= 1 ? add(P(k00, 1 - cs - ct), P(k10, cs), P(k01, ct)) : add(P(k11, cs + ct - 1), P(k10, 1 - ct), P(k01, 1 - cs));
+    };
+    const o = ground(s, t);
+    const model = L.plants[Math.floor(hash(n + 9) * L.plants.length)];
+    q.setFromAxisAngle(up, hash(n + 10) * Math.PI * 2);
+    put(model, m.compose(v.set(o[0], o[1] - size * 0.02, o[2]), q, sc.setScalar(size)).clone());
+    const r = (size * 0.24) / S, shade = darken(C.topLo, 0.34);
+    const cs = s + SHADE[0] * r * 0.6, ct = t + SHADE[1] * r * 0.6;
+    const c0 = ground(cs, ct);
+    const ring: V3[] = [];
+    for (let i = 0; i < 6; i++) {
+      const w = (i / 6) * Math.PI * 2;
+      const g = ground(cs + Math.cos(w) * r, ct + Math.sin(w) * r * 1.3);
+      ring.push([g[0], g[1] + 0.7, g[2]]);
+    }
+    for (let i = 0; i < 6; i++) f.flat([c0[0], c0[1] + 0.7, c0[2]], ring[(i + 1) % 6], ring[i], shade);
   }
 }
 
-/** A pine of few faces for the land: a trunk and three skirts of needles, each wider than the one above. */
-export const farPine = (look: WoodsLook): Plant => (f, x, y, z, s, seed) => {
-  const r = s * (0.2 + hash(seed) * 0.06);
-  const lean = (hash(seed + 1) - 0.5) * 0.08 * s;
-  tube(f, [[x, y - 2, z], [x + lean * 0.3, y + s * 0.3, z]], s * 0.035, 4, look.barkLo, { faceted: true });
-  const a = vary(look.leaf, 0.12, seed), b = vary(look.leafLo, 0.1, seed + 1);
-  lathe(f, [
-    { r: 0, y: s * 0.16, c: darken(b, 0.3) },
-    { r: r, y: s * 0.14, c: b, hard: true },
-    { r: r * 0.5, y: s * 0.42, c: a, hard: true },
-    { r: r * 0.8, y: s * 0.38, c: b, hard: true },
-    { r: r * 0.34, y: s * 0.68, c: a, hard: true },
-    { r: r * 0.56, y: s * 0.64, c: a, hard: true },
-    { r: 0, y: s, c: lighten(look.leafHi, 0.05) },
-  ], 6, { o: [x + lean * 0.3, y, z], turn: seed });
-};
+/** A model for the land from a builder that draws a thing 100 units tall with its foot at the origin: one unit tall, the dark of its own hollows painted in. */
+export function farModel(make: (f: Form) => void): THREE.BufferGeometry {
+  const f = new Form();
+  make(f);
+  f.bake({ cell: 2.5, shadow: 0.25, occlusion: 0.5 });
+  const g = f.build();
+  g.scale(0.01, 0.01, 0.01);
+  // One model serves every level: a level that is put away must leave it be.
+  g.userData.shared = true;
+  return g;
+}
 
-/** A round-headed tree of few faces for the land: a trunk and one or two masses of leaves. */
-export const farRound = (look: WoodsLook): Plant => (f, x, y, z, s, seed) => {
-  const r = s * (0.3 + hash(seed) * 0.08);
-  tube(f, [[x, y - 2, z], [x, y + s * 0.5, z]], s * 0.05, 4, look.barkLo, { faceted: true });
-  const leaf = (h: number): RGB => mix(look.leafLo, hash(seed + 2) > 0.5 ? look.leaf : look.leafHi, h * 0.5 + 0.5);
-  geo(f, [x, y + s * 0.68, z], r, s * 0.34, r, 0, leaf, { yaw: seed });
-  if (hash(seed + 3) > 0.5) geo(f, [x + r * 0.6, y + s * 0.5, z + r * 0.3], r * 0.6, s * 0.2, r * 0.6, 0, leaf, { yaw: seed * 2 });
-};
+/** A pine of few faces: a trunk and two skirts of needles, the lower the wider. */
+export function farPine(look: WoodsLook, seed: number): THREE.BufferGeometry {
+  return farModel((f) => {
+    const s = 100, r = s * (0.2 + hash(seed) * 0.06);
+    tube(f, [[0, -2, 0], [0, s * 0.3, 0]], s * 0.035, 3, look.barkLo, { faceted: true });
+    const a = vary(look.leaf, 0.12, seed), b = vary(look.leafLo, 0.1, seed + 1);
+    lathe(f, [
+      { r: 0, y: s * 0.16, c: darken(b, 0.3) },
+      { r, y: s * 0.14, c: b, hard: true },
+      { r: r * 0.42, y: s * 0.52, c: a, hard: true },
+      { r: r * 0.7, y: s * 0.46, c: b, hard: true },
+      { r: 0, y: s, c: lighten(look.leafHi, 0.05) },
+    ], 5, { turn: seed });
+  });
+}
 
-/** A palm of few faces for the land: a bent trunk and a star of leaves. */
-export const farPalm = (look: WoodsLook): Plant => (f, x, y, z, s, seed) => {
-  const a = hash(seed) * Math.PI * 2, bend = s * 0.2;
-  const top: V3 = [x + Math.cos(a) * bend, y + s, z + Math.sin(a) * bend];
-  tube(f, [[x, y - 2, z], [x + Math.cos(a) * bend * 0.3, y + s * 0.55, z + Math.sin(a) * bend * 0.3], top], (t) => s * (0.05 - 0.02 * t), 4, (t) => mix(look.barkLo, look.bark, t), { faceted: true });
-  for (let i = 0; i < 6; i++) {
-    const b = (i / 6) * Math.PI * 2 + seed, l = s * 0.42, w = l * 0.2;
-    const dx = Math.cos(b), dz = Math.sin(b), px = -dz * w, pz = dx * w;
-    const mid: V3 = [top[0] + dx * l * 0.55, top[1] + l * 0.16, top[2] + dz * l * 0.55];
-    const tip: V3 = [top[0] + dx * l, top[1] - l * 0.34, top[2] + dz * l];
-    f.sheet(top, [mid[0] + px, mid[1], mid[2] + pz], tip, [mid[0] - px, mid[1], mid[2] - pz], look.leaf, i % 2 ? look.leafHi : look.leaf, look.leafLo, look.leaf);
-  }
-};
+/** A round-headed tree of few faces: a trunk and a mass of leaves. */
+export function farRound(look: WoodsLook, seed: number): THREE.BufferGeometry {
+  return farModel((f) => {
+    const s = 100, r = s * (0.3 + hash(seed) * 0.08);
+    tube(f, [[0, -2, 0], [0, s * 0.5, 0]], s * 0.05, 3, look.barkLo, { faceted: true });
+    const leaf = (h: number): RGB => mix(look.leafLo, hash(seed + 2) > 0.5 ? look.leaf : look.leafHi, h * 0.5 + 0.5);
+    geo(f, [0, s * 0.68, 0], r, s * 0.34, r, 0, leaf, { yaw: seed });
+  });
+}
 
-/** A straight course along +z, for a composition: its rail from `z0` to `z1`. */
-export function straightRail(z0: number, z1: number, step = 34): Rail[] {
-  const out: Rail[] = [];
-  for (let z = z0; z <= z1; z += step) out.push({ x: 0, z, nx: 1, nz: 0 });
-  return out;
+/** A palm of few faces: a bent trunk and a star of leaves. */
+export function farPalm(look: WoodsLook, seed: number): THREE.BufferGeometry {
+  return farModel((f) => {
+    const s = 100, a = hash(seed) * Math.PI * 2, bend = s * 0.2;
+    const top: V3 = [Math.cos(a) * bend, s, Math.sin(a) * bend];
+    tube(f, [[0, -2, 0], [Math.cos(a) * bend * 0.3, s * 0.55, Math.sin(a) * bend * 0.3], top], (t) => s * (0.05 - 0.02 * t), 3, (t) => mix(look.barkLo, look.bark, t), { faceted: true });
+    for (let i = 0; i < 5; i++) {
+      const b = (i / 5) * Math.PI * 2 + seed, l = s * 0.42, w = l * 0.2;
+      const dx = Math.cos(b), dz = Math.sin(b), wx = -dz * w, wz = dx * w;
+      const mid: V3 = [top[0] + dx * l * 0.55, top[1] + l * 0.16, top[2] + dz * l * 0.55];
+      const tip: V3 = [top[0] + dx * l, top[1] - l * 0.34, top[2] + dz * l];
+      f.sheet(top, [mid[0] + wx, mid[1], mid[2] + wz], tip, [mid[0] - wx, mid[1], mid[2] - wz], look.leaf, i % 2 ? look.leafHi : look.leaf, look.leafLo, look.leaf);
+    }
+  });
 }
