@@ -111,6 +111,14 @@ describe('Surfaces: what the car does when it reaches a wall, a ceiling or a ram
     const lip = (ramp.kind === 'arc' ? ramp.sweep : 0) * DEG;
     expect(Math.abs(climb - lip)).toBeLessThan(2);
     expect(speed).toBeGreaterThan(45);
+    // Past the lip the car only flies: the ramp's end does not hit it and add a kick.
+    for (let i = 0; i < 24; i++) {
+      const upBefore = car.vel[1];
+      car.lastAction = null;
+      model.step(car, GAS, lvl.platforms, DT, lvl.surfaces);
+      expect(car.lastAction).not.toBe('bounce');
+      expect(car.vel[1]).toBeLessThan(upBefore);
+    }
   });
 });
 
