@@ -1025,7 +1025,24 @@ function stalactiteSpire(seed: number): THREE.BufferGeometry {
   return s.build();
 }
 
+/** The root of a stalactite: a rib of the cavern's roof coming down to it, wider the higher it goes. */
+function caveHanger(): THREE.BufferGeometry {
+  const s = new Soup();
+  frustum(s, [0, -0.01, 0], [0, 1, 0], 0.34, 0.66, 6, (k) => mix(CAVES.rockDark, CAVES.rockMid, (k % 3) * 0.3), { radii: [1, 0.8, 1.1, 0.9, 1.05, 0.85] });
+  return s.build();
+}
+
 // ───────────────────────── Jungle ─────────────────────────
+
+/** The lianas a clump of the canopy hangs by, going up into the trees. */
+function jungleHanger(): THREE.BufferGeometry {
+  const s = new Soup();
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + 0.4, d = 0.3;
+    frustum(s, [Math.cos(a) * d, -0.01, Math.sin(a) * d], [Math.cos(a + 0.6) * d * 0.5, 1, Math.sin(a + 0.6) * d * 0.5], 0.07, 0.05, 4, i % 2 ? JUNGLE.vine : JUNGLE.vineDark);
+  }
+  return s.build();
+}
 
 const JUNGLE = {
   bark: rgb(0x5c3e26), barkDark: rgb(0x3a2516), vine: rgb(0x3b6e29), vineDark: rgb(0x23471a),
@@ -1285,6 +1302,11 @@ export interface WorldKit {
   obstacles: THREE.BufferGeometry[];
   /** Optional hanging obstacle models (y in [0, -1]) for stalactites / hanging jungle vines. */
   hangingObstacles?: THREE.BufferGeometry[];
+  /**
+   * What a hanging thing hangs by, from its top (y = 0) up out of sight (y = 1), as wide as the thing
+   * is across (radius 1): nothing in a world hangs in the air from nothing.
+   */
+  hanger?: THREE.BufferGeometry;
   material: THREE.Material;
 }
 
@@ -1376,6 +1398,7 @@ const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
     scatter: caveScatter(7),
     obstacles: [stalagmiteSpire(11), stalagmiteSpire(29)],
     hangingObstacles: [stalactiteSpire(17), stalactiteSpire(43)],
+    hanger: caveHanger(),
   }),
   jungle: () => ({
     props: [
@@ -1391,6 +1414,7 @@ const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
     scatter: jungleScatter(9),
     obstacles: [jungleTrunkSpire(14), jungleTrunkSpire(39)],
     hangingObstacles: [hangingJungleVine(23), hangingJungleVine(51)],
+    hanger: jungleHanger(),
   }),
   // The Gauntlet is a grey box: no scenery of its own. Its pieces are drawn by rings-pieces.ts.
   gauntlet: () => ({ props: [], scatter: new THREE.BufferGeometry(), obstacles: [] }),

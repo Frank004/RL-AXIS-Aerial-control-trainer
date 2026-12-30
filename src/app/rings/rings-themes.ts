@@ -302,6 +302,25 @@ function addInstancedProps(
   });
 }
 
+/** How far up a hanging thing's hanger goes: out of the fog and out of the picture (u). */
+const HANG = 560;
+
+/** One hanger for each hanging thing, from its top up out of sight, in one draw. */
+function addHangers(things: readonly { top: readonly number[]; radius: number; yaw: number }[], hanger: THREE.BufferGeometry, material: THREE.Material, target: THREE.Group): void {
+  if (!things.length) return;
+  const dummy = new THREE.Object3D();
+  const inst = new THREE.InstancedMesh(hanger, material, things.length);
+  things.forEach((t, i) => {
+    dummy.position.set(t.top[0], t.top[1], t.top[2]);
+    dummy.rotation.set(0, t.yaw, 0);
+    dummy.scale.set(t.radius, HANG, t.radius);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  });
+  inst.instanceMatrix.needsUpdate = true;
+  target.add(inst);
+}
+
 /**
  * Populates the instanced scenery of a level: detailed landmark models (plus overhead hanging
  * formations for Caves and Jungle) and one layer of low ground clutter. Models are cached per
@@ -332,6 +351,7 @@ function generatedScenery(level: RingsLevel, target: THREE.Group): void {
   addInstancedProps(groundProps, kit.props, kit.material, target, dummy, tint, false);
   if (kit.ceilingProps?.length) {
     addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
+    if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target);
   }
 
   // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
@@ -382,6 +402,9 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
   if (!level.obstacles.length) return;
   const kit = worldKit(level.mapId);
   const forest = level.mapId === 'forest';
+  if (kit.hanger) {
+    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * 0.8, yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target);
+  }
   level.obstacles.forEach((ob, i) => {
     const pool = ob.hanging && kit.hangingObstacles?.length ? kit.hangingObstacles : kit.obstacles;
     const mesh = new THREE.Mesh(pool[i % pool.length], kit.material);
