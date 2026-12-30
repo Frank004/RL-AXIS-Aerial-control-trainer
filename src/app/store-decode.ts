@@ -90,6 +90,8 @@ export interface Prefs {
   timerSec: number;
   /** Ball touches: draw the car's hitbox. Off by default. */
   showHitbox: boolean;
+  /** Cast shadow, surface roughness and fine scenery detail. Off draws the lighter version a struggling machine falls back to. */
+  effects: boolean;
   /** Where the stick guide sits while playing. An upright phone always uses the bottom; a sideways one always uses a side. */
   guidePos: GuidePos;
   /** What is printed on the ball's hexagons. */
@@ -159,7 +161,7 @@ export const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, effects: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
   ...defaultCamPrefs(),
 });
@@ -265,6 +267,7 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     touchGhost: bool(get(raw, 'touchGhost'), d.touchGhost),
     timerSec: pick(TIMER_VALUES, get(raw, 'timerSec'), d.timerSec),
     showHitbox: bool(get(raw, 'showHitbox'), d.showHitbox),
+    effects: bool(get(raw, 'effects'), d.effects),
     guidePos: pick(GUIDE_POS, get(raw, 'guidePos'), d.guidePos),
     ballSkin: pick(BALL_SKINS, get(raw, 'ballSkin'), d.ballSkin),
     endlessLives: pick(LIVES_VALUES, get(raw, 'endlessLives'), d.endlessLives),
