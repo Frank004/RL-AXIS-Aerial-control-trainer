@@ -6,3 +6,4 @@ export * from './course.ts';
 export * from './endless.ts';
 export * from './collision.ts';
 export * from './sim.ts';
+export * from './supersonic.ts';

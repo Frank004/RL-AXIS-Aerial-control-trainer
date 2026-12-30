@@ -1,3 +1,4 @@
+import { stepSupersonic, type SupersonicState } from './supersonic.ts';
 import { RAD, qFromPYR, type Vec3 } from '../math.ts';
 import { DT, TICK_RATE } from '../physics.ts';
 import { evaluateStep, resolveRingImpacts, type ResetReason } from './collision.ts';
@@ -98,6 +99,8 @@ export class RingsSim {
   lastBoost = 0;
   /** Ticks in play since the car was last placed on a level: the clock the moving hazards run on. */
   hazardTicks = 0;
+  /** Whether the car is supersonic (see supersonic.ts). */
+  readonly supersonic: SupersonicState = { on: false, time: 0 };
 
   state: FlightState;
   prev: FlightState;
@@ -231,6 +234,8 @@ export class RingsSim {
     this.padPending = false;
     this.resetDelayTicks = 0;
     this.hazardTicks = 0;
+    this.supersonic.on = false;
+    this.supersonic.time = 0;
   }
 
   /** Seconds on the moving hazards' clock (see `hazardTicks`). */
@@ -316,6 +321,7 @@ export class RingsSim {
     const prevPos: Vec3 = [this.state.pos[0], this.state.pos[1], this.state.pos[2]];
     const lvl = this.currentLevel;
     this.flight.step(this.state, input, lvl.platforms, DT, lvl.surfaces);
+    stepSupersonic(this.supersonic, Math.hypot(this.state.vel[0], this.state.vel[1], this.state.vel[2]), DT);
 
     if (this.state.lastAction) {
       this.pendingEvents.push({ type: 'jump_action', action: this.state.lastAction });

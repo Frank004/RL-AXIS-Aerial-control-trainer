@@ -87,6 +87,8 @@ export interface RingsRuntime {
   frame(timeSec: number, dtSec: number, lowDetail: boolean): RingsFrame | null;
   /** The boost flame is on. */
   boosting(): boolean;
+  /** Whether the car is supersonic: the streaks off the rear wheels. */
+  supersonic(): boolean;
   /** Ground driving telemetry for engine audio, or null when airborne / idle. */
   driving(): DriveAudioState | null;
   /** What the car's wheels do: front-wheel angle, rolling speed and rear-tyre smoke. Null with no run. */
@@ -238,10 +240,13 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       }, look);
     },
     boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
+    supersonic() { return !!ctx && ctx.sim.phase === 'flying' && ctx.sim.supersonic.on; },
     driving() {
-      if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished' || !ctx.sim.state.grounded) return null;
+      if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished') return null;
+      // In the air the engine still answers the throttle: it revs free, with no tyres on anything.
+      if (!ctx.sim.state.grounded) return ctx.throttle < 0.05 ? null : { active: true, speedRatio: ctx.throttle, throttle: ctx.throttle, airborne: true };
       const v = ctx.sim.state.vel;
-      const speedRatio = Math.min(1, Math.hypot(v[0], v[2]) / FLIGHT.maxThrottleSpeed);
+      const speedRatio = Math.min(1, Math.hypot(v[0], v[1], v[2]) / FLIGHT.maxThrottleSpeed);
       if (speedRatio < 0.02 && ctx.throttle < 0.05) return null;
       return { active: true, speedRatio, throttle: ctx.throttle, slide: slideAmount(sideSpeed(ctx.sim.state)) };
     },

@@ -21,6 +21,7 @@ import {
   platformUnder,
   resolveRingImpacts,
   sideSpeed,
+  stepSupersonic,
   speedOf,
   type FlightInput,
   type FlightModel,
@@ -1044,5 +1045,23 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
     expect(formatRingsTime(0)).toBe('00:00.0');
     expect(formatRingsTime(65.47)).toBe('01:05.4');
     expect(formatRingsTime(125.99)).toBe('02:05.9');
+  });
+});
+
+describe('supersonic', () => {
+  it('starts at 2200 uu/s, holds a second down to 2100, then needs 2200 again', () => {
+    const s = { on: false, time: 0 };
+    const uu = (v: number): number => v * RL_SCALE;
+    stepSupersonic(s, uu(2190), 0.1);
+    expect(s.on).toBe(false);
+    stepSupersonic(s, uu(2200), 0.1);
+    expect(s.on).toBe(true);
+    for (let i = 0; i < 9; i++) stepSupersonic(s, uu(2150), 0.1);
+    expect(s.on).toBe(true);
+    stepSupersonic(s, uu(2090), 0.1);
+    expect(s.on).toBe(false);
+    stepSupersonic(s, uu(2200), 0.1);
+    for (let i = 0; i < 12; i++) stepSupersonic(s, uu(2150), 0.1);
+    expect(s.on).toBe(false);
   });
 });

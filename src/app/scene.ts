@@ -154,6 +154,8 @@ export class Scene3D {
   private car: CarKind = 'rally';
   /** Boost flame: two cones out of the back of the player's car, shown only while the boost fires. */
   private flame = new THREE.Group();
+  /** Supersonic streaks: two pale trails off the rear wheels, shown only at supersonic speed. */
+  private sonic = new THREE.Group();
   /** Ball that comes in with the ghost, and the copy that flies off after contact. */
   private ballSkin: BallSkin = 'classic';
   /** One hexagon texture per skin: plain white for the classic ball, a flag otherwise. Loaded on first use. Declared before the balls, which take it. */
@@ -232,6 +234,14 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
+    for (const side of [-1, 1]) {
+      const streak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 6.5, 8), new THREE.MeshBasicMaterial({ color: 0xd8f2ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+      streak.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
+      streak.position.set(side * 0.8, -0.28, -3.25);
+      this.sonic.add(streak);
+    }
+    this.sonic.visible = false;
+    this.player.add(this.sonic);
     this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
@@ -484,6 +494,8 @@ export class Scene3D {
       }
       this.flame.position.copy(this.flameBase);
       this.flame.quaternion.identity();
+      this.sonic.position.copy(this.flame.position);
+      this.sonic.quaternion.identity();
       return;
     }
     this.sprung = true;
@@ -504,6 +516,8 @@ export class Scene3D {
       this.flame.quaternion.copy(chassis.quaternion);
       this.flame.position.copy(this.flameBase).applyQuaternion(chassis.quaternion);
       this.flame.position.y += heave;
+      this.sonic.position.copy(this.flame.position);
+      this.sonic.quaternion.copy(this.flame.quaternion);
     }
     // The wheels take the whole lift: they stay on the ground whether or not the body has stopped.
     const rest = this.restDrop[this.car] ?? 0;
@@ -591,12 +605,18 @@ export class Scene3D {
     this.car = kind;
     if (this.halfExtents[kind]) this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
     this.flameBase.copy(this.flame.position);
+    this.sonic.position.copy(this.flame.position);
     for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
     for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
     for (const k of CAR_KINDS) {
       if (this.playerModels[k]) this.playerModels[k].visible = k === kind;
       if (this.ghostModels[k]) this.ghostModels[k].visible = k === kind;
     }
+  }
+  /** Show the supersonic streaks off the rear wheels. */
+  setSupersonic(on: boolean) {
+    this.sonic.visible = on;
+    if (on) this.sonic.scale.z = 0.85 + 0.15 * Math.sin(performance.now() * 0.02);
   }
   /** Show the boost flame. It flickers a little so it reads as fire, not as a fixed part of the car. */
   setBoost(on: boolean) {
