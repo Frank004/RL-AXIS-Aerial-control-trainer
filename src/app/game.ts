@@ -112,6 +112,7 @@ export function createApp(parts: AppParts = {}): App {
       const canvas = $<HTMLCanvasElement>('scene');
       const scene = parts.makeScene ? parts.makeScene(canvas) : new Scene3D(canvas);
       scene.motion = !store.prefs.reducedMotion;
+      scene.effects = store.prefs.effects;
       const audio = parts.makeAudio ? parts.makeAudio() : createAudio();
       audio.setEnabled(store.prefs.sound);
       // When Rings arrives, or fails to, the setup overlay that is waiting for it is drawn again.

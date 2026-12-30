@@ -144,6 +144,8 @@ export class Scene3D {
   private lastRenderAt = 0;
   /** Off (reduced motion): the camera cuts between views instead of flying. */
   motion = true;
+  /** Off (Settings): the lighter drawing a struggling machine falls back to on its own. */
+  effects = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
   private envTarget: THREE.WebGLRenderTarget;
@@ -754,9 +756,9 @@ export class Scene3D {
    * WebGL canvas and copied into a 2D canvas inside their element, so they sit above the
    * HTML panels. Full-screen views are drawn last.
    */
-  /** Share of full resolution being drawn right now (1 = full); below 1 the machine is struggling. */
-  get resolutionScale(): number {
-    return this.dynRes.scale;
+  /** Draw the lighter version: asked for in Settings, or the machine is already at its lowest resolutions. */
+  get lowDetail(): boolean {
+    return !this.effects || this.dynRes.scale <= 0.6;
   }
 
   /** The sharpest pixel ratio drawn: the display's own, capped at 2. */
@@ -782,7 +784,7 @@ export class Scene3D {
       this.renderer.setPixelRatio(Math.max(0.5, this.fullPixelRatio() * this.dynRes.scale));
     }
     this.lastRenderAt = now;
-    this.setShadow(this.dynRes.scale > 0.6); // a struggling machine spends what it has on the game
+    this.setShadow(!this.lowDetail);
     this.updateFx();
     const r = this.renderer, pr = r.getPixelRatio();
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;

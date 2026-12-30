@@ -359,7 +359,7 @@ Oclusión ambiental, mapa de rugosidad, sombra suave, gradación de color y mode
 | Sombra suave | Un mapa de 512 px ceñido al coche, que proyecta una silueta simplificada | Una llamada de dibujo y cinco lecturas donde puede caer |
 | Gradación de color | Dentro del shader de los materiales iluminados (`grade.ts`) | Unas pocas operaciones por píxel |
 
-Lo que lo compensa: cada coche se une por material (de unas 80 mallas a un par de docenas), el coche fantasma se dibuja en una pasada y no en dos, el suelo y las plataformas se dibujan al final de lo opaco, y los aros lejanos llevan menos triángulos que antes. Con la resolución dinámica en 0,6 o menos se apagan la sombra proyectada, la rugosidad de suelo y plataformas y el detalle fino de los aros.
+Lo que lo compensa: cada coche se une por material (de unas 80 mallas a un par de docenas), el coche fantasma se dibuja en una pasada y no en dos, el suelo y las plataformas se dibujan al final de lo opaco, y los aros lejanos llevan menos triángulos que antes. Con la resolución dinámica en 0,6 o menos se apagan la sombra proyectada, la rugosidad de suelo y plataformas y el detalle fino de los aros. «Efectos gráficos», en Ajustes › Interfaz, fuerza ese mismo modo a mano.
 
 Coste de un frame completo, con `readPixels` para esperar a la GPU, resolución fija (escala 0,5) y las dos versiones intercaladas en la misma máquina. Mediana de 48 frames, en ms, con WebGL por software (SwiftShader), el peor caso:
 
