@@ -119,3 +119,25 @@ export function turnSight(sight: readonly [number, number, number], yawDeg: numb
   const pitch = clampTo(Math.asin(clampTo(sight[1], 1)) + pitchDeg / DEG, Math.PI / 2 - 0.01);
   return [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
 }
+
+/**
+ * The camera on a wall or ceiling (this game's choices). The picture stays upright; the point the camera
+ * hangs from leans off the face toward open space, and the view tilts with the nose up to a limit.
+ */
+export const FACE_CAM = { worldUpShare: 0.6, maxPitch: 55, rate: 5, flatCos: 0.9, minHeading: 0.25 } as const;
+
+type FaceVec = readonly [number, number, number];
+
+/** Which way the camera's hanging point stands off the car: straight up on a pad, off the face on a wall, below the car on a ceiling. */
+export function facePivotUp(n: FaceVec | null): [number, number, number] {
+  if (!n || n[1] >= FACE_CAM.flatCos) return [0, 1, 0];
+  const v: [number, number, number] = [n[0], n[1] + FACE_CAM.worldUpShare, n[2]];
+  const len = Math.hypot(v[0], v[1], v[2]);
+  return len < 0.2 ? [n[0], n[1], n[2]] : [v[0] / len, v[1] / len, v[2] / len];
+}
+
+/** How far (degrees) the view tilts with the nose on a wall or ceiling; nothing on a pad or in the air. */
+export function facePitchWanted(n: FaceVec | null, nose: FaceVec): number {
+  if (!n || n[1] >= FACE_CAM.flatCos) return 0;
+  return clampTo(Math.asin(clampTo(nose[1], 1)) * DEG, FACE_CAM.maxPitch);
+}

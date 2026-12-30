@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
+import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
@@ -199,6 +199,9 @@ export class RingsWorld {
   /** How far the ring camera's view is turned toward the next ring, degrees. */
   private ringNudge = { yaw: 0, pitch: 0 };
   private pitchBias = 0;
+  /** On a wall or ceiling: which way the point the camera hangs from stands off the car, and how far the view tilts with the nose (degrees). */
+  private readonly camUp = new THREE.Vector3(0, 1, 0);
+  private facePitch = 0;
   /** 0 the car camera, 1 the ring camera, and in between while it moves. */
   private camBlend = 0;
   private camTurn: CamTurn = { orbit: 0, look: 0 };
@@ -913,6 +916,8 @@ export class RingsWorld {
       else this.heading.set(0, 0, 1);
       this.ringNudge = { yaw: 0, pitch: 0 };
       this.pitchBias = 0;
+      this.camUp.set(0, 1, 0);
+      this.facePitch = 0;
       this.freeLook = { yaw: 0, pitch: 0 };
       this.camInit = true;
     } else {
@@ -925,12 +930,15 @@ export class RingsWorld {
 
     // Both cameras are worked out every frame, so a switch moves between two live ones.
     // The car camera.
+    // On a wall or ceiling the picture stays upright: only the point the camera hangs from moves off the face.
+    const faceN = st.contact ? sampleSurface(st.contact, playerPos).n : null;
     {
       const hDir = this.tmpDir;
       let hasTargetHeading = false;
       if (sim.state.grounded) {
         const nLen = Math.hypot(nose[0], nose[2]);
-        if (nLen > 1e-3) {
+        // Driving straight up or down a wall the nose has no compass direction: the view holds the one it had.
+        if (nLen > (faceN ? FACE_CAM.minHeading : 1e-3)) {
           hDir.set(nose[0] / nLen, 0, nose[2] / nLen);
           hasTargetHeading = true;
         }
@@ -961,15 +969,21 @@ export class RingsWorld {
       // under the middle of the picture, not on it.
       // Free look swings that line of sight round the point over the car.
       this.freeLook = stepFreeLook(this.freeLook, stick.x, stick.y, cam.swivel, cam.invertSwivel, dt);
-      const tilt = (cam.angle + this.pitchBias - this.freeLook.pitch) * (Math.PI / 180);
+      const kFace = teleported ? 1 : 1 - Math.exp(-FACE_CAM.rate * dt);
+      const upWant = facePivotUp(faceN);
+      this.camUp.x += (upWant[0] - this.camUp.x) * kFace;
+      this.camUp.y += (upWant[1] - this.camUp.y) * kFace;
+      this.camUp.z += (upWant[2] - this.camUp.z) * kFace;
+      this.facePitch += (facePitchWanted(faceN, nose) - this.facePitch) * kFace;
+      const tilt = (cam.angle + this.pitchBias + this.facePitch - this.freeLook.pitch) * (Math.PI / 180);
       const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
       const turnY = this.freeLook.yaw * (Math.PI / 180), cosY = Math.cos(turnY), sinY = Math.sin(turnY);
       const hx = this.heading.x * cosY - this.heading.z * sinY, hz = this.heading.z * cosY + this.heading.x * sinY;
       const sx = hx * cosT, sy = sinT, sz = hz * cosT;
       this.camPos.set(
-        carVec.x - sx * camDistance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y + camHeight - sy * camDistance),
-        carVec.z - sz * camDistance,
+        carVec.x + this.camUp.x * camHeight - sx * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + this.camUp.y * camHeight - sy * camDistance),
+        carVec.z + this.camUp.z * camHeight - sz * camDistance,
       );
       this.camLook.set(this.camPos.x + sx * 10, this.camPos.y + sy * 10, this.camPos.z + sz * 10);
       // Looking up drops the camera: the pad under the car, or under the camera, stops it.
@@ -996,9 +1010,9 @@ export class RingsWorld {
       this.ringNudge.pitch += (want.pitch - this.ringNudge.pitch) * k;
       const s = turnSight([sight.x, sight.y, sight.z], this.ringNudge.yaw, this.ringNudge.pitch);
       this.ringPos.set(
-        carVec.x - s[0] * camDistance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y + camHeight - s[1] * camDistance),
-        carVec.z - s[2] * camDistance,
+        carVec.x + this.camUp.x * camHeight - s[0] * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + this.camUp.y * camHeight - s[1] * camDistance),
+        carVec.z + this.camUp.z * camHeight - s[2] * camDistance,
       );
       this.ringLook.set(this.ringPos.x + s[0] * 10, this.ringPos.y + s[1] * 10, this.ringPos.z + s[2] * 10);
     }

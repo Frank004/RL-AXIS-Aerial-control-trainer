@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook, RING_NUDGE, ringNudgeWanted, turnSight } from '../src/core/rings/camera.ts';
+import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../src/core/rings/camera.ts';
 import { DEFAULT_TUNING, NEUTRAL_RAW, processInput, steerValue } from '../src/core/input.ts';
 import { decodePrefs, decodeProfile, defaultCamPrefs, defaultPrefs, defaultProfile, isDefaultCam } from '../src/app/store-decode.ts';
 
@@ -135,5 +135,26 @@ describe('ring camera pull', () => {
     expect(s[0]).toBeGreaterThan(0);
     expect(s[1]).toBeGreaterThan(0);
     expect(Math.hypot(s[0], s[1], s[2])).toBeCloseTo(1, 6);
+  });
+});
+
+describe('camera on a wall or ceiling', () => {
+  it('hangs straight over the car on a pad and in the air', () => {
+    expect(facePivotUp(null)).toEqual([0, 1, 0]);
+    expect(facePivotUp([0, 1, 0])).toEqual([0, 1, 0]);
+    expect(facePitchWanted(null, [0, 1, 0])).toBe(0);
+  });
+  it('leans off a wall toward open space and keeps some height', () => {
+    const up = facePivotUp([-1, 0, 0]);
+    expect(up[0]).toBeLessThan(-0.5);
+    expect(up[1]).toBeGreaterThan(0.3);
+  });
+  it('hangs below the car under a ceiling', () => {
+    expect(facePivotUp([0, -1, 0])[1]).toBeLessThan(0);
+  });
+  it('tilts with the nose up a wall, no further than its limit', () => {
+    expect(facePitchWanted([-1, 0, 0], [0, 1, 0])).toBe(FACE_CAM.maxPitch);
+    expect(facePitchWanted([-1, 0, 0], [0, -1, 0])).toBe(-FACE_CAM.maxPitch);
+    expect(facePitchWanted([-1, 0, 0], [0, 0, 1])).toBeCloseTo(0, 6);
   });
 });
