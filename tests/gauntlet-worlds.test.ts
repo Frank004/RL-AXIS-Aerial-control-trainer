@@ -64,7 +64,7 @@ describe('Gauntlet scenery', () => {
         }
       }
       expect(instances, `L${level.number} instances`).toBeGreaterThan(150);
-      expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(60);
+      expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(72);
       expect(tris, `L${level.number} triangles`).toBeLessThan(220_000);
     }
   });

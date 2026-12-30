@@ -190,7 +190,8 @@ function islandBody(s: Soup, r: () => number, top: RGB, side: RGB, kit: boolean)
 const MEADOW = {
   grass: rgb(0x5ec04a), grassDark: rgb(0x3f9a3c), stem: rgb(0xfff1d0),
   caps: [rgb(0xff8a2a), rgb(0x2bb8c8), rgb(0xe0509a)],
-  blue: rgb(0x3fa9f5), yellow: rgb(0xf7c62f), red: rgb(0xe8503a), grey: rgb(0xa3acb6), brick: rgb(0xc9703a),
+  // Red is kept for hazards: nothing in the scenery uses it.
+  blue: rgb(0x3fa9f5), yellow: rgb(0xf7c62f), green: rgb(0x3fbf5a), purple: rgb(0x8a6ae0), grey: rgb(0xa3acb6),
 };
 
 function meadowKit(): GauntletKit {
@@ -229,30 +230,47 @@ function meadowKit(): GauntletKit {
     mushroom(s, 0.5, 0, -0.5, 0.5, 0.24, MEADOW.caps[(seed + 1) % 3], MEADOW.stem);
     bush(s, 0.45, 0, 0.5, 0.3, MEADOW.grass, seed);
     // A fat tube bent over like a gate.
-    tube(s, archPoints([-0.2, 0, 0.5], 0.32, 1, 0, 8), 0.1, 8, (i) => (i % 2 ? MEADOW.red : lighten(MEADOW.red, 0.2)));
+    tube(s, archPoints([-0.2, 0, 0.5], 0.32, 1, 0, 8), 0.1, 8, (i) => (i % 2 ? MEADOW.green : lighten(MEADOW.green, 0.2)));
     block(s, [0.55, 0.14, 0.05], 0.14, MEADOW.yellow, MEADOW.grey);
     return s.build();
   };
   const blocks = () => {
     const s = new Soup();
-    // A row of plain blocks in the air, and a stair of them.
-    [MEADOW.yellow, MEADOW.brick, MEADOW.yellow, MEADOW.brick].forEach((c, i) => block(s, [-0.66 + i * 0.44, -0.2, 0], 0.2, c, darken(c, 0.25)));
-    block(s, [0.66, 0.24, 0], 0.2, MEADOW.blue, MEADOW.grey);
-    block(s, [-0.66, 0.24, 0], 0.2, MEADOW.red, MEADOW.grey);
+    // A stair of kit blocks in the air, each with its own colour on top.
+    [MEADOW.blue, MEADOW.green, MEADOW.purple, MEADOW.blue].forEach((c, i) => block(s, [-0.66 + i * 0.44, -0.5 + i * 0.24, (i % 2) * 0.2], 0.2, c, MEADOW.grey));
+    block(s, [0.66, 0.5, -0.3], 0.2, MEADOW.yellow, MEADOW.grey);
     return s.build();
   };
-  const coin = (() => {
+  const flower = (petal: RGB) => {
     const s = new Soup();
-    const gold = rgb(0xffcf2e);
-    frustum(s, [0, 0, -0.14], [0, 0, 0.14], 1, 1, 12, darken(gold, 0.12), { capTop: lighten(gold, 0.3) });
-    frustum(s, [0, 0, -0.14], [0, 0, -0.16], 1, 0.02, 12, lighten(gold, 0.3));
+    // A daisy face on to the line: a round middle and six petals.
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      blob(s, [Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0], [0.36, 0.36, 0.14], 0, i * 3.1, 0.03, (ny) => mix(darken(petal, 0.1), petal, ny * 0.5 + 0.5));
+    }
+    blob(s, [0, 0, 0.06], [0.34, 0.34, 0.2], 0, 9, 0.03, () => MEADOW.yellow);
     return s.build();
-  })();
+  };
+  const pipes = (seed: number) => {
+    const s = new Soup();
+    // Fat tubes in kit colours: two bent over like gates, one snaking up, and open stubs standing beside them.
+    const tones = [MEADOW.blue, MEADOW.yellow, MEADOW.green, MEADOW.purple];
+    const ringed = (c: RGB) => (i: number) => (i % 2 ? c : lighten(c, 0.22));
+    tube(s, archPoints([0, -0.7, 0], 0.72, 1, 0, 12), 0.2, 10, ringed(tones[seed % 4]));
+    tube(s, archPoints([0.1, -0.7, 0.1], 0.42, 0.3, 0.95, 10), 0.15, 10, ringed(tones[(seed + 1) % 4]));
+    const snake: V3[] = [];
+    for (let i = 0; i <= 10; i++) snake.push([-0.75 + Math.sin(i * 0.9) * 0.16, -0.7 + i * 0.16, -0.5 + Math.cos(i * 0.9) * 0.16]);
+    tube(s, snake, 0.13, 8, ringed(tones[(seed + 2) % 4]));
+    for (const [x, z, h, k] of [[0.8, -0.55, 0.9, 3], [0.55, 0.7, 0.6, 0]] as const) {
+      frustum(s, [x, -0.7, z], [x, -0.7 + h, z], 0.2, 0.2, 10, ringed(tones[(seed + k) % 4]), { capTop: darken(tones[(seed + k) % 4], 0.6) });
+    }
+    return s.build();
+  };
   return {
     landmarks: MEADOW.caps.map((cap, i) => ({ column: stemColumn, crown: capCrown(cap, i + 3), stem: 0.24 })),
     ground: [hills(11), hills(29)],
-    floaters: [island(1), island(2), blocks()],
-    items: [coin],
+    floaters: [island(1), island(2), blocks(), pipes(0), pipes(2)],
+    items: [flower(rgb(0xffffff)), flower(rgb(0xffd0ea))],
   };
 }
 
@@ -270,7 +288,8 @@ function groveKit(): GauntletKit {
     const bark = (k: number) => (k % 2 ? GROVE.bark : GROVE.barkDark);
     frustum(s, [0, 0, 0], [0, 0.1, 0], 1.7, 1.05, 10, bark, { radii: outline(r, 10, 0.18) });
     frustum(s, [0, 0.1, 0], [0, 1, 0], 1.05, 0.8, 10, bark);
-    // Roots that reach out from the foot.
+    // A dark doorway between two roots, and roots that reach out from the foot.
+    box(s, [0, 0.03, 1.02], 0.3, 0.035, 0.12, darken(GROVE.barkDark, 0.6), darken(GROVE.barkDark, 0.6));
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + r();
       frustum(s, [Math.cos(a) * 0.7, 0.07, Math.sin(a) * 0.7], [Math.cos(a) * 2.2, 0, Math.sin(a) * 2.2], 0.3, 0.08, 5, GROVE.barkDark);
@@ -439,8 +458,8 @@ function jungleKit(): GauntletKit {
 // ---------------------------------------------------------------------------------------------
 const DREAM = {
   cream: rgb(0xfff0d6), pole: [rgb(0xffb3d9), rgb(0xfff7fb)], lilac: rgb(0x9c8cff), mint: rgb(0x8fe8c4), pink: rgb(0xff8ec7), leaf: rgb(0x7fd98a),
-  trunk: rgb(0xc9925a), cloud: rgb(0xffffff), star: rgb(0xffe14a), fruit: rgb(0xff5a6a),
-  rainbow: [rgb(0xff6a7a), rgb(0xffb84a), rgb(0xfff06a), rgb(0x7fe08a), rgb(0x6ab8ff), rgb(0xb08aff)],
+  trunk: rgb(0xc9925a), cloud: rgb(0xffffff), star: rgb(0xffe14a), fruit: rgb(0xffa23a),
+  rainbow: [rgb(0xff8ab0), rgb(0xffb84a), rgb(0xfff06a), rgb(0x7fe08a), rgb(0x6ab8ff), rgb(0xb08aff)],
 };
 
 function dreamKit(): GauntletKit {

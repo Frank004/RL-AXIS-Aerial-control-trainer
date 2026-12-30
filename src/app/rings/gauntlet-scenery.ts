@@ -5,7 +5,7 @@ import { gauntletKit } from './gauntlet-kit.ts';
 import { worldAt } from './gauntlet-worlds.ts';
 import { worldKit } from './rings-props.ts';
 
-/** Name of the meshes that are dressing only: the first things dropped when a machine struggles. */
+/** Name of the meshes that are dressing only (ground shapes, islands, small things): the first dropped when a machine struggles. */
 export const GAUNTLET_DRESSING = 'ground-clutter';
 
 /** How far scenery keeps from the line and from every piece, on top of its own size (u). */
@@ -96,6 +96,21 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
         }
       }
 
+      // 1b. Twice a level, one on each side, the world's great landmark: far larger than the rest and
+      // taller than the course, so the level has something to fly past (the great tree, the giant mushroom).
+      if ((i === Math.floor(n * 0.3) && side < 0) || (i === Math.floor(n * 0.72) && side > 0)) {
+        const model = kit.landmarks[0];
+        const size = 105 + h(17 + side) * 30;
+        const lateral = size + rings[i].radius + 60;
+        const top = c[1] + 10 + h(18 + side) * 30;
+        const p: Vec3 = [c[0] + sx * side * lateral, 0, c[2] + sz * side * lateral];
+        if (clear(p, size, 40, true)) {
+          const yaw = h(19 + side) * Math.PI * 2;
+          put(model.column, [p[0], RING_GEOM.waterY, p[2]], yaw, size * model.stem, top, size * model.stem, 1, false);
+          put(model.crown, [p[0], top, p[2]], yaw, size, size, size, 1, false);
+        }
+      }
+
       // 2. A far one, bigger and taller, for the skyline.
       if (i % 5 === 2) {
         const model = kit.landmarks[Math.floor(h(21 + side) * kit.landmarks.length)];
@@ -126,7 +141,7 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
         const lateral = size + rings[i].radius + CLEAR.line + 6 + h(42 + side) * 34;
         const p: Vec3 = [c[0] + sx * side * lateral, c[1] - 16 + h(43 + side) * 26, c[2] + sz * side * lateral];
         if (h(44 + side) < 0.8 && p[1] - size > 6 && clear(p, size * 1.5, CLEAR.line, false)) {
-          put(kit.floaters[Math.floor(h(45 + side) * kit.floaters.length)], p, h(46 + side) * Math.PI * 2, size, size, size, 0.92 + h(47 + side) * 0.14, false);
+          put(kit.floaters[Math.floor(h(45 + side) * kit.floaters.length)], p, h(46 + side) * Math.PI * 2, size, size, size, 0.92 + h(47 + side) * 0.14, true);
         }
       }
     }

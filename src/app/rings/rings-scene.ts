@@ -410,8 +410,12 @@ export class RingsWorld {
    * world they turn into the next world's, so the worlds run into one another instead of cutting.
    */
   private paintAtmosphere(level: RingsLevel, ringIndex: number): void {
-    if (level.mapId !== 'gauntlet') return;
     const atmo = this.atmo;
+    if (level.mapId !== 'gauntlet') {
+      // Another map after the Gauntlet in the same session: its own sky comes back.
+      if (this.scene.background === atmo.sky) this.scene.background = null;
+      return;
+    }
     atmosphereAt(level.number, ringIndex / Math.max(1, level.rings.length), atmo);
     this.scene.background = atmo.sky;
     const fog = this.scene.fog;

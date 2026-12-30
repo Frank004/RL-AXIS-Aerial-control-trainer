@@ -9,7 +9,7 @@ import { worldAt, type PiecePalette } from './gauntlet-worlds.ts';
  * with an arrow, and the hazards that knock the car about. A piece is built like a block from a toy
  * construction kit: a bright face to drive on, a plain body behind it and a pale line round its edge.
  *
- * Whatever the world, a hazard is red: it is the one colour no world's pieces or scenery use.
+ * Whatever the world, a hazard is red: no world's pieces or scenery are.
  */
 const COLOR = {
   hazard: 0xff3b30,
