@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
-import { HANGER, buildWorldObstacles, buildWorldScenery } from '../src/app/rings/rings-themes.ts';
-import { worldKit } from '../src/app/rings/rings-props.ts';
+import { HANGER, ROPES, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
+import { TRUNK_CROWN, worldKit } from '../src/app/rings/rings-props.ts';
 import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
 
@@ -27,7 +27,7 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
   const s = new THREE.Vector3(), q = new THREE.Quaternion();
   const rings = levels.flatMap((l) => l.rings);
   const p = new THREE.Vector3(), m = new THREE.Matrix4();
-  let tris = 0, ground = 0;
+  let tris = 0, ground = 0, ropes = 0;
   for (const o of group.children as THREE.Mesh[]) {
     const geo = o.geometry, pos = geo.getAttribute('position');
     const count = o instanceof THREE.InstancedMesh ? o.count : 1;
@@ -44,6 +44,21 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
         }
       }
     }
+    if (o.name === ROPES) {
+      // A rope is not solid: no part of it, leaves and loose ends too, hangs in a car's way.
+      const ways = ropeWays(levels);
+      let least = Infinity;
+      for (let i = 0; i < pos.count; i += 2) {
+        p.fromBufferAttribute(pos, i);
+        for (const w of ways) {
+          const ux = w.to[0] - w.from[0], uy = w.to[1] - w.from[1], uz = w.to[2] - w.from[2];
+          const t = Math.max(0, Math.min(1, ((p.x - w.from[0]) * ux + (p.y - w.from[1]) * uy + (p.z - w.from[2]) * uz) / (ux * ux + uy * uy + uz * uz || 1)));
+          least = Math.min(least, Math.hypot(p.x - w.from[0] - ux * t, p.y - w.from[1] - uy * t, p.z - w.from[2] - uz * t) - w.hole);
+        }
+      }
+      expect(least, `${level.mapId} L${level.number} ropes`).toBeGreaterThan(0);
+      ropes += pos.count / 3;
+    }
     if (o.material !== land) continue;
     if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;
     for (let k = 0; k < count; k++) {
@@ -58,6 +73,7 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
     }
   }
   expect(ground, `${level.mapId} L${level.number} ground`).toBeGreaterThan(40);
+  if (level.mapId === 'jungle') expect(ropes, `${level.mapId} L${level.number} ropes`).toBeGreaterThan(600);
   expect(tris, `${level.mapId} L${level.number} triangles`).toBeLessThan(90_000);
   expect(group.children.length, `${level.mapId} L${level.number} draws`).toBeLessThanOrEqual(48);
 }
@@ -76,6 +92,20 @@ describe('The country round the generated maps', () => {
       }
     }
   }, 60_000);
+
+  it('keeps what is not solid on a solid model within reach of its shape', () => {
+    // The jungle's trunk is solid and its crown is not; the hanging braid is solid as a cone and its leaves are not.
+    const kit = worldKit('jungle');
+    for (const [models, reach] of [[kit.obstacles, TRUNK_CROWN], [kit.hangingObstacles ?? [], TRUNK_CROWN]] as const) {
+      for (const geo of models) {
+        const pos = geo.getAttribute('position');
+        let far = 0;
+        for (let i = 0; i < pos.count; i++) far = Math.max(far, Math.hypot(pos.getX(i), pos.getZ(i)));
+        expect(far).toBeLessThanOrEqual(reach + 0.02);
+        expect(far).toBeGreaterThan(0.9);
+      }
+    }
+  });
 
   it('has a horizon for every map, which rises with the eye', () => {
     for (const map of MAPS) {

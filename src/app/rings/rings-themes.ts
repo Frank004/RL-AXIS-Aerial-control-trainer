@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
-import { REDWOOD_TOP, worldKit, type PropModel } from './rings-props.ts';
+import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, ropePoint, worldKit, type PropModel, type RopeSpan } from './rings-props.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 import { buildCountry } from './rings-country.ts';
@@ -340,6 +340,82 @@ function addHangers(all: readonly { top: readonly number[]; radius: number; yaw:
 }
 
 /**
+ * Ropes: how far apart two hanging things may be for one to be strung between them (u), how much higher one
+ * may hang than the other, how many each may hold, the most in a level, how far a rope and its fringe keep
+ * from the rim of the rings' way, how far off the floor, and how near the course in plan the middle of a rope
+ * is for it to count as one that crosses over it: those are strung first, they are the ones a player flies under.
+ */
+export const ROPE = { near: 60, far: 240, step: 90, each: 3, most: 44, clear: 8, floor: 40, over: 70 };
+export const ROPES = 'ropes';
+
+function dist3Segment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const k = Math.max(0, Math.min(1, ((p[0] - a[0]) * ux + (p[1] - a[1]) * uy + (p[2] - a[2]) * uz) / (ux * ux + uy * uy + uz * uz || 1)));
+  return Math.hypot(p[0] - a[0] - ux * k, p[1] - a[1] - uy * k, p[2] - a[2] - uz * k);
+}
+
+/**
+ * The ways a car takes through levels, each with how wide it is: from ring to ring, and between
+ * every pad and the two rings nearest it, which is how a car comes down on a pad and leaves it.
+ */
+export function ropeWays(levels: readonly RingsLevel[]): { from: readonly number[]; to: readonly number[]; hole: number }[] {
+  return levels.flatMap((l) => [
+    ...l.rings.slice(0, -1).map((a, j) => ({ from: a.center, to: l.rings[j + 1].center, hole: Math.max(a.radius, l.rings[j + 1].radius) })),
+    ...l.platforms.flatMap((pad) => {
+      const on = [pad.center[0], pad.surfaceY + 3, pad.center[2]];
+      const reach = Math.hypot(pad.halfWidth, pad.halfLength);
+      return [...l.rings]
+        .sort((a, b) => Math.hypot(a.center[0] - on[0], a.center[1] - on[1], a.center[2] - on[2]) - Math.hypot(b.center[0] - on[0], b.center[1] - on[1], b.center[2] - on[2]))
+        .slice(0, 2)
+        .map((ring) => ({ from: on, to: ring.center, hole: Math.max(ring.radius, reach) }));
+    }),
+  ]);
+}
+
+/**
+ * Ropes strung from one hanging thing of the level to another near it, all in one draw. A rope is not
+ * solid, so one that would hang in a car's way (`ropeWays`, this level's or a joined level's) is left out.
+ */
+function addRopes(level: RingsLevel, make: (spans: readonly RopeSpan[]) => THREE.BufferGeometry, material: THREE.Material, target: THREE.Group, beside: Beside | null): void {
+  const holds = [
+    ...level.props.filter((p) => p.hanging).map((p) => p.pos),
+    ...level.obstacles.filter((ob) => ob.hanging).map((ob) => ob.base),
+  ];
+  const ways = ropeWays([beside?.before, level, beside?.after].filter((l): l is RingsLevel => !!l));
+  const clear = (pt: readonly number[]): boolean => ways.every((w) => dist3Segment(pt, w.from, w.to) > w.hole + ROPE.clear);
+  const nearCourse = (x: number, z: number): boolean => level.rings.some((r) => Math.hypot(x - r.center[0], z - r.center[2]) < ROPE.over);
+  const held = holds.map(() => 0);
+  const spans: RopeSpan[] = [];
+  for (let i = 0; i < holds.length && spans.length < ROPE.most; i++) {
+    const a = holds[i];
+    const near = holds
+      .map((b, j) => ({ j, d: Math.hypot(b[0] - a[0], b[2] - a[2]) }))
+      .filter(({ j, d }) => j > i && d > ROPE.near && d < ROPE.far && Math.abs(holds[j][1] - a[1]) < ROPE.step)
+      .map(({ j, d }) => ({ j, d, over: nearCourse((a[0] + holds[j][0]) / 2, (a[2] + holds[j][2]) / 2) ? 0 : 1 }))
+      .sort((x, y) => x.over - y.over || x.d - y.d);
+    for (const { j, d } of near) {
+      if (held[i] >= ROPE.each || spans.length >= ROPE.most) break;
+      if (held[j] >= ROPE.each) continue;
+      const b = holds[j], pick = hash2(a[0] + b[0], a[2] + b[2]);
+      const span: RopeSpan = { from: [a[0], a[1] - 1, a[2]], to: [b[0], b[1] - 1, b[2]], sag: d * (0.2 + pick * 0.2), girth: 0.9 + hash2(a[2], b[0]) * 0.5, seed: Math.floor(pick * 9973) + i };
+      let free = true;
+      for (let k = 0; k <= 16 && free; k++) {
+        const pt = ropePoint(span, k / 16);
+        free = pt[1] - ROPE_FRINGE > RING_GEOM.waterY + ROPE.floor && clear(pt) && clear([pt[0], pt[1] - ROPE_FRINGE, pt[2]]) && clear([pt[0], pt[1] - ROPE_FRINGE / 2, pt[2]]);
+      }
+      if (!free) continue;
+      spans.push(span);
+      held[i]++;
+      held[j]++;
+    }
+  }
+  if (!spans.length) return;
+  const mesh = new THREE.Mesh(make(spans), material);
+  mesh.name = ROPES;
+  target.add(mesh);
+}
+
+/**
  * Populates the instanced scenery of a level: detailed landmark models (plus overhead hanging
  * formations for Caves and Jungle) and one layer of low ground clutter. Models are cached per
  * world, so a level load only writes instance matrices. `beside` names the levels joined to this
@@ -371,6 +447,7 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
     addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
     if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target, level, beside);
   }
+  if (kit.ropes) addRopes(level, kit.ropes, kit.material, target, beside);
 
   // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
   //    It stays under a couple of units tall, below the camera floor, and clear of the platform columns.
@@ -421,7 +498,7 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
   const kit = worldKit(level.mapId);
   const forest = level.mapId === 'forest';
   if (kit.hanger) {
-    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * 0.8, yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside);
+    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * (kit.hangerOver ?? 0.8), yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside);
   }
   level.obstacles.forEach((ob, i) => {
     const pool = ob.hanging && kit.hangingObstacles?.length ? kit.hangingObstacles : kit.obstacles;
@@ -436,7 +513,7 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
       z: ob.base[2],
       minY: ob.hanging ? ob.base[1] - ob.height * 1.05 : ob.base[1],
       maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
-      radius: ob.baseRadius * (forest || ob.hanging ? 1.45 : 1.15),
+      radius: ob.baseRadius * (forest || ob.hanging ? 1.45 : level.mapId === 'jungle' ? TRUNK_CROWN : 1.15),
     });
   });
 }

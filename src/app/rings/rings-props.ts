@@ -1049,7 +1049,7 @@ function jungleHanger(): THREE.BufferGeometry {
 const JUNGLE = {
   bark: rgb(0x5c3e26), barkDark: rgb(0x3a2516), vine: rgb(0x3b6e29), vineDark: rgb(0x23471a),
   leafDeep: rgb(0x285c24), leafMid: rgb(0x4e8c2c), leafSun: rgb(0x98cc38), leafGold: rgb(0xc4d448),
-  flower: rgb(0xff7838), rock: rgb(0x7c7a6c), rockDark: rgb(0x484b41),
+  flower: rgb(0xff7838), rock: rgb(0x7c7a6c), rockDark: rgb(0x484b41), liana: rgb(0x9a7a46),
 };
 
 /** Broad tropical drooping leaf blade radiating outward & downward from `(x, y, z)`. */
@@ -1245,45 +1245,177 @@ function jungleScatter(seed: number): THREE.BufferGeometry {
   return s.build();
 }
 
-/** Downward-hanging braided jungle vine & epiphyte hazard (y = 0..-1) matching the inverted collision cone. */
-function hangingJungleVine(seed: number): THREE.BufferGeometry {
-  const s = new Soup(), r = rng(seed);
-  const levels = [0, -0.14, -0.32, -0.52, -0.74, -1];
-  const tipRing = lathe(s, r, levels, 6, 0.1, (y, k, lvl) => {
-    const f = Math.abs(y);
-    return (k + lvl) % 3 === 0
-      ? mix(JUNGLE.vineDark, JUNGLE.leafDeep, 0.4 + f * 0.4)
-      : mix(JUNGLE.vine, JUNGLE.leafMid, f * 0.7 + (k % 2) * 0.25);
-  }, (y) => 1 - 0.85 * Math.abs(y));
-  for (let k = 0; k < tipRing.length; k++) {
-    s.tri(tipRing[k], tipRing[(k + 1) % tipRing.length], [0, -1.04, 0], JUNGLE.leafSun, [0, -0.82, 0]);
-  }
-  // Lush canopy foliage collar at y = 0 and drooping tropical leaf tiers down the hanging column
-  blob(s, [0, -0.02, 0], [1.22, 0.1, 1.22], 0, seed, 0.18, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
-  for (let tier = 0; tier < 4; tier++) {
-    const ty = -(0.14 + tier * 0.21);
-    const rad = 1 - 0.85 * Math.abs(ty);
-    const leaves = 5;
-    for (let i = 0; i < leaves; i++) {
-      const ang = (i / leaves) * 6.28 + tier * 0.65 + r() * 0.25;
-      const col = tier >= 2 ? JUNGLE.leafSun : mix(JUNGLE.leafMid, JUNGLE.leafSun, 0.45);
-      tropicalLeaf(s, Math.cos(ang) * rad * 0.85, ty, Math.sin(ang) * rad * 0.85, ang, 0.45 * rad + 0.16, 0.14 * rad + 0.05, 0.12, col);
+/**
+ * A stem that hangs: a tube whose rings lie flat at each height. These models are stretched many
+ * times taller than wide, so a ring set square to the stem's own run would come out sheared.
+ */
+function hangingStem(s: Soup, at: (y: number) => [number, number], girth: (y: number) => number, levels: readonly number[], n: number, color: (k: number, lvl: number) => RGB): void {
+  const rows: V3[][] = levels.map((y, i) => {
+    const [cx, cz] = at(y), g = girth(y);
+    const row: V3[] = [];
+    for (let k = 0; k < n; k++) {
+      const ang = ((k + (i % 2 ? 0.5 : 0)) / n) * Math.PI * 2;
+      row.push([cx + Math.cos(ang) * g, y, cz + Math.sin(ang) * g]);
+    }
+    return row;
+  });
+  const mid = (i: number): V3 => {
+    const [ax, az] = at(levels[i]), [bx, bz] = at(levels[i + 1]);
+    return [(ax + bx) / 2, (levels[i] + levels[i + 1]) / 2, (az + bz) / 2];
+  };
+  for (let i = 0; i < rows.length - 1; i++) {
+    const up = rows[i], down = rows[i + 1], ref = mid(i);
+    for (let k = 0; k < n; k++) {
+      const k1 = (k + 1) % n;
+      if (i % 2 === 0) { s.tri(up[k], up[k1], down[k], color(k * 2, i), ref); s.tri(up[k1], down[k1], down[k], color(k * 2 + 1, i), ref); }
+      else { s.tri(down[k], down[k1], up[k], color(k * 2, i), ref); s.tri(up[k], down[k1], up[k1], color(k * 2 + 1, i), ref); }
     }
   }
+  const end = levels[levels.length - 1], last = rows[rows.length - 1], [ex, ez] = at(end);
+  for (let k = 0; k < n; k++) s.tri(last[k], last[(k + 1) % n], [ex, end - 0.012, ez], color(k, levels.length), [ex, end + 0.05, ez]);
+}
+
+/**
+ * Lianas hanging in a braid (y = 0..-1), within the inverted collision cone: three woody stems that
+ * wind round one another and thin towards the tip, with gaps between them, single leaves at their
+ * joints and a tendril or two hanging free. Stems first, leaves second: it must read as rope, not as a bush.
+ */
+function hangingJungleVine(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  const cone = (y: number): number => 1 - 0.85 * Math.abs(y);
+  const N = 14, turns = 1.7 + r() * 0.6;
+  const leafTone = [JUNGLE.leafMid, JUNGLE.leafSun, JUNGLE.leafDeep];
+  for (let i = 0; i < 3; i++) {
+    const levels = Array.from({ length: N + 1 }, (_, j) => -(j / N) * (i === 2 ? 0.86 : 1));
+    const thick = [1, 0.84, 0.66][i], phase = 0.4 + i * 2.094, sway = r() * 6.28;
+    const at = (y: number): [number, number] => {
+      const f = Math.abs(y), ang = phase + f * turns * 6.28, d = cone(y) * 0.52 * (1 + Math.sin(f * 9 + sway) * 0.14);
+      return [Math.cos(ang) * d, Math.sin(ang) * d];
+    };
+    // Thin where it comes down from what it hangs by, full a little lower.
+    const girth = (y: number): number => cone(y) * 0.29 * thick * Math.min(1, 0.42 + Math.abs(y) * 10);
+    const wood = i === 1 ? mix(JUNGLE.vine, JUNGLE.bark, 0.35) : mix(JUNGLE.bark, JUNGLE.vineDark, 0.3);
+    hangingStem(s, at, girth, levels, i ? 4 : 5, (k, lvl) => mix(wood, JUNGLE.barkDark, ((k + lvl) % 3) * 0.24));
+    // A leaf at a joint, turned out from the braid and hanging.
+    for (let j = 2 + i; j < N - 1; j += 3) {
+      const y = levels[j], [cx, cz] = at(y), g = girth(y);
+      const out = Math.atan2(cz, cx) + (r() - 0.5) * 0.9;
+      const x = cx + Math.cos(out) * g * 0.8, z = cz + Math.sin(out) * g * 0.8;
+      tropicalLeaf(s, x, y, z, out, 0.34 + r() * 0.2, 0.15 + r() * 0.05, 0.02 + r() * 0.014, leafTone[(i + j) % 3]);
+      if (r() > 0.55) tropicalLeaf(s, x, y - 0.004, z, out + 1.9 + r(), 0.26, 0.12, 0.024, JUNGLE.leafDeep);
+    }
+    // A tendril let go of the braid, ending in a leaf.
+    if (i < 2) {
+      const y0 = -(0.22 + i * 0.26 + r() * 0.08), [cx, cz] = at(y0), out = Math.atan2(cz, cx), d0 = Math.hypot(cx, cz) + girth(y0);
+      const len = 0.13 + r() * 0.07;
+      const hang = (y: number): [number, number] => {
+        const f = (y0 - y) / len, d = d0 + Math.sin(f * 2.2) * 0.12;
+        return [Math.cos(out + f * 0.5) * d, Math.sin(out + f * 0.5) * d];
+      };
+      hangingStem(s, hang, () => 0.035, [0, 0.33, 0.66, 1].map((f) => y0 - f * len), 3, (k) => (k % 2 ? JUNGLE.vine : JUNGLE.vineDark));
+      const [tx, tz] = hang(y0 - len);
+      tropicalLeaf(s, tx, y0 - len, tz, out, 0.24, 0.11, 0.022, JUNGLE.leafSun);
+      tropicalLeaf(s, tx, y0 - len, tz, out + 2.6, 0.2, 0.1, 0.02, JUNGLE.leafMid);
+    }
+  }
+  // Leaves where the braid comes out of the canopy, and a last few at its tip.
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * 6.28 + r() * 0.5;
+    tropicalLeaf(s, Math.cos(ang) * 0.3, -0.008, Math.sin(ang) * 0.3, ang, 0.7 + r() * 0.25, 0.24, 0.022 + r() * 0.012, leafTone[i % 3]);
+  }
+  for (let i = 0; i < 3; i++) tropicalLeaf(s, 0, -0.985, 0, i * 2.1 + r(), 0.26, 0.1, 0.04, i ? JUNGLE.leafSun : JUNGLE.leafMid);
   return s.build();
 }
 
+/** A rope of liana from one hold to another, in the world's own units. */
+export interface RopeSpan { from: V3; to: V3; sag: number; girth: number; seed: number }
+/** Where a rope hangs at `t` along it: a line from hold to hold, let down by `sag` in the middle. */
+export function ropePoint(span: RopeSpan, t: number): V3 {
+  const { from: a, to: b } = span;
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - span.sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+}
+/** How far below a rope its leaves and loose ends hang (u). */
+export const ROPE_FRINGE = 16;
+
+/**
+ * Lianas strung across the canopy like slack ropes, all of a level's in one mesh: a woody line that
+ * sags from hold to hold, a leaf here and there along it, and a loose end or two hanging down.
+ */
+function jungleRopes(spans: readonly RopeSpan[]): THREE.BufferGeometry {
+  const s = new Soup();
+  const N = 10, SIDES = 4;
+  for (const span of spans) {
+    const r = rng(span.seed);
+    const hx = span.to[0] - span.from[0], hz = span.to[2] - span.from[2], hl = Math.hypot(hx, hz) || 1;
+    const side: V3 = [hz / hl, 0, -hx / hl], heading = Math.atan2(hz, hx);
+    const pts = Array.from({ length: N + 1 }, (_, k) => ropePoint(span, k / N));
+    const rows: V3[][] = pts.map((pt, k) => {
+      const a = pts[Math.max(0, k - 1)], b = pts[Math.min(N, k + 1)];
+      const tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2], tl = Math.hypot(tx, ty, tz) || 1;
+      // Square to the rope's run: `side` lies level, `up` is what is left.
+      const up: V3 = [(side[1] * tz - side[2] * ty) / tl, (side[2] * tx - side[0] * tz) / tl, (side[0] * ty - side[1] * tx) / tl];
+      const g = span.girth * (0.9 + 0.2 * Math.sin(k * 1.7 + span.seed));
+      return Array.from({ length: SIDES }, (_, q): V3 => {
+        const ang = ((q + (k % 2 ? 0.5 : 0)) / SIDES) * Math.PI * 2, c = Math.cos(ang) * g, v = Math.sin(ang) * g;
+        return [pt[0] + side[0] * c + up[0] * v, pt[1] + up[1] * v, pt[2] + side[2] * c + up[2] * v];
+      });
+    });
+    // Paler than the trunks: a rope is a thin line against dark leaves, and has to be seen from afar.
+    const wood = mix(JUNGLE.liana, JUNGLE.vine, r() * 0.3);
+    for (let k = 0; k < N; k++) {
+      const a = rows[k], b = rows[k + 1];
+      const ref: V3 = [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2, (pts[k][2] + pts[k + 1][2]) / 2];
+      for (let q = 0; q < SIDES; q++) {
+        const q1 = (q + 1) % SIDES, tone = mix(wood, JUNGLE.bark, ((q + k) % 3) * 0.22);
+        if (k % 2 === 0) { s.tri(a[q], a[q1], b[q], tone, ref); s.tri(a[q1], b[q1], b[q], tone, ref); }
+        else { s.tri(b[q], b[q1], a[q], tone, ref); s.tri(a[q], b[q1], a[q1], tone, ref); }
+      }
+    }
+    for (let k = 1; k < N; k++) {
+      const [x, y, z] = pts[k], pick = r();
+      if (pick < 0.42) {
+        // A pair of leaves hanging off the rope, one to each side.
+        const tone = pick < 0.2 ? JUNGLE.leafSun : JUNGLE.leafMid;
+        tropicalLeaf(s, x, y - span.girth * 0.6, z, heading + 1.57 + (r() - 0.5), 3 + r() * 1.6, 1.1, 2.6 + r() * 1.6, tone);
+        tropicalLeaf(s, x, y - span.girth * 0.6, z, heading - 1.57 + (r() - 0.5), 2.6 + r() * 1.4, 1, 2.8 + r() * 1.4, JUNGLE.leafDeep);
+      } else if (pick > 0.8) {
+        // A loose end hanging straight down, with a leaf at its tip.
+        const len = 5 + r() * (ROPE_FRINGE - 9), g = span.girth * 0.42;
+        const from: V3 = [x, y, z], to: V3 = [x + (r() - 0.5) * 1.6, y - len, z + (r() - 0.5) * 1.6];
+        for (let q = 0; q < 3; q++) {
+          const a0 = (q / 3) * 6.28, a1 = ((q + 1) / 3) * 6.28;
+          const p0: V3 = [from[0] + Math.cos(a0) * g, from[1], from[2] + Math.sin(a0) * g], p1: V3 = [from[0] + Math.cos(a1) * g, from[1], from[2] + Math.sin(a1) * g];
+          s.tri(p0, p1, to, q % 2 ? JUNGLE.vine : JUNGLE.vineDark, [from[0], from[1] - len / 2, from[2]]);
+        }
+        tropicalLeaf(s, to[0], to[1] + 0.6, to[2], r() * 6.28, 2.6, 1, 2.6, JUNGLE.leafSun);
+      }
+    }
+  }
+  const g = s.build();
+  g.userData.shared = false; // a level's own: it goes when the level does
+  return g;
+}
+
 /** Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone. */
+/** How far from its axis the jungle trunk's crown reaches, in trunk radii: the redwood's reach. */
+export const TRUNK_CROWN = 1.45;
+
 function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
   const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k) =>
     mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.45 + (k % 2) * 0.25));
   closeTop(s, top, [0, 1.02, 0], JUNGLE.bark);
-  // A crown on the broken top: a tuft of leaves and fronds that arch out and droop, so the trunk is a tree and not a post.
-  blob(s, [0, 1.03, 0], [0.75, 0.05, 0.75], 0, seed + 5, 0.2, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafMid, ny * 0.5 + 0.5));
-  for (let i = 0; i < 7; i++) {
-    const ang = (i / 7) * 6.28 + r() * 0.5;
-    tropicalLeaf(s, Math.cos(ang) * 0.3, 1.03, Math.sin(ang) * 0.3, ang, 1.9 + r() * 0.7, 0.75, 0.05 + r() * 0.03, i % 3 === 0 ? JUNGLE.leafSun : i % 3 === 1 ? JUNGLE.leafMid : JUNGLE.leafDeep);
+  // A crown on the broken top: fronds that arch out and droop, and shorter ones that stand over them, so the trunk
+  // is a tree and not a post. Only the trunk is solid, so the crown keeps within TRUNK_CROWN of the axis.
+  blob(s, [0, 1.02, 0], [0.5, 0.035, 0.5], 0, seed + 5, 0.2, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafMid, ny * 0.5 + 0.5));
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * 6.28 + r() * 0.4;
+    const from = 0.16, len = TRUNK_CROWN - from - r() * 0.2;
+    tropicalLeaf(s, Math.cos(ang) * from, 1.02, Math.sin(ang) * from, ang, len, 0.4, 0.035 + r() * 0.025, i % 3 === 0 ? JUNGLE.leafSun : i % 3 === 1 ? JUNGLE.leafMid : JUNGLE.leafDeep);
+  }
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * 6.28 + 0.6 + r() * 0.5;
+    tropicalLeaf(s, 0, 1.025, 0, ang, 0.8 + r() * 0.2, 0.3, -0.012, i % 2 ? JUNGLE.leafSun : JUNGLE.leafMid);
   }
   return s.build();
 }
@@ -1314,6 +1446,10 @@ export interface WorldKit {
    * is across (radius 1): nothing in a world hangs in the air from nothing.
    */
   hanger?: THREE.BufferGeometry;
+  /** How wide the hanger over a hanging obstacle is, in the obstacle's radii (0.8 when not given). */
+  hangerOver?: number;
+  /** Ropes strung from one hanging thing to another, a level's in one mesh. */
+  ropes?: (spans: readonly RopeSpan[]) => THREE.BufferGeometry;
   material: THREE.Material;
 }
 
@@ -1422,6 +1558,8 @@ const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
     obstacles: [jungleTrunkSpire(14), jungleTrunkSpire(39)],
     hangingObstacles: [hangingJungleVine(23), hangingJungleVine(51)],
     hanger: jungleHanger(),
+    hangerOver: 1.7,
+    ropes: jungleRopes,
   }),
   // The Gauntlet is a grey box: no scenery of its own. Its pieces are drawn by rings-pieces.ts.
   gauntlet: () => ({ props: [], scatter: new THREE.BufferGeometry(), obstacles: [] }),
