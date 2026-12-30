@@ -2,6 +2,7 @@ import { test, expect } from '../helpers/fixtures.ts';
 import { act, openApp, sampleText, startRings } from '../helpers/app.ts';
 import { frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
+import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
 import type { Key } from '../helpers/i18n.ts';
 
 const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
@@ -13,7 +14,7 @@ test.describe('rings', () => {
     await act(page, 'menu', 'rings').click();
     const overlay = page.locator('#overlay');
     await expect(overlay.locator('h2')).toHaveText(en('rings.title'));
-    await expect(overlay.locator('[data-act="rings-map"]')).toHaveCount(6);
+    await expect(overlay.locator('[data-act="rings-map"]')).toHaveCount(RINGS_MAPS.length);
     await expect(act(page, 'overlay', 'rings-map', 'beach')).toHaveAttribute('aria-pressed', 'true');
     await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
 
