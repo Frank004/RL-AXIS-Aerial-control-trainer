@@ -74,11 +74,27 @@ class Soup {
     this.tri(a, c, b, color, null);
   }
 
+  /**
+   * Ambient occlusion, worked out once per model: faces darken toward the ground (or the ceiling, for
+   * hanging models) they stand on, and on their undersides. Saturated colours are left alone: lava
+   * and crystals glow by their colour (see sceneryMaterial).
+   */
+  private occlude(normal: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): void {
+    const { pos, col } = this;
+    for (let i = 0; i < pos.length; i += 3) {
+      if (Math.max(col[i], col[i + 1], col[i + 2]) - Math.min(col[i], col[i + 1], col[i + 2]) > 0.28) continue;
+      const t = Math.min(1, Math.abs(pos[i + 1]) / 0.28);
+      const k = (0.58 + 0.42 * t * (2 - t)) * (0.88 + 0.12 * Math.min(1, normal.getY(i / 3) + 1));
+      col[i] *= k; col[i + 1] *= k; col[i + 2] *= k;
+    }
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3));
     g.computeVertexNormals();
+    this.occlude(g.getAttribute('normal'));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3));
     g.computeBoundingSphere();
     g.userData.shared = true; // cached for the session: RingsWorld.clearLevel must not dispose it
     return g;

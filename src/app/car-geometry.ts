@@ -295,7 +295,7 @@ function buildTyreGeometry(radius: number, width: number): THREE.BufferGeometry 
     new THREE.Vector2(rimR, -hw * 0.92),
   ];
 
-  const geo = new THREE.LatheGeometry(pts, 24);
+  const geo = new THREE.LatheGeometry(pts, 36);
   geo.rotateZ(-Math.PI / 2); // Y -> +X
   return finalizeGeometry(geo, 42);
 }
@@ -317,7 +317,7 @@ function buildRimBarrelGeometry(radius: number, width: number): THREE.BufferGeom
     new THREE.Vector2(barrelR * 0.35, -hw * 0.52),
   ];
 
-  const geo = new THREE.LatheGeometry(pts, 20);
+  const geo = new THREE.LatheGeometry(pts, 28);
   geo.rotateZ(-Math.PI / 2); // Y -> +X (outer dish faces +X)
   return finalizeGeometry(geo, 36);
 }
@@ -342,7 +342,7 @@ function buildSpokesGeometry(radius: number, width: number, style: WheelStyle): 
         parts.push(spoke);
       }
     }
-    const center = new THREE.CylinderGeometry(radius * 0.21, radius * 0.23, width * 0.22, 16);
+    const center = new THREE.CylinderGeometry(radius * 0.21, radius * 0.23, width * 0.22, 24);
     center.rotateZ(-Math.PI / 2);
     center.translate(faceX - width * 0.03, 0, 0);
     parts.push(center);
@@ -357,12 +357,12 @@ function buildSpokesGeometry(radius: number, width: number, style: WheelStyle): 
       spoke.rotateX(a);
       parts.push(spoke);
     }
-    const ring = new THREE.TorusGeometry(rimR * 0.84, radius * 0.035, 6, 18);
+    const ring = new THREE.TorusGeometry(rimR * 0.84, radius * 0.035, 8, 30);
     ring.rotateY(Math.PI / 2);
     ring.translate(faceX + width * 0.05, 0, 0);
     parts.push(ring);
 
-    const center = new THREE.CylinderGeometry(radius * 0.24, radius * 0.26, width * 0.24, 12);
+    const center = new THREE.CylinderGeometry(radius * 0.24, radius * 0.26, width * 0.24, 20);
     center.rotateZ(-Math.PI / 2);
     center.translate(faceX - width * 0.02, 0, 0);
     parts.push(center);
@@ -373,7 +373,7 @@ function buildSpokesGeometry(radius: number, width: number, style: WheelStyle): 
 
 /** Build recessed brake disc (rotor) facing +X. */
 function buildBrakeDiscGeometry(radius: number, width: number): THREE.BufferGeometry {
-  const rotor = new THREE.CylinderGeometry(radius * 0.44, radius * 0.44, width * 0.08, 16);
+  const rotor = new THREE.CylinderGeometry(radius * 0.44, radius * 0.44, width * 0.08, 28);
   rotor.rotateZ(-Math.PI / 2);
   rotor.translate(width * 0.06, 0, 0);
   return finalizeGeometry(rotor, 40);
@@ -429,7 +429,7 @@ export function addWheelSet(
     const tyreGeo = buildTyreGeometry(axle.radius, axle.width);
     const rimGeo = buildRimBarrelGeometry(axle.radius, axle.width);
     const spokesGeo = buildSpokesGeometry(axle.radius, axle.width, style);
-    const hubGeo = new THREE.CylinderGeometry(axle.radius * 0.115, axle.radius * 0.135, axle.width * 0.12, 12);
+    const hubGeo = new THREE.CylinderGeometry(axle.radius * 0.115, axle.radius * 0.135, axle.width * 0.12, 18);
     hubGeo.rotateZ(-Math.PI / 2);
     hubGeo.translate(axle.width * 0.35, 0, 0);
     const discGeo = buildBrakeDiscGeometry(axle.radius, axle.width);
@@ -469,15 +469,15 @@ export function addBoostThruster(
     new THREE.Vector2(radius * 0.74, length * 0.28),
     new THREE.Vector2(0.002, length * 0.25),
   ];
-  const shellGeo = new THREE.LatheGeometry(pts, 16);
+  const shellGeo = new THREE.LatheGeometry(pts, 26);
   shellGeo.rotateX(-Math.PI / 2); // Y -> -Z
   addMesh(parent, 'detail_exhaust', finalizeGeometry(shellGeo, 38), mats.alloy, pos);
 
-  const throatGeo = new THREE.CylinderGeometry(radius * 0.76, radius * 0.62, length * 0.48, 12, 1, true);
+  const throatGeo = new THREE.CylinderGeometry(radius * 0.76, radius * 0.62, length * 0.48, 20, 1, true);
   throatGeo.rotateX(Math.PI / 2);
   addMesh(parent, 'detail_exhaust_inner', finalizeGeometry(throatGeo, 40), mats.chassis, [pos[0], pos[1], pos[2] - length * 0.56]);
 
-  const glowGeo = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, 0.025, 12);
+  const glowGeo = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, 0.025, 20);
   glowGeo.rotateX(Math.PI / 2);
   addMesh(parent, 'detail_boost_core', finalizeGeometry(glowGeo, 40), mats.boost, [pos[0], pos[1], pos[2] - length * 0.68]);
 }

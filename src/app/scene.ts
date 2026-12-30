@@ -3,8 +3,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
+import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, coarseShape, joinEdges, joinShape } from './car-assembly.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
+import { installGrade } from './grade.ts';
 import { installPerfProbe } from './perf-probe.ts';
+import { roughnessMap } from './surface-maps.ts';
 import { TyreSmoke } from './tyre-smoke.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
@@ -16,10 +19,17 @@ export type Tint = 'ghost' | 'pass' | 'fail';
 export interface View { el: HTMLElement | null; cam: CamId; before?: () => void; shiftX?: number; shiftY?: number }
 
 export type ZoneState = 'out' | 'in' | 'fail';
+/** Toward the key light, and how far off the light stands from the car it follows. */
+const KEY_DIR = new THREE.Vector3(4, 9, -6).normalize();
+const KEY_DISTANCE = 20;
+/** Half the side of the area the shadow map covers: the car in any pose. What the car shades lies inside it too, however far below. */
+const SHADOW_HALF = 2.9;
+/** Layer of the shapes only the shadow pass draws. */
+const SHADOW_LAYER = 1;
+/** Grid the shadow's stand-in car is snapped to: finer than the blur. */
+const SHADOW_CELL = 0.09;
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
-/** The tyres alone, without their hubs; the loader numbers repeated names. */
-const TYRE = /^wheel(_\d+)?$/;
 /** Fine mechanical details and internal wheel parts skip wireframe edge overlays and the silhouette hull. */
 const SKIP_EDGE = /^(wheel|detail_)/;
 const SKIP_GHOST_EDGE = /^(wheel_(?!\d+$)|detail_)/;
@@ -48,10 +58,6 @@ export interface WheelState {
   smoke: number;
 }
 
-/** Every piece of a wheel: the tyre and its `wheel_` details, which all turn about the wheel's centre. */
-const WHEEL_PART = /^wheel/;
-/** The calipers steer with the wheel but do not roll with it. */
-const NO_ROLL = /^wheel_caliper/;
 /**
  * Most the wheels are drawn rolling in one frame (radians). Past half the gap between spokes (60°
  * on the six-spoke rim, 72° on the five) they seem to turn backwards, whatever the frame rate.
@@ -74,7 +80,8 @@ export class Scene3D {
   private solidMats: THREE.Material[] = [];
   private solidAmount = 0;
   private ghostLine = new THREE.LineBasicMaterial({ color: COLORS.ghost });
-  private ghostFill = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  /** One pass for both sides: with a single flat colour the order they blend in makes no difference. */
+  private ghostFill = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   private ghostMark = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.9 });
   /** The ghost's nose arrow keeps its own red in every tint, so the front is never in doubt. */
   private noseMark = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
@@ -82,7 +89,7 @@ export class Scene3D {
   private path: THREE.Line;
   /** Safe zone: a see-through box at the player's position, turned to the target pose. */
   private zone = new THREE.Group();
-  private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
+  private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   private zoneLine = new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.45 });
   private halfExtents = {} as Record<CarKind, THREE.Vector3>;
   /** Middle of the model, off the point it turns about. */
@@ -109,7 +116,9 @@ export class Scene3D {
   /** Outline on the player's car: green inside the safe zone, red on a miss. */
   private playerLine = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
+  private casterMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private hulls = {} as Record<CarKind, THREE.Object3D>;
+  private key = new THREE.DirectionalLight(0xffffff, 2.2);
   private outline: ZoneState = 'out';
   /** The arrival ring stays hidden and only appears as the success burst at contact. */
   private ring: THREE.Mesh | null = null;
@@ -135,6 +144,8 @@ export class Scene3D {
   private lastRenderAt = 0;
   /** Off (reduced motion): the camera cuts between views instead of flying. */
   motion = true;
+  /** Off (Settings): the lighter drawing a struggling machine falls back to on its own. */
+  effects = true;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
   private envTarget: THREE.WebGLRenderTarget;
@@ -147,6 +158,9 @@ export class Scene3D {
     this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
+    installGrade(this.renderer);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // blurred by the light's shadow radius
     if (import.meta.env.VITE_PERF) installPerfProbe(this.renderer, () => this.dynRes.scale); // measurement builds only, see perf-probe.ts
     this.scene.fog = new THREE.Fog(COLORS.bg, 40, 130);
     const mk = (fov: number, pos: Vec3, look: Vec3) => {
@@ -166,9 +180,19 @@ export class Scene3D {
       rings: new THREE.PerspectiveCamera(58, 1, 0.1, 1800),
     };
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x141a30, 1.5));
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);
-    key.position.set(4, 9, -6);
-    this.scene.add(key);
+    // The key light casts the one shadow map, a small one held tight around the player's car.
+    const key = this.key;
+    key.position.copy(KEY_DIR).multiplyScalar(KEY_DISTANCE);
+    key.castShadow = true;
+    key.shadow.mapSize.set(512, 512);
+    key.shadow.radius = 7;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.03;
+    const sc = key.shadow.camera;
+    sc.left = sc.bottom = -SHADOW_HALF; sc.right = sc.top = SHADOW_HALF;
+    sc.near = 8; sc.far = 70;
+    sc.layers.set(SHADOW_LAYER);
+    this.scene.add(key, key.target);
     const rim = new THREE.DirectionalLight(0x4fe3ff, 1.0);
     rim.position.set(-6, 2, 8);
     this.scene.add(rim);
@@ -184,7 +208,7 @@ export class Scene3D {
     this.hitbox.visible = false;
     this.player.add(this.hitbox);
     for (const [r, len, color, op] of [[0.34, 2.2, 0xff7a1a, 0.7], [0.18, 1.5, 0xfff0b0, 0.95]] as const) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
       cone.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
       cone.position.z = -len / 2;
       this.flame.add(cone);
@@ -196,6 +220,9 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
+    const ballBody = this.ball.children[0];
+    ballBody.castShadow = true;
+    ballBody.layers.enable(SHADOW_LAYER);
     this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
@@ -285,17 +312,20 @@ export class Scene3D {
     const bb = new THREE.Box3().setFromObject(model);
     this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     this.middle[kind] = bb.getCenter(new THREE.Vector3());
+    model.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.MeshStandardMaterial).roughnessMap = roughnessMap(); });
     this.playerModels[kind] = this.makePlayer(model);
     this.rigWheels(kind, this.playerModels[kind]);
     this.ghostModels[kind] = this.makeGhost(model);
     // Back-face shell a little larger than the car: it shows only around the silhouette.
-    const hull = model.clone(true);
-    hull.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      if (SKIP_HULL.test(o.name)) { o.visible = false; return; }
-      o.material = this.hullMat;
-    });
+    const shape = joinShape(model, (n) => !SKIP_HULL.test(n));
+    const hull = new THREE.Mesh(shape, this.hullMat);
+    hull.position.copy(model.position);
     hull.scale.setScalar(1.028);
+    // A coarse copy casts the car's shadow: one draw, and no other camera sees it.
+    const caster = new THREE.Mesh(coarseShape(shape, SHADOW_CELL), this.casterMat);
+    caster.layers.set(SHADOW_LAYER);
+    caster.castShadow = true;
+    this.playerModels[kind].add(caster);
     hull.visible = false;
     this.hulls[kind] = hull;
     this.player.add(this.playerModels[kind], hull);
@@ -378,29 +408,29 @@ export class Scene3D {
   }
 
   private makePlayer(src: THREE.Object3D) {
-    const m = src.clone(true);
+    const m = assembleCar(src, true);
     this.addTyres(m, this.tyreLit);
-    const line = this.playerLine;
-    m.traverse((o) => {
-      if (o instanceof THREE.Mesh && !SKIP_EDGE.test(o.name)) {
-        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, EDGE_ANGLE), line));
-      }
-    });
+    for (const o of m.children) o.receiveShadow = true;
+    m.add(new THREE.LineSegments(joinEdges(src, (n) => !SKIP_EDGE.test(n), EDGE_ANGLE), this.playerLine));
     return m;
   }
 
   private makeGhost(src: THREE.Object3D) {
-    const m = src.clone(true);
-    m.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      if (SKIP_GHOST_EDGE.test(o.name)) { o.visible = false; return; }
-      const marker = o.name.startsWith('marker');
-      o.material = marker ? this.ghostMark : this.ghostFill;
-      o.renderOrder = 2;
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, EDGE_ANGLE), this.ghostLine);
-      e.renderOrder = 3;
-      o.add(e);
+    const m = new THREE.Group();
+    m.position.copy(src.position);
+    const shown = (n: string) => !SKIP_GHOST_EDGE.test(n), marker = (n: string) => n.startsWith('marker');
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => { const o = new THREE.Mesh(geo, mat); o.renderOrder = 2; m.add(o); return o; };
+    add(joinShape(src, (n) => shown(n) && !marker(n) && !TYRE.test(n)), this.ghostFill);
+    add(joinShape(src, marker), this.ghostMark);
+    src.updateMatrixWorld(true);
+    src.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !TYRE.test(o.name)) return;
+      const t = add(o.geometry, this.ghostFill); // apart: a touch lights single tyres
+      t.name = o.name; t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
     });
+    const edges = new THREE.LineSegments(joinEdges(src, shown, EDGE_ANGLE), this.ghostLine);
+    edges.renderOrder = 3;
+    m.add(edges);
     // Shape cues that do not rely on colour: a cone for the nose, a fin for the roof.
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.95, 4), this.noseMark);
     cone.rotation.x = Math.PI / 2; cone.position.set(0, -0.1, 2.7);
@@ -413,14 +443,19 @@ export class Scene3D {
   }
 
   private makeSolidGhost(src: THREE.Object3D) {
-    const m = src.clone(true);
+    const m = assembleCar(src, false);
+    const faded = new Map<THREE.Material, THREE.Material>();
     m.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      const mat = (o.material as THREE.Material).clone();
-      mat.transparent = true;
+      let mat = faded.get(o.material);
+      if (!mat) {
+        mat = (o.material as THREE.Material).clone();
+        mat.transparent = true;
+        faded.set(o.material, mat);
+        this.solidMats.push(mat);
+      }
       o.material = mat;
       o.renderOrder = 1;
-      this.solidMats.push(mat);
     });
     const lit = this.tyreLit.clone();
     lit.transparent = true;
@@ -450,6 +485,9 @@ export class Scene3D {
     this.player.visible = visible;
     this.player.quaternion.set(q[0], q[1], q[2], q[3]);
     this.player.position.set(...pos);
+    // The light keeps its direction and follows the car, so the shadow map can stay small and sharp.
+    this.key.target.position.copy(this.player.position);
+    this.key.position.copy(this.player.position).addScaledVector(KEY_DIR, KEY_DISTANCE);
   }
   setGhost(q: Quat, pos: Vec3, visible = true) {
     this.ghost.visible = visible;
@@ -485,6 +523,7 @@ export class Scene3D {
     const { geo, seams } = ballGeometry();
     // The map multiplies the vertex colours: the pentagons show it once painted white, the hexagons read a white pixel.
     const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.skinMaps.classic, vertexColors: true, roughness: 0.45, metalness: 0.05, transparent: true }));
+    body.receiveShadow = true;
     const lines = new THREE.LineSegments(seams, new THREE.LineBasicMaterial({ color: BALL.line, transparent: true, opacity: 0.8 }));
     lines.scale.setScalar(1.004);
     // Painted contact zone: a cap on the side that meets the car. Hidden unless asked for.
@@ -717,14 +756,25 @@ export class Scene3D {
    * WebGL canvas and copied into a 2D canvas inside their element, so they sit above the
    * HTML panels. Full-screen views are drawn last.
    */
-  /** Share of full resolution being drawn right now (1 = full); below 1 the machine is struggling. */
-  get resolutionScale(): number {
-    return this.dynRes.scale;
+  /** Draw the lighter version: asked for in Settings, or the machine is already at its lowest resolutions. */
+  get lowDetail(): boolean {
+    return !this.effects || this.dynRes.scale <= 0.6;
   }
 
   /** The sharpest pixel ratio drawn: the display's own, capped at 2. */
   private fullPixelRatio(): number {
     return Math.min(devicePixelRatio, 2);
+  }
+
+  /**
+   * Stop or resume the cast shadow. Off, the map is not drawn and its matrix puts every point outside
+   * it, so the shaders skip the lookups. Nothing recompiles, so it can switch in the middle of a run.
+   */
+  private setShadow(on: boolean) {
+    const s = this.key.shadow;
+    if (s.autoUpdate === on) return;
+    s.autoUpdate = on;
+    if (!on) s.matrix.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1);
   }
 
   render(views: View[]) {
@@ -734,6 +784,7 @@ export class Scene3D {
       this.renderer.setPixelRatio(Math.max(0.5, this.fullPixelRatio() * this.dynRes.scale));
     }
     this.lastRenderAt = now;
+    this.setShadow(!this.lowDetail);
     this.updateFx();
     const r = this.renderer, pr = r.getPixelRatio();
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -807,6 +858,7 @@ export class Scene3D {
     for (const g of geos) if (!keep(g)) g.dispose();
     for (const m of mats) if (!keep(m)) m.dispose();
     for (const t of texs) if (!keep(t)) t.dispose();
+    this.key.dispose(); // and with it the shadow map
     this.envTarget.dispose(); // the reflections map: a render target, not freed by its texture alone
     this.scene.environment = null;
     this.scene.clear();

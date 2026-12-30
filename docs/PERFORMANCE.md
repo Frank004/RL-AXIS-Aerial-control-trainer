@@ -347,3 +347,30 @@ Sumas:
 | + pantallas de juego separadas | unos 179 kB | unos −23 % |
 
 La meta solo se alcanzaría aplicando las cuatro palancas, y la última no está medida. Sin tocar three.js no hay otra fuente de ahorro: el renderizador y el núcleo son 144,9 kB gzip que el menú necesita para dibujar. La recomendación es decidir primero si el lector de `.glb` merece el riesgo, porque sin él la suma de las otras tres se queda en torno al 15 %.
+
+## Mejora gráfica (rama `feat/graphics-pass`, 2026-12-30)
+
+Oclusión ambiental, mapa de rugosidad, sombra suave, gradación de color y modelos más redondos, con la condición de no perder rendimiento frente a `main` (`bfbe97b`). No hay post-procesado: ninguna pasada a pantalla completa ni búfer intermedio.
+
+| Efecto | Cómo se hace | Coste por frame |
+| --- | --- | --- |
+| Oclusión ambiental | Horneada en los colores de vértice: los coches al exportarlos (`scripts/bake-ao.ts`), el escenario al construirse. Bajo el coche, un parche en la plataforma | Una llamada de dibujo (el parche) |
+| Rugosidad | Una textura de ruido de 128 px generada en código (`surface-maps.ts`) | Una lectura de textura |
+| Sombra suave | Un mapa de 512 px ceñido al coche, que proyecta una silueta simplificada | Una llamada de dibujo y cinco lecturas donde puede caer |
+| Gradación de color | Dentro del shader de los materiales iluminados (`grade.ts`) | Unas pocas operaciones por píxel |
+
+Lo que lo compensa: cada coche se une por material (de unas 80 mallas a un par de docenas), el coche fantasma se dibuja en una pasada y no en dos, el suelo y las plataformas se dibujan al final de lo opaco, y los aros lejanos llevan menos triángulos que antes. Con la resolución dinámica en 0,6 o menos se apagan la sombra proyectada, la rugosidad de suelo y plataformas y el detalle fino de los aros. «Efectos gráficos», en Ajustes › Interfaz, fuerza ese mismo modo a mano.
+
+Coste de un frame completo, con `readPixels` para esperar a la GPU, resolución fija (escala 0,5) y las dos versiones intercaladas en la misma máquina. Mediana de 48 frames, en ms, con WebGL por software (SwiftShader), el peor caso:
+
+| | `main` | Rama (bajo detalle) |
+| --- | --- | --- |
+| Menú | 19,7 | 17,6 |
+| Beach | 21,0 | 21,6 |
+| Ice | 21,6 | 21,3 |
+| Forest | 27,9 | 27,4 |
+| Fire | 29,8 | 28,8 |
+| Caves | 24,0 | 24,2 |
+| Jungle | 25,5 | 25,3 |
+
+Con todos los efectos forzados en software, Rings cuesta entre un 8 y un 18 % más que `main`; por eso se apagan ahí. No se ha medido en una gráfica integrada ni en un móvil.

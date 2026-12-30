@@ -36,7 +36,8 @@ function fakeScene() {
     const base: Record<string, unknown> = {
       scene: new THREE.Scene(),
       motion: true,
-      resolutionScale: 1,
+      effects: true,
+      lowDetail: false,
       load: (onProgress: (done: number, total: number, label: 'cars' | 'arena') => void) => new Promise<void>((resolve, reject) => {
         loads.push({ finish: () => { onProgress(3, 3, 'arena'); resolve(); }, fail: () => reject(new Error('models unavailable')) });
       }),
