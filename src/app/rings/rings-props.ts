@@ -580,20 +580,22 @@ function basaltMesa(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
   // Lava pool the columns stand in.
   frustum(s, [0, 0, 0], [0, 0.02, 0], 0.96, 0.9, 11, FIRE.lavaDeep, { capTop: FIRE.lava, radii: outline(r, 11, 0.14) });
-  const count = 9;
+  // Columns of cooled lava standing close together like the pipes of an organ: six-sided, slender, tallest in the
+  // middle and stepping down outwards, each with a paler flat top. A few low ones at the rim still glow.
+  const count = 15;
   for (let i = 0; i < count; i++) {
-    const ang = (i / (count - 1)) * 6.28 + r() * 0.4;
-    const d = i === 0 ? 0 : 0.34 + r() * 0.3;
-    const rad = i === 0 ? 0.34 : 0.17 + r() * 0.1;
-    const h = i === 0 ? 0.95 : 0.25 + r() * 0.5;
+    const ang = i * 2.4 + r() * 0.5;
+    const d = i === 0 ? 0 : 0.14 + Math.sqrt(i / count) * 0.5;
+    const rad = 0.105 + r() * 0.035;
+    const h = Math.max(0.12, 0.98 - d * 1.25 + (r() - 0.5) * 0.16);
     const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
-    const n = 5 + Math.floor(r() * 2);
-    const molten = i > 0 && h < 0.4 && r() > 0.35;
-    frustum(s, [x, 0, z], [x, h, z], rad, rad * 0.86, n, (kk) => mix(FIRE.rockDark, i % 2 ? FIRE.rock : FIRE.ash, (kk % 3) / 2), { capTop: molten ? FIRE.lavaHot : mix(FIRE.ash, FIRE.crust, r()), radii: outline(r, n, 0.12) });
-    // A glowing crack running up one face.
-    if (!molten && r() > 0.4) {
-      const ca = r() * 6.28, cx = x + Math.cos(ca) * rad * 0.9, cz = z + Math.sin(ca) * rad * 0.9;
-      frustum(s, [cx, 0.02, cz], [x + Math.cos(ca) * rad * 0.82, h * (0.5 + r() * 0.3), z + Math.sin(ca) * rad * 0.82], rad * 0.16, rad * 0.03, 3, FIRE.lava);
+    const molten = h < 0.3 && r() > 0.4;
+    const face = (kk: number): RGB => mix(FIRE.rockDark, i % 2 ? FIRE.rock : FIRE.ash, 0.15 + (kk % 3) * 0.3);
+    frustum(s, [x, 0, z], [x + 0.03, h, z + 0.02], rad, rad * 0.96, 6, face, { capTop: molten ? FIRE.lavaHot : mix(FIRE.ash, FIRE.crust, 0.3 + r() * 0.4), twist: 0.2 });
+    // A glowing seam up the foot of a column, where the pool lights it.
+    if (!molten && r() > 0.55) {
+      const ca = r() * 6.28;
+      frustum(s, [x + Math.cos(ca) * rad * 0.94, 0.02, z + Math.sin(ca) * rad * 0.94], [x + Math.cos(ca) * rad * 0.9, h * (0.3 + r() * 0.25), z + Math.sin(ca) * rad * 0.9], rad * 0.14, rad * 0.03, 3, FIRE.lava);
     }
   }
   return s.build();
@@ -1277,7 +1279,12 @@ function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
   const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k) =>
     mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.45 + (k % 2) * 0.25));
   closeTop(s, top, [0, 1.02, 0], JUNGLE.bark);
-  blob(s, [0, 1.04, 0], [1.15, 0.1, 1.15], 0, seed + 5, 0.18, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafSun, ny * 0.5 + 0.5));
+  // A crown on the broken top: a tuft of leaves and fronds that arch out and droop, so the trunk is a tree and not a post.
+  blob(s, [0, 1.03, 0], [0.75, 0.05, 0.75], 0, seed + 5, 0.2, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafMid, ny * 0.5 + 0.5));
+  for (let i = 0; i < 7; i++) {
+    const ang = (i / 7) * 6.28 + r() * 0.5;
+    tropicalLeaf(s, Math.cos(ang) * 0.3, 1.03, Math.sin(ang) * 0.3, ang, 1.9 + r() * 0.7, 0.75, 0.05 + r() * 0.03, i % 3 === 0 ? JUNGLE.leafSun : i % 3 === 1 ? JUNGLE.leafMid : JUNGLE.leafDeep);
+  }
   return s.build();
 }
 
