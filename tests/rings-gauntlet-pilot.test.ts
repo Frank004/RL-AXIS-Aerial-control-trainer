@@ -14,9 +14,9 @@ import { runPilot, type PilotTuning } from './helpers/gauntlet-pilot.ts';
  * the level, not something to hide by loosening this test.
  */
 const CLEARS: readonly PilotTuning[] = [
-  { cruise: 56.56, lookSec: 0.66, lookMin: 18.54, lookMax: 36.64, spring: 8.89, damper: 3.64 },
-  { cruise: 58.97, lookSec: 0.64, lookMin: 15.75, lookMax: 27.63, spring: 4.37, damper: 5.23 },
-  { cruise: 56.8, lookSec: 0.68, lookMin: 18.36, lookMax: 29.42, spring: 8.65, damper: 3.64 },
+  { cruise: 59.81, lookSec: 0.69, lookMin: 17.08, lookMax: 22.17, spring: 3.21, damper: 4.99 },
+  { cruise: 58.81, lookSec: 0.59, lookMin: 13.89, lookMax: 32.49, spring: 2.64, damper: 5.52 },
+  { cruise: 51.49, lookSec: 0.66, lookMin: 9.87, lookMax: 32.85, spring: 4.25, damper: 2.74 },
 ];
 
 const fly = (levelNumber: number, tuning: PilotTuning) => {

@@ -156,6 +156,9 @@ describe('Hazards: where they are is a function of the clock alone', () => {
     expect(sim.phase).toBe('flying');
     // Flying at the beam from one car length in front of it.
     const from: Vec3 = [beam.center[0], beam.center[1], beam.center[2] - 4];
+    // The beam stands in a gate: the car is going for that gate's ring, so it is on course there.
+    const rings = sim.currentLevel.rings;
+    sim.ringIndex = rings.reduce((best, r, i) => (Math.hypot(r.center[0] - beam.center[0], r.center[2] - beam.center[2]) < Math.hypot(rings[best].center[0] - beam.center[0], rings[best].center[2] - beam.center[2]) ? i : best), 0);
     sim.state.pos = from;
     sim.state.vel = [0, 0, 30];
     sim.state.grounded = false;
