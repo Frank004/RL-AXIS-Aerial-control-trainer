@@ -910,6 +910,14 @@ export class RingsWorld {
         carVec.z - sz * camDistance,
       );
       this.camLook.set(this.camPos.x + sx * 10, this.camPos.y + sy * 10, this.camPos.z + sz * 10);
+      // Looking up drops the camera: the pad under the car, or under the camera, stops it.
+      if (this.freeLook.pitch < 0) {
+        for (const deck of [platformUnder(px, pz, lvl.platforms), platformUnder(this.camPos.x, this.camPos.z, lvl.platforms)]) {
+          if (!deck || py < deck.surfaceY) continue;
+          const lift = deck.surfaceY + CAM_SLAB_CLEARANCE - this.camPos.y;
+          if (lift > 0) { this.camPos.y += lift; this.camLook.y += lift; }
+        }
+      }
     }
 
     const ring = cameraMode === 'beacon';

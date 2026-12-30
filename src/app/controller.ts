@@ -1,4 +1,5 @@
 import { applyDeadzone, NEUTRAL_RAW, TRIGGER_DEADZONE, type RawInput } from '../core/input.ts';
+import { freeLookAxis } from '../core/rings/camera.ts';
 import { store, ACTIONS, SHARED_ACTIONS, type ActionId, type PadBinding } from './store.ts';
 import { Scope } from './lifecycle.ts';
 
@@ -238,9 +239,8 @@ class Controller {
    */
   freeLookStick(): { x: number; y: number } {
     const p = this.pad();
-    if (!p || p.mapping !== 'standard') return { x: 0, y: 0 };
-    const { axisX, axisY } = store.profile;
-    const first = [axisX, axisY].some((a) => a === 2 || a === 3) ? 0 : 2;
+    const first = freeLookAxis(store.profile.axisX, store.profile.axisY);
+    if (!p || p.mapping !== 'standard' || first === null) return { x: 0, y: 0 };
     return { x: p.axes[first] ?? 0, y: -(p.axes[first + 1] ?? 0) };
   }
 

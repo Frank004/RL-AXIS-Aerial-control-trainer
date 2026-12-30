@@ -16,8 +16,8 @@ export interface FreeLook { yaw: number; pitch: number }
 export const FREE_LOOK = {
   /** All the way round: a full push to either side looks from the front. */
   yawMax: 180,
-  /** A full push up drops the camera this far to look up; a full push down raises it to look down. */
-  pitchMin: -30,
+  /** A full push up drops the camera this far to look up (further and the car leaves the picture); a full push down raises it to look down. */
+  pitchMin: -20,
   pitchMax: 60,
   /** Degrees per second for each point of Swivel Speed (this game's choice). */
   degPerSwivel: 72,
@@ -36,6 +36,16 @@ export function stepFreeLook(look: FreeLook, x: number, y: number, swivelSpeed: 
   const pitch = (cy > 0 ? cy * FREE_LOOK.pitchMin : -cy * FREE_LOOK.pitchMax) || 0; // never -0
   const step = swivelSpeed * FREE_LOOK.degPerSwivel * dt;
   return { yaw: approach(look.yaw, yaw, step), pitch: approach(look.pitch, pitch, step) };
+}
+
+/**
+ * The first axis of the stick free to look with: the right one (2), or the left (0) when the flight
+ * stick is the right one. Null when pitch and yaw take an axis from each: neither stick is free.
+ */
+export function freeLookAxis(axisX: number, axisY: number): 0 | 2 | null {
+  const left = [axisX, axisY].some((a) => a === 0 || a === 1);
+  const right = [axisX, axisY].some((a) => a === 2 || a === 3);
+  return right ? (left ? null : 0) : 2;
 }
 
 /** How far the view has moved from the car camera (0) to the ring camera (1), one frame on. */

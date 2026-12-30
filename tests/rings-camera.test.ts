@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_LOOK, blendCamera, ringCamOn, stepCamBlend, stepFreeLook } from '../src/core/rings/camera.ts';
+import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook } from '../src/core/rings/camera.ts';
 import { DEFAULT_TUNING, NEUTRAL_RAW, processInput, steerValue } from '../src/core/input.ts';
 import { decodePrefs, decodeProfile, defaultCamPrefs, defaultPrefs, defaultProfile, isDefaultCam } from '../src/app/store-decode.ts';
 
@@ -68,6 +68,15 @@ describe('free look', () => {
     expect(stepFreeLook(rest, 0, 1, 10, false, 1).pitch).toBe(FREE_LOOK.pitchMin);
     expect(stepFreeLook(rest, 0, -1, 10, false, 1).pitch).toBe(FREE_LOOK.pitchMax);
     expect(stepFreeLook(rest, 1, 1, 10, true, 1)).toEqual({ yaw: 180, pitch: FREE_LOOK.pitchMax });
+  });
+});
+
+describe('the free look stick', () => {
+  it('is the one that does not fly the car', () => {
+    expect(freeLookAxis(0, 1)).toBe(2);
+    expect(freeLookAxis(2, 3)).toBe(0);
+    expect(freeLookAxis(0, 3)).toBeNull();
+    expect(freeLookAxis(4, 5)).toBe(2);
   });
 });
 
