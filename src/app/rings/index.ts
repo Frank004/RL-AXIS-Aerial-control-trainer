@@ -32,6 +32,17 @@ export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths:
 /** Where the car and the camera are this frame. */
 export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number }
 /** What the driving controls read this frame. */
+/**
+ * The engine in the air with the gas held (this game's values, from the owner's ear for the real
+ * game): it revs for `revSec`, then drops over `fallSec` to an idle that keeps running.
+ */
+export const AIR_ENGINE = { revSec: 1, fallSec: 0.35, idle: 0.08 } as const;
+/** How much of the throttle the engine still answers `airSec` after the wheels left: 1, then down to 0. */
+export function airEngineRev(airSec: number): number {
+  return Math.max(0, Math.min(1, 1 - (airSec - AIR_ENGINE.revSec) / AIR_ENGINE.fallSec));
+}
+let airSec = 0;
+
 /** Development only (`?telemetry` on the dev server): the car's readout and run recording. */
 let telemetry: ((sim: RingsSim, input: TelemetryInput) => void) | null = null;
 if (import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('telemetry')) {
@@ -189,6 +200,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         handbrake: controls.handbrake,
         dodgeDeadzone,
       }));
+      airSec = run.sim.state.grounded ? 0 : airSec + dt;
       telemetry?.(run.sim, { gas: controls.gas, brake: controls.brake, steer: stick.ex, jump: controls.jump, boost: controls.boost, handbrake: controls.handbrake });
 
       if (run.banner) {
@@ -244,7 +256,12 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     driving() {
       if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished') return null;
       // In the air the engine still answers the throttle: it revs free, with no tyres on anything.
-      if (!ctx.sim.state.grounded) return ctx.throttle < 0.05 ? null : { active: true, speedRatio: ctx.throttle, throttle: ctx.throttle, airborne: true };
+      if (!ctx.sim.state.grounded) {
+        if (ctx.throttle < 0.05) return null;
+        const rev = airEngineRev(airSec);
+        const level = AIR_ENGINE.idle + (ctx.throttle - AIR_ENGINE.idle) * rev;
+        return { active: true, speedRatio: level, throttle: level, airborne: true };
+      }
       const v = ctx.sim.state.vel;
       const speedRatio = Math.min(1, Math.hypot(v[0], v[1], v[2]) / FLIGHT.maxThrottleSpeed);
       if (speedRatio < 0.02 && ctx.throttle < 0.05) return null;
