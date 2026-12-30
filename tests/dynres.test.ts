@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DynamicResolution } from '../src/app/dynres.ts';
+import { DynamicResolution, LowDetail } from '../src/app/dynres.ts';
 
 const run = (d: DynamicResolution, ms: number, seconds: number) => {
   for (let t = 0; t < seconds * 1000; t += ms) d.update(ms);
@@ -50,5 +50,36 @@ describe('dynamic resolution', () => {
     }
     expect(d.scale).toBe(0.85);
     expect(changes).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('low detail', () => {
+  it('comes on when the resolution has fallen to its lowest steps', () => {
+    const d = new LowDetail();
+    d.update(1, false);
+    d.update(0.7, false);
+    expect(d.low).toBe(false);
+    d.update(0.6, false);
+    expect(d.low).toBe(true);
+  });
+
+  it('stays on while something is played, however the resolution climbs back: the floor does not change its look in a flight', () => {
+    const d = new LowDetail();
+    d.update(0.5, false);
+    for (const scale of [0.6, 0.7, 0.85, 1]) {
+      d.update(scale, false);
+      expect(d.low).toBe(true);
+    }
+  });
+
+  it('is looked at afresh when nothing is played, and not let go while the resolution is still at the bottom', () => {
+    const d = new LowDetail();
+    d.update(0.6, false);
+    d.update(0.6, true);
+    expect(d.low).toBe(true);
+    d.update(0.7, true);
+    expect(d.low).toBe(false);
+    d.update(0.7, false);
+    expect(d.low).toBe(false);
   });
 });

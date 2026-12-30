@@ -41,6 +41,8 @@ function makeWorld() {
   const scene = new THREE.Scene();
   const world = new RingsWorld(scene);
   world.setActive(true);
+  // A whole step a frame, whatever the clock says: how many frames a level takes must not hang on how fast this machine is.
+  world.buildBudgetMs = 0;
   return { scene, world };
 }
 
@@ -108,17 +110,95 @@ describe('RingsWorld on the Endless route', () => {
   it('makes the Gauntlet\'s next level ready a piece a frame, scenery and all, before the car gets to it', () => {
     const course = getEndlessCourse('gauntlet');
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless', course, flightModel: carried });
-    const { world } = makeWorld();
+    const { scene, world } = makeWorld();
     const lvl1 = course[0];
     frame(world, sim, lvl1.spawnPos);
     const n = lvl1.rings.length;
-    for (let i = 0; i < n - 3; i++) passRing(world, sim, i);
+    // Its scenery is far more work than a generated map's: it is started a dozen rings from the gold one, not three.
+    for (let i = 0; i < n - 13; i++) passRing(world, sim, i);
+    expect(world.loaded.levels).toEqual([1]);
+    passRing(world, sim, n - 13);
     expect(world.loaded.levels).toEqual([1, 2]);
     // Its scenery alone is some ten pieces of work: no one frame does it all.
     let frames = 0;
     for (; frames < 90 && world.loaded.complete < 2; frames++) frame(world, sim);
     expect(world.loaded.complete).toBe(2);
     expect(frames).toBeGreaterThan(12);
+    // Made early, shown where a next level always was, three rings from the gold one: until then nothing of it is drawn.
+    const shown = () => scene.getObjectByName('rings-levels')?.children.filter((g) => g.name.startsWith('level-') && g.visible).length;
+    expect(shown()).toBe(1);
+    for (let i = n - 12; i < n - 4; i++) passRing(world, sim, i);
+    expect(shown()).toBe(1);
+    passRing(world, sim, n - 4);
+    expect(sim.ringIndex).toBe(n - 3);
+    expect(shown()).toBe(2);
+    // And the level the car is in is always shown, the moment it becomes that.
+    for (let i = n - 3; i < n; i++) passRing(world, sim, i);
+    const pad = lvl1.endPlatform;
+    frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
+    expect(sim.level).toBe(2);
+    expect(shown()).toBe(2);
+  });
+
+  it('gives the making of the next level a few milliseconds of each frame, leaving long pieces of work part done, and ends with the same level', () => {
+    const course = getEndlessCourse('gauntlet');
+    const run = (budget: number, tick: number) => {
+      const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless', course, flightModel: carried });
+      const { scene, world } = makeWorld();
+      world.buildBudgetMs = budget;
+      // A clock that moves on by `tick` ms each time it is read: every slice of work "takes" that long.
+      let now = 0;
+      world.clock = () => (now += tick);
+      frame(world, sim, course[0].spawnPos);
+      const n = course[0].rings.length;
+      for (let i = 0; i <= n - 13; i++) passRing(world, sim, i);
+      expect(world.loaded.levels).toEqual([1, 2]);
+      let frames = 0, building = 0;
+      for (; frames < 4000 && world.loaded.complete < 2; frames++) {
+        sim.stepTick({ ...NEUTRAL, gas: 1 });
+        if (world.sync(sim, 0, 'chase', 0, 1 / 60).building) building++;
+      }
+      const idle = world.sync(sim, 0, 'chase', 0, 1 / 60).building;
+      let meshes = 0, corners = 0;
+      scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        meshes++;
+        corners += (o.geometry as THREE.BufferGeometry).attributes.position.count * (o instanceof THREE.InstancedMesh ? o.count : 1);
+      });
+      return { frames, building, idle, made: { meshes, corners, loaded: world.loaded } };
+    };
+    const whole = run(0, 1); // a whole piece of work a frame
+    const sliced = run(4, 1); // some four slices a frame
+    const quick = run(4, 0); // work that takes no time at all: nothing to wait for
+    expect(whole.made.loaded.complete).toBe(2);
+    // Far more frames than pieces of work: the long ones were left part done and taken up again.
+    expect(sliced.frames).toBeGreaterThan(whole.frames * 4);
+    expect(quick.frames).toBe(0);
+    // A frame that did some of the work says so (it is left out of the count that sets the resolution); one that did none does not.
+    expect(sliced.building).toBe(sliced.frames);
+    expect(sliced.idle).toBe(false);
+    // However it was cut up, the same level came of it.
+    expect(sliced.made).toEqual(whole.made);
+    expect(quick.made).toEqual(whole.made);
+  });
+
+  it('finishes a piece of work left part done when the car gets to the level first', () => {
+    const course = getEndlessCourse('gauntlet');
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { world } = makeWorld();
+    world.buildBudgetMs = 4;
+    let now = 0;
+    world.clock = () => (now += 4); // a slice or two a frame: the level is nowhere near made when the car arrives
+    const lvl1 = course[0];
+    frame(world, sim, lvl1.spawnPos);
+    const n = lvl1.rings.length;
+    for (let i = 0; i < n; i++) passRing(world, sim, i);
+    expect(world.loaded.levels).toEqual([1, 2]);
+    expect(world.loaded.complete).toBe(1);
+    const pad = lvl1.endPlatform;
+    frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
+    expect(sim.level).toBe(2);
+    expect(world.loaded.complete).toBe(2);
   });
 
   it('hides the far landscape when the player turns it off, and brings it back', () => {

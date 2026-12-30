@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drain, type Slices } from './rings-steps.ts';
 import { mix, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, vary, type ChunkLook } from './gauntlet-meadow.ts';
@@ -110,6 +111,19 @@ export function land(
   own: (stretch: number) => boolean = () => true,
   blocks: readonly { x: number; z: number; r: number }[] = [],
 ): void {
+  drain(landSlices(f, line, L, seed, y, put, own, blocks));
+}
+
+/** Rows of the land's grid done at a stretch before the work can be left off. */
+const LAND_ROWS = 6;
+
+/** `land` as work that can be left off and taken up again, a few rows of its grid at a time. */
+export function* landSlices(
+  f: Form, line: readonly Plan[], L: LandLook, seed: number, y: number,
+  put: (model: THREE.BufferGeometry, m: THREE.Matrix4) => void,
+  own: (stretch: number) => boolean = () => true,
+  blocks: readonly { x: number; z: number; r: number }[] = [],
+): Slices {
   const C = L.chunk;
   const reach = L.near + L.wander + L.width + S * 2;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -134,6 +148,7 @@ export function land(
   const past = new Float32Array(W * H), gx = new Float32Array(W * H), gz = new Float32Array(W * H);
   const nearest = new Int32Array(W * H);
   for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
+    if (a === 0 && b % LAND_ROWS === LAND_ROWS - 1) yield;
     const ix = ix0 + a, iz = iz0 + b, k = b * W + a, n = ix * 127.1 + iz * 311.7;
     const x = (ix + (hash(n) - 0.5) * 0.5) * S, z = (iz + (hash(n + 1.7) - 0.5) * 0.5) * S;
     let best = Infinity, bx = 0, bz = 0, bj = 0;
@@ -180,6 +195,7 @@ export function land(
   }
   // A corner beside a cell the land's edge runs through is brought back onto that edge and laid on the floor: the land
   // grows out of the floor there, with no step for a shadow to get under.
+  yield;
   const edge = new Uint8Array(W * H);
   for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
     const k = b * W + a;
@@ -196,7 +212,9 @@ export function land(
   }
   const at = (k: number): V3 => [px[k], py[k], pz[k]];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  yield;
   for (let b = 0; b + 1 < H; b++) for (let a = 0; a + 1 < W; a++) {
+    if (a === 0 && b % LAND_ROWS === LAND_ROWS - 1) yield;
     const k = b * W + a;
     if (cell(a, b) !== 1 || !keep[k] || !own(nearest[k])) continue;
     const n = (ix0 + a) * 53.1 + (iz0 + b) * 11.3 + seed * 29;

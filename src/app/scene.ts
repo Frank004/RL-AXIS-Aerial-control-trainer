@@ -1,4 +1,5 @@
-import { DynamicResolution } from './dynres.ts';
+import { DynamicResolution, LowDetail } from './dynres.ts';
+import { diagReadout } from './diag.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -179,6 +180,7 @@ export class Scene3D {
   private viewCam: CamId | null = null;
   private themeKey = 'default';
   private dynRes = new DynamicResolution();
+  private detail = new LowDetail();
   private lastRenderAt = 0;
   /** Off (reduced motion): the camera cuts between views instead of flying. */
   motion = true;
@@ -937,7 +939,7 @@ export class Scene3D {
    */
   /** Draw the lighter version: asked for in Settings, or the machine is already at its lowest resolutions. */
   get lowDetail(): boolean {
-    return !this.effects || this.dynRes.scale <= 0.6;
+    return !this.effects || this.detail.low;
   }
 
   /** The sharpest pixel ratio drawn: the display's own, capped at 2. */
@@ -956,12 +958,27 @@ export class Scene3D {
     if (!on) s.matrix.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1);
   }
 
+  /**
+   * The frame about to be drawn was held up by work that is not drawing (a level being made): it is left out of the
+   * count that sets the resolution. Fewer pixels would not have made it any shorter.
+   */
+  excuseFrame(): void {
+    this.excused = true;
+  }
+  private excused = false;
+  /** Only with `?diag` in the address: what the picture is drawn with, written in a corner. */
+  private diag = diagReadout();
+
   render(views: View[]) {
     // Draw fewer pixels when frames run long, so slower graphics hardware keeps its frame rate.
     const now = performance.now();
-    if (this.dynRes.update(now - this.lastRenderAt)) {
+    const building = this.excused;
+    if (this.excused) this.excused = false;
+    else if (!this.diag?.fixed && this.dynRes.update(now - this.lastRenderAt)) {
       this.renderer.setPixelRatio(Math.max(0.5, this.fullPixelRatio() * this.dynRes.scale));
     }
+    this.detail.update(this.dynRes.scale, views.every((v) => v.cam === 'menu'));
+    this.diag?.frame(now, now - this.lastRenderAt, this.dynRes.scale, this.lowDetail, building);
     this.lastRenderAt = now;
     this.setShadow(!this.lowDetail);
     this.updateFx();

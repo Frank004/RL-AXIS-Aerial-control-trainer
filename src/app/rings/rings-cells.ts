@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Slices, Step } from './rings-steps.ts';
 
 /**
  * Scenery in cells. A level's scenery is built as a few big batches: one instanced mesh for every
@@ -15,6 +16,11 @@ import * as THREE from 'three';
 export const CELL = 320;
 /** A batch is cut up only from this many triangles: under it one draw is cheaper than several. */
 const WORTH = 600;
+
+/** Parts of a big mesh made at a stretch before the cutting can be left off. */
+const PARTS = 4;
+/** Faces of a big mesh sorted into cells at a stretch. */
+const FACES = 12000;
 
 /** A batch that can be left out as one: the ball it lies in, in the world. */
 export interface Cell { obj: THREE.Object3D; x: number; y: number; z: number; r: number }
@@ -89,12 +95,13 @@ function cutInstanced(o: THREE.InstancedMesh, group: THREE.Object3D, out: Cell[]
 }
 
 /** A big mesh of a level's own (its land, its ropes), cut by where each triangle lies. */
-function cutMesh(o: THREE.Mesh, group: THREE.Object3D, out: Cell[]): void {
+function* cutMesh(o: THREE.Mesh, group: THREE.Object3D, out: Cell[]): Slices {
   const geo = o.geometry, pos = geo.getAttribute('position');
   o.updateWorldMatrix(true, false);
   const p = new THREE.Vector3();
   const cells = new Map<string, number[]>();
   for (let i = 0; i < pos.count; i += 3) {
+    if (i % (3 * FACES) === 0 && i) yield;
     p.set(
       (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3,
       (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3,
@@ -105,8 +112,13 @@ function cutMesh(o: THREE.Mesh, group: THREE.Object3D, out: Cell[]): void {
     if (list) list.push(i); else cells.set(k, [i]);
   }
   if (cells.size <= 1) { register(o, out); return; }
+  yield;
   const names = Object.keys(geo.attributes);
+  const parts: THREE.Mesh[] = [];
+  let made = 0;
   for (const list of cells.values()) {
+    // The whole mesh stays in the scene until every part of it is made: a few parts a slice.
+    if (made++ % PARTS === PARTS - 1) yield;
     const g = new THREE.BufferGeometry();
     for (const name of names) {
       const src = geo.getAttribute(name) as THREE.BufferAttribute, size = src.itemSize, from = src.array;
@@ -119,9 +131,9 @@ function cutMesh(o: THREE.Mesh, group: THREE.Object3D, out: Cell[]): void {
     g.computeBoundingSphere();
     const part = new THREE.Mesh(g, o.material);
     likeness(part, o);
-    group.add(part);
-    register(part, out);
+    parts.push(part);
   }
+  for (const part of parts) { group.add(part); register(part, out); }
   group.remove(o);
   geo.dispose();
 }
@@ -141,8 +153,8 @@ function cuttable(o: THREE.Mesh): boolean {
  * (things the world holds on to one by one, such as the obstacles its camera hides). The cells
  * are added to `out`.
  */
-export function cellSteps(group: THREE.Object3D, from: number, keep: ReadonlySet<THREE.Object3D>, out: Cell[]): (() => void)[] {
-  const steps: (() => void)[] = [];
+export function cellSteps(group: THREE.Object3D, from: number, keep: ReadonlySet<THREE.Object3D>, out: Cell[]): Step[] {
+  const steps: Step[] = [];
   for (const o of group.children.slice(from)) {
     if (keep.has(o) || !(o instanceof THREE.Mesh)) continue;
     if (o instanceof THREE.InstancedMesh) steps.push(() => cutInstanced(o, group, out));

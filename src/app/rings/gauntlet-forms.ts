@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drain, type Slices } from './rings-steps.ts';
 import { mix, type RGB, type V3 } from './rings-props.ts';
 
 /**
@@ -173,6 +174,11 @@ class Boxes {
 }
 
 /** A list of triangles with a normal and a colour at every corner. */
+/** How much of a bake is done at a stretch before it can be left off: faces put in the grid, and corners whose light is worked out. */
+const BAKE_SLICE = { faces: 500, corners: 160 };
+/** The same for the shadow picture: dots of it looked at while faces are drawn into it, and rows of it blurred. */
+const CAST_SLICE = 60000, CAST_ROWS = 96;
+
 export class Form {
   readonly pos: number[] = [];
   readonly nor: number[] = [];
@@ -257,6 +263,12 @@ export class Form {
    * The model is first filled into a grid of `cell`-sized boxes; rays are then walked through it.
    */
   bake(o: BakeOpts = {}): this {
+    drain(this.bakeSlices(o));
+    return this;
+  }
+
+  /** `bake` as work that can be left off and taken up again: it is the longest single piece of making a level. */
+  *bakeSlices(o: BakeOpts = {}): Slices {
     const cell = o.cell ?? 1.5;
     const reach = o.reach ?? 7, cast = o.cast ?? 48;
     const occlusion = o.occlusion ?? 0.62, shadow = o.shadow ?? 0.5;
@@ -266,7 +278,9 @@ export class Form {
     const solid = new Boxes(P, cell, floor);
     for (let i = 0; i < P.length; i += 9) {
       solid.triangle(P, i);
+      if (i % (9 * BAKE_SLICE.faces) === 0 && i) yield;
     }
+    yield;
 
     // One answer per place, whatever number of faces meet there: the shade runs smoothly across them.
     // Places are found by their position to a sixteenth of a unit, in an open-addressed table.
@@ -297,7 +311,9 @@ export class Form {
         nrm[j * 3] += nx; nrm[j * 3 + 1] += ny; nrm[j * 3 + 2] += nz;
         id[(i + c) / 3] = j;
       }
+      if (i % (9 * BAKE_SLICE.faces * 4) === 0 && i) yield;
     }
+    yield;
     const open = new Float32Array(count), lit = new Float32Array(count);
     const s1 = norm(cross(sun, [0, 0, 1])), s2 = cross(sun, s1);
     const rays: V3[] = [sun, norm([sun[0] + s1[0] * 0.09, sun[1] + s1[1] * 0.09, sun[2] + s1[2] * 0.09]), norm([sun[0] + s2[0] * 0.09, sun[1] + s2[1] * 0.09, sun[2] + s2[2] * 0.09])];
@@ -321,7 +337,9 @@ export class Form {
         for (const r of rays) if (solid.march(qx, qy, qz, r[0] * cell, r[1] * cell, r[2] * cell, cast)) blocked++;
       }
       lit[j] = 1 - blocked / rays.length;
+      if (j % BAKE_SLICE.corners === BAKE_SLICE.corners - 1) yield;
     }
+    yield;
     for (let i = 0; i < P.length; i += 9) {
       const ux = P[i + 3] - P[i], uy = P[i + 4] - P[i + 1], uz = P[i + 5] - P[i + 2];
       const vx = P[i + 6] - P[i], vy = P[i + 7] - P[i + 1], vz = P[i + 8] - P[i + 2];
@@ -336,7 +354,6 @@ export class Form {
         this.col[i + c] *= 1 - dark; this.col[i + c + 1] *= 1 - dark * 0.9; this.col[i + c + 2] *= 1 - dark * 0.7;
       }
     }
-    return this;
   }
 
   /**
@@ -344,6 +361,15 @@ export class Form {
    * soft-edged picture `texel` units to the dot.
    */
   castMap(o: { sun?: V3; y?: number; texel?: number; blur?: number } = {}): CastMap {
+    const slices = this.castMapSlices(o);
+    for (;;) {
+      const step = slices.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  /** `castMap` as work that can be left off and taken up again; the picture is what it returns at its end. */
+  *castMapSlices(o: { sun?: V3; y?: number; texel?: number; blur?: number } = {}): Generator<void, CastMap, void> {
     const sun = norm(o.sun ?? SUN), y = o.y ?? 0, texel = o.texel ?? 1, blur = o.blur ?? 2;
     const P = this.pos;
     const n = P.length / 3;
@@ -359,6 +385,9 @@ export class Form {
     x0 -= pad * texel; z0 -= pad * texel;
     const w = Math.max(1, Math.min(2048, Math.ceil((x1 - x0) / texel) + pad)), h = Math.max(1, Math.min(2048, Math.ceil((z1 - z0) / texel) + pad));
     let a = new Float32Array(w * h);
+    yield;
+    // Dots looked at since the work was last left off: a face may cover a few of them or many thousands.
+    let dots = 0;
     for (let i = 0; i < n; i += 3) {
       const ax = (q[i * 2] - x0) / texel, az = (q[i * 2 + 1] - z0) / texel;
       const bx = (q[i * 2 + 2] - x0) / texel, bz = (q[i * 2 + 3] - z0) / texel;
@@ -367,6 +396,8 @@ export class Form {
       if (Math.abs(area) < 1e-9) continue;
       const u0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), u1 = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx)));
       const v0 = Math.max(0, Math.floor(Math.min(az, bz, cz))), v1 = Math.min(h - 1, Math.ceil(Math.max(az, bz, cz)));
+      dots += (u1 - u0 + 1) * (v1 - v0 + 1) + 8;
+      if (dots > CAST_SLICE) { dots = 0; yield; }
       for (let v = v0; v <= v1; v++) {
         for (let u = u0; u <= u1; u++) {
           const px = u + 0.5, pz = v + 0.5;
@@ -379,8 +410,10 @@ export class Form {
     }
     // Two passes of a box blur each way: a soft edge.
     for (let pass = 0; pass < 2 && blur > 0; pass++) {
+      yield;
       const t = new Float32Array(w * h);
       for (let v = 0; v < h; v++) {
+        if (v % CAST_ROWS === CAST_ROWS - 1) yield;
         let sum = 0;
         for (let u = -blur; u <= blur; u++) sum += a[v * w + Math.max(0, Math.min(w - 1, u))];
         for (let u = 0; u < w; u++) {
@@ -390,6 +423,7 @@ export class Form {
       }
       const r = new Float32Array(w * h);
       for (let u = 0; u < w; u++) {
+        if (u % CAST_ROWS === CAST_ROWS - 1) yield;
         let sum = 0;
         for (let v = -blur; v <= blur; v++) sum += t[Math.max(0, Math.min(h - 1, v)) * w + u];
         for (let v = 0; v < h; v++) {
@@ -399,6 +433,7 @@ export class Form {
       }
       a = r;
     }
+    yield;
     const data = new Uint8Array(w * h);
     for (let i = 0; i < data.length; i++) data[i] = Math.round(Math.max(0, Math.min(1, a[i])) * 255);
     return { data, w, h, x0, z0, texel, y };

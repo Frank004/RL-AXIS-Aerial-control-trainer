@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OFF, cellSteps, cullCells, type Cell } from './rings-cells.ts';
+import { drain, type Slices, type Step } from './rings-steps.ts';
+import { diagAsked } from '../diag.ts';
 import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
@@ -74,7 +76,9 @@ interface Segment {
   beaconMesh: THREE.Mesh | null;
   beaconHalo: THREE.Mesh | null;
   /** Build steps still to run, in order; empty once the segment is complete. */
-  steps: (() => void)[];
+  steps: Step[];
+  /** A long step that is part done: the rest of its work. */
+  running: Slices | null;
   /** Its scenery in cells, each left out when it cannot be seen (rings-cells.ts). */
   cells: Cell[];
   /** The Gauntlet's moving hazards in this level, if it has any pieces. */
@@ -105,10 +109,22 @@ const PARTICLE_HEIGHT = 95;
 
 /** Rings built per step when a level is prepared in the background, so no frame builds a whole level. */
 const RING_BATCH = 6;
-/** Build steps run per frame for a level prepared in the background. */
-const STEPS_PER_FRAME = 1;
-/** On Endless, the next level is prepared once the car is this many rings from the gold one. */
-const PREPARE_AHEAD_RINGS = 3;
+/**
+ * Time a frame may spend making a level in the background (ms). The work comes in steps and the long steps in
+ * slices: a frame does as many as fit in this, and always one, so short work is soon done and long work never
+ * holds a frame up for long. A phone is several times slower than a desktop at this work: the time is what is
+ * fixed, not how much gets done in it.
+ */
+export const BUILD_BUDGET_MS = 4;
+/** How much more of a frame the work may have as the car closes on the level being made: two rings off, one, and waiting on its pad. */
+const HURRY = { two: 1.5, one: 2.5, pad: 4, back: 2 };
+/**
+ * On Endless, the next level is prepared once the car is this many rings from the gold one. The Gauntlet's
+ * scenery is some ten times the work of a generated map's (half a second of it on a fast desktop, and a phone
+ * is several times slower): at a few milliseconds a frame it needs the time the car takes over a dozen rings
+ * at full speed.
+ */
+const PREPARE_AHEAD_RINGS = { gauntlet: 12, other: 3 };
 
 /** The boost walls' colour: the HUD's amber, the colour of the boost bar and the flame. */
 const BOOST_WALL_COLOR = 0xffb238;
@@ -184,7 +200,12 @@ const RL_CAM = {
   teleportSq: 225,
 } as const;
 
-/** Frees what a scene object owns on the GPU, leaving the models cached for the session (`userData.shared`). */
+/**
+ * Frees what a scene object owns on the GPU, leaving the models cached for the session (`userData.shared`).
+ * All of it in the one frame: a frame that frees anything pays for it in its drawing, about the same for one
+ * buffer as for hundreds, so a level left behind is not freed a share a frame (measured: that cost a dozen
+ * slow frames for the one).
+ */
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((o) => {
     if (o instanceof THREE.InstancedMesh) o.dispose(); // frees the per-instance buffers
@@ -245,6 +266,12 @@ export class RingsWorld {
   private landscape = true;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
+  /** Time a frame may give to a level being made in the background (ms); at 0 it is one whole step a frame, however long. */
+  buildBudgetMs = BUILD_BUDGET_MS;
+  /** The clock that time is read from. */
+  clock: () => number = () => performance.now();
+  /** Whether this frame did some of the work of making a level. */
+  private built = false;
   private camPos = new THREE.Vector3(0, 26, -24);
   private readonly ahead = new THREE.Vector3();
   private camLook = new THREE.Vector3(0, 22, 20);
@@ -314,6 +341,7 @@ export class RingsWorld {
     this.particles.frustumCulled = false;
 
     this.contact.visible = false;
+    this.levelGroup.name = 'rings-levels';
     this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact);
     this.scene.add(this.root);
   }
@@ -346,7 +374,10 @@ export class RingsWorld {
       if (Array.isArray(gm)) gm.forEach((m) => m.dispose());
       else gm.dispose();
     }
-    const grid = new THREE.GridHelper(2400, 96, th.gridMain, th.gridSub);
+    // One colour for every line. The grid follows the car in steps of a cell, which no one sees while its lines are
+    // all alike: the helper's two centre lines in a colour of their own (`gridMain`) made a cross that hopped a
+    // cell at a time under the car.
+    const grid = new THREE.GridHelper(2400, 96, th.gridSub, th.gridSub);
     grid.position.y = RING_GEOM.waterY + 0.08;
     const gmat = grid.material as THREE.Material;
     gmat.transparent = true;
@@ -423,7 +454,7 @@ export class RingsWorld {
     let complete = 0;
     for (const s of this.segments.values()) {
       levels.push(s.level.number);
-      if (!s.steps.length) complete++;
+      if (!s.steps.length && !s.running) complete++;
     }
     return { levels: levels.sort((a, b) => a - b), complete, pads: this.pads.size };
   }
@@ -505,13 +536,31 @@ export class RingsWorld {
       seg = this.makeSegment(key, level, at < 0 ? null : { before: course[at - 1], after: course[at + 1] });
       this.segments.set(key, seg);
     }
-    if (immediate) while (seg.steps.length) this.runStep(seg);
+    if (immediate) while (seg.steps.length || seg.running) this.runStep(seg);
     return seg;
   }
 
+  /** One whole step of a segment's work, to its end: what is left of a long step that is part done, or else the next step. */
   private runStep(seg: Segment): void {
-    const step = seg.steps.shift();
-    if (step) step();
+    this.built = true;
+    if (seg.running) { drain(seg.running); seg.running = null; return; }
+    const slices = seg.steps.shift()?.();
+    if (slices) drain(slices);
+  }
+
+  /** Some of a segment's work, for a level made in the background: as much as fits in `budget` ms and always one slice. With no budget, one whole step. */
+  private advance(seg: Segment, budget: number): void {
+    if (!seg.steps.length && !seg.running) return;
+    if (!(budget > 0)) { this.runStep(seg); return; }
+    this.built = true;
+    const until = this.clock() + budget;
+    do {
+      if (seg.running) {
+        if (seg.running.next().done) seg.running = null;
+      } else {
+        seg.running = seg.steps.shift()?.() ?? null;
+      }
+    } while ((seg.steps.length || seg.running) && this.clock() < until);
   }
 
   /** A segment with its group in the scene and every build step queued, none run. */
@@ -520,13 +569,14 @@ export class RingsWorld {
     const seg: Segment = {
       key,
       level,
-      group: new THREE.Group(),
+      group: Object.assign(new THREE.Group(), { name: 'level-' + level.number }),
       ringBundles: [],
       occluders: [],
       beaconMesh: null,
       beaconHalo: null,
       pieces: null,
       steps: [],
+      running: null,
       cells: [],
     };
     this.levelGroup.add(seg.group);
@@ -561,6 +611,7 @@ export class RingsWorld {
     // The scenery is put in cells, a batch a step, before anything else is built: the obstacles stay whole,
     // the camera hides those one by one.
     seg.steps.push(() => {
+      if (diagAsked() === 'nocells') return; // looking into a report: the scenery left whole, as before cells
       const keep = new Set(seg.occluders.map((o) => o.obj));
       seg.steps.unshift(...cellSteps(seg.group, scenery, keep, seg.cells), () => this.dress(seg.group));
     });
@@ -806,6 +857,7 @@ export class RingsWorld {
    * gets. Returns the current level's segment.
    */
   private syncSegments(sim: RingsSim): Segment {
+    this.built = false;
     const route = sim.route;
     const lvl = sim.currentLevel;
     const curKey = RingsWorld.keyOf(route, lvl);
@@ -820,16 +872,24 @@ export class RingsWorld {
     }
 
     const cur = this.ensureSegment(route, lvl, true, sim.course);
+    cur.group.visible = true;
+    this.showPads(lvl, true, null);
     const keep = new Set([curKey]);
 
     const next = sim.level < sim.course.length ? sim.course[sim.level] : null;
     if (next) {
       const nextKey = RingsWorld.keyOf(route, next);
-      const due = sim.awaitingPad || sim.ringIndex >= lvl.rings.length - PREPARE_AHEAD_RINGS;
+      const due = sim.awaitingPad || sim.ringIndex >= lvl.rings.length - (next.mapId === 'gauntlet' ? PREPARE_AHEAD_RINGS.gauntlet : PREPARE_AHEAD_RINGS.other);
       if (due || this.segments.has(nextKey)) {
         keep.add(nextKey);
         const seg = this.ensureSegment(route, next, false, sim.course);
-        for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
+        // It has to be whole when the car lands on its pad: the nearer the car, the more of a frame it gets.
+        const left = lvl.rings.length - sim.ringIndex;
+        this.advance(seg, this.buildBudgetMs * (sim.awaitingPad ? HURRY.pad : left <= 1 ? HURRY.one : left <= 2 ? HURRY.two : 1));
+        // Made early where it is a lot of work, but shown where it always was: two levels' scenery drawn over a
+        // dozen rings is not free, and nothing of the next level is solid before the car is on its pad.
+        seg.group.visible = sim.awaitingPad || left <= PREPARE_AHEAD_RINGS.other;
+        this.showPads(next, seg.group.visible, lvl);
       }
     }
 
@@ -843,12 +903,21 @@ export class RingsWorld {
       if (leaving) {
         keep.add(prevKey);
         const seg = this.ensureSegment(route, prev, false, sim.course);
-        for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
+        this.advance(seg, this.buildBudgetMs * HURRY.back);
       }
     }
 
     for (const key of this.segments.keys()) if (!keep.has(key)) this.dropSegment(key);
     return cur;
+  }
+
+  /** Shows or hides the pads a level stands on, but for those it shares with the level `but`. */
+  private showPads(level: RingsLevel, on: boolean, but: RingsLevel | null): void {
+    for (const plat of level.platforms) {
+      if (but?.platforms.includes(plat)) continue;
+      const pad = this.pads.get(plat);
+      if (pad) pad.group.visible = on;
+    }
   }
 
   /** Colours a segment's rings for the active ring index: before it passed, after it upcoming. */
@@ -985,7 +1054,7 @@ export class RingsWorld {
     dtSec = 1 / 60,
     cam: RingsCamSettings = RL_CAM_DEFAULT,
     stick: { x: number; y: number } = { x: 0, y: 0 },
-  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number } {
+  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number; building: boolean } {
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
@@ -1271,6 +1340,7 @@ export class RingsWorld {
       camPos: [this.camPos.x, this.camPos.y, this.camPos.z],
       camLook: [this.camLook.x, this.camLook.y, this.camLook.z],
       fov,
+      building: this.built,
     };
   }
 

@@ -65,3 +65,25 @@ export class DynamicResolution {
     this.avg = 16.7; // judge the new resolution on its own frames
   }
 }
+
+/**
+ * The lighter drawing a struggling machine falls back to, once its resolution is at the lowest steps. It
+ * changes how the floor and the scenery look, so it must not come and go in the middle of a flight: once
+ * on, it stays on while something is played, however the resolution climbs back, and is looked at afresh
+ * when nothing is (a menu, a summary).
+ */
+export class LowDetail {
+  /** Resolution at or under this share of the full one is where the lighter drawing starts. */
+  static readonly SCALE = 0.6;
+  private on = false;
+
+  get low(): boolean {
+    return this.on;
+  }
+
+  /** Feed the resolution of the frame, and whether nothing is being played in it. */
+  update(scale: number, resting: boolean): void {
+    if (scale <= LowDetail.SCALE) this.on = true;
+    else if (resting) this.on = false;
+  }
+}

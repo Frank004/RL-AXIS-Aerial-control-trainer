@@ -30,7 +30,11 @@ export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
 /** A finished course, as the summary shows it. */
 export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; route: RingsRoute; ranked: boolean; isNewBest: boolean }
 /** Where the car and the camera are this frame. */
-export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number }
+export interface RingsFrame {
+  playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number;
+  /** This frame did some of the work of making a level: it took longer than drawing alone would. */
+  building?: boolean;
+}
 /** What the driving controls read this frame. */
 /**
  * The engine in the air with the gas held (this game's values, from the owner's ear for the real

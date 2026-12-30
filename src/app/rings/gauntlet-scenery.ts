@@ -4,7 +4,8 @@ import { sampleSurface } from '../../core/rings/surfaces.ts';
 import type { Vec3 } from '../../core/math.ts';
 import { Form, formMaterial, shadowMesh } from './gauntlet-forms.ts';
 import { gauntletLand, gauntletSet, type Site } from './gauntlet-kit.ts';
-import { land, wayOf, type Beside } from './gauntlet-land.ts';
+import { landSlices, wayOf, type Beside } from './gauntlet-land.ts';
+import { runWhole, type Slices, type Step } from './rings-steps.ts';
 
 export type { Beside };
 import { worldAt, type GauntletWorldId } from './gauntlet-worlds.ts';
@@ -49,7 +50,7 @@ interface Chunk { form: Form; placed: Placed }
  * piece. Across the end of a world's last level the next world's sets take over, a few at a time.
  */
 export function buildGauntletScenery(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): void {
-  for (const step of gauntletScenerySteps(level, target, beside)) step();
+  for (const step of gauntletScenerySteps(level, target, beside)) runWhole(step);
 }
 
 /**
@@ -57,11 +58,11 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group, bes
  * level that is made ready while the car is still flying the one before it: first the sets, then
  * each stretch's land, then each stretch's painted light and its meshes.
  */
-export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
+export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): Step[] {
   const rings = level.rings;
   const n = rings.length;
   if (n < 2) return [];
-  const steps: (() => void)[] = [];
+  const steps: Step[] = [];
   const way0 = wayOf(level, beside);
   const joined = [way0.before, way0.after].filter((l): l is RingsLevel => !!l);
 
@@ -147,7 +148,7 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
     };
   };
 
-  steps.push(() => {
+  steps.push(function* (): Slices {
     let station = 0;
     for (let i = 1; i < n - 1; i += STEP, station++) {
       const progress = i / (n - 1);
@@ -155,12 +156,14 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
       const set = gauntletSet(worldAt(level.number, progress, roll).id);
       const nearSide = station % 2 ? 1 : -1;
       // Every fifth site is open water close by; the far side and the sky still have something.
-      if (station % 5 !== 3) set.near(site(i, nearSide, 0));
-      if (hash(level.number, i, 2) < 0.7) set.mid(site(i, -nearSide, 1));
-      if (station % 4 === 1) { set.far(site(i, 1, 2)); set.far(site(i, -1, 3)); }
-      if (station % 3 === 1) set.crossing(site(i, nearSide, 4));
-      if (station % 2 === 0) set.under(site(i, nearSide, 5));
+      // Each set is a slice of the work: a site with all its sets at once is too long for one frame.
+      if (station % 5 !== 3) { set.near(site(i, nearSide, 0)); yield; }
+      if (hash(level.number, i, 2) < 0.7) { set.mid(site(i, -nearSide, 1)); yield; }
+      if (station % 4 === 1) { set.far(site(i, 1, 2)); yield; set.far(site(i, -1, 3)); yield; }
+      if (station % 3 === 1) { set.crossing(site(i, nearSide, 4)); yield; }
+      if (station % 2 === 0) { set.under(site(i, nearSide, 5)); yield; }
       set.sky(site(i, station % 3 ? nearSide : -nearSide, 6));
+      yield;
     }
 
     // What each pad stands on. The column is narrower than the pad, so a car that drives off the edge
@@ -190,20 +193,22 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
       }
       return top;
     };
-    level.platforms.forEach((p, k) => {
+    for (let k = 0; k < level.platforms.length; k++) {
+      if (k) yield;
+      const p = level.platforms[k];
       const H = p.surfaceY - PLATFORM_GEOM.thickness;
       const R = Math.min(p.halfWidth, p.halfLength) * 0.78;
-      if (H < 12) return;
+      if (H < 12) continue;
       let nearest = 0, best = Infinity;
       rings.forEach((r, j) => { const d = Math.hypot(r.center[0] - p.center[0], r.center[2] - p.center[2]); if (d < best) { best = d; nearest = j; } });
       const id = worldAt(level.number, nearest / (n - 1), 0.5).id;
       // The widest the column gets, and the patch of ground spread on the floor round its foot.
       const [x, , z] = p.center;
-      if (columnTop(x, z, Math.min(R * 0.6, 13) * 2.6, 9, true) < 9) return;
+      if (columnTop(x, z, Math.min(R * 0.6, 13) * 2.6, 9, true) < 9) continue;
       const top = columnTop(x, z, R * 0.75, H, false);
-      if (top < Math.min(H, SUPPORT_MIN)) return;
+      if (top < Math.min(H, SUPPORT_MIN)) continue;
       gauntletSet(id).support(chunkOf(nearest).form, [x, RING_GEOM.waterY, z], R, top, level.number * 31 + k);
-    });
+    }
   });
 
   // The land beside the course, a stretch of rings at a time, each stretch in the world it lies in. It is left out of
@@ -221,7 +226,7 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
   const lie = beside ? 0 : level.number;
   const worldOfStretch = (j: number): string => worldAt(level.number, (j + 0.5) / (n - 1), 0.5).id;
   const grounds: (Form | undefined)[] = [];
-  for (let k = 0; k * CHUNK < n - 1; k++) steps.push(() => {
+  for (let k = 0; k * CHUNK < n - 1; k++) steps.push(function* (): Slices {
     const chunk = chunkOf(k * CHUNK);
     const mine = (j: number): boolean => j >= 0 && Math.floor(j / CHUNK) === k;
     const ids = new Set<string>();
@@ -233,7 +238,7 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
         if (!list) { list = { model, dressing: false, at: [] }; chunk.placed.set(model.uuid, list); }
         list.at.push(m);
       };
-      land(grounds[k]!, line, gauntletLand(id as GauntletWorldId), lie, RING_GEOM.waterY, put, (j) => { const own = stretchOf(j); return mine(own) && worldOfStretch(own) === id; }, blocks);
+      yield* landSlices(grounds[k]!, line, gauntletLand(id as GauntletWorldId), lie, RING_GEOM.waterY, put, (j) => { const own = stretchOf(j); return mine(own) && worldOfStretch(own) === id; }, blocks);
     }
   });
 
@@ -248,16 +253,20 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
       target.add(inst);
     }
   };
-  for (let k = 0; k * CHUNK < n - 1; k++) steps.push(() => {
+  for (let k = 0; k * CHUNK < n - 1; k++) steps.push(function* (): Slices {
     const chunk = chunks[k];
     if (!chunk) return;
     const ground = grounds[k];
-    if (ground?.triangles) target.add(new THREE.Mesh(ground.build(), material));
+    if (ground?.triangles) { target.add(new THREE.Mesh(ground.build(), material)); yield; }
     if (chunk.form.triangles) {
       // Light is painted into the colours once, and the shadow on the floor is one flat picture.
-      chunk.form.bake({ cell: 2, floor: RING_GEOM.waterY });
-      target.add(shadowMesh(chunk.form.castMap({ y: RING_GEOM.waterY, texel: 2, blur: 1 }), 0x061208, 0.4));
+      yield* chunk.form.bakeSlices({ cell: 2, floor: RING_GEOM.waterY });
+      const cast = yield* chunk.form.castMapSlices({ y: RING_GEOM.waterY, texel: 2, blur: 1 });
+      yield;
+      target.add(shadowMesh(cast, 0x061208, 0.4));
+      yield;
       target.add(new THREE.Mesh(chunk.form.build(), material));
+      yield;
     }
     instance(chunk.placed);
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CELL, OFF, cellSteps, cullCells, type Cell } from '../src/app/rings/rings-cells.ts';
+import { runWhole } from '../src/app/rings/rings-steps.ts';
 import { buildWorldObstacles, buildWorldScenery } from '../src/app/rings/rings-themes.ts';
 import { getRingsCourse, type RingsMapId } from '../src/core/rings/index.ts';
 
@@ -67,7 +68,7 @@ describe('scenery in cells', () => {
       const whole = new Map<THREE.BufferGeometry, number>();
       for (const o of group.children) if (o instanceof THREE.InstancedMesh) whole.set(o.geometry, (whole.get(o.geometry) ?? 0) + 1);
       const cells: Cell[] = [];
-      for (const step of cellSteps(group, 0, keep, cells)) step();
+      for (const step of cellSteps(group, 0, keep, cells)) runWhole(step);
       const after = tally(group);
 
       expect([...after.keys()].sort()).toEqual([...before.keys()].sort());

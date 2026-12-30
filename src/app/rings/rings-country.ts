@@ -4,7 +4,8 @@ import { mix, rgb, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, formMaterial, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, type ChunkLook } from './gauntlet-meadow.ts';
 import type { WoodsLook } from './gauntlet-grove.ts';
-import { farModel, farPalm, farPine, farRound, land, wayOf, type Beside, type LandLook } from './gauntlet-land.ts';
+import { farModel, farPalm, farPine, farRound, landSlices, wayOf, type Beside, type LandLook } from './gauntlet-land.ts';
+import { drain, type Slices } from './rings-steps.ts';
 
 /**
  * The country round a generated level: some way out from its rings the ground rises out of the
@@ -157,6 +158,11 @@ const looks = new Map<GeneratedMap, LandLook>();
 
 /** Adds the country round `level` to `target`: one mesh of ground and one draw for each kind of thing that grows on it. */
 export function buildCountry(level: RingsLevel, target: THREE.Group, beside: Beside | null): void {
+  drain(countrySlices(level, target, beside));
+}
+
+/** `buildCountry` as work that can be left off and taken up again. */
+export function* countrySlices(level: RingsLevel, target: THREE.Group, beside: Beside | null): Slices {
   if (level.mapId === 'gauntlet' || level.rings.length < 2) return;
   let look = looks.get(level.mapId);
   if (!look) { look = countryOf(level.mapId); looks.set(level.mapId, look); }
@@ -183,10 +189,13 @@ export function buildCountry(level: RingsLevel, target: THREE.Group, beside: Bes
     list.push(m);
   };
   // Joined levels share one lie of the land, or theirs would not meet; a level on its own has its own.
-  land(form, way.line, look, beside ? 0 : level.number, RING_GEOM.waterY, put, (j) => way.stretchOf(j) >= 0, blocks);
+  yield;
+  yield* landSlices(form, way.line, look, beside ? 0 : level.number, RING_GEOM.waterY, put, (j) => way.stretchOf(j) >= 0, blocks);
   if (!form.triangles) return;
+  yield;
   const material = formMaterial();
   target.add(new THREE.Mesh(form.build(), material));
+  yield;
   for (const [model, at] of placed) {
     const inst = new THREE.InstancedMesh(model, material, at.length);
     at.forEach((m, i) => inst.setMatrixAt(i, m));

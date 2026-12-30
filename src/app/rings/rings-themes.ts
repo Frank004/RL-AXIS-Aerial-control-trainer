@@ -3,7 +3,8 @@ import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../
 import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, TRUNK_HEAD, ropePoint, worldKit, type PropModel, type RopeSpan } from './rings-props.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
-import { buildCountry } from './rings-country.ts';
+import { countrySlices } from './rings-country.ts';
+import { runWhole, type Slices, type Step } from './rings-steps.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -380,7 +381,7 @@ export function ropeWays(levels: readonly RingsLevel[]): { from: readonly number
  * Ropes strung from one hanging thing of the level to another near it, all in one draw. A rope is not
  * solid, so one that would hang in a car's way (`ropeWays`, this level's or a joined level's) is left out.
  */
-function addRopes(level: RingsLevel, make: (spans: readonly RopeSpan[]) => THREE.BufferGeometry, material: THREE.Material, target: THREE.Group, beside: Beside | null): void {
+function* ropeSlices(level: RingsLevel, make: (spans: readonly RopeSpan[]) => THREE.BufferGeometry, material: THREE.Material, target: THREE.Group, beside: Beside | null): Slices {
   const holds = [
     ...level.props.filter((p) => p.hanging).map((p) => p.pos),
     ...level.obstacles.filter((ob) => ob.hanging).map((ob) => ob.base),
@@ -391,6 +392,8 @@ function addRopes(level: RingsLevel, make: (spans: readonly RopeSpan[]) => THREE
   const held = holds.map(() => 0);
   const spans: RopeSpan[] = [];
   for (let i = 0; i < holds.length && spans.length < ROPE.most; i++) {
+    // Each hold's ropes are tried against every way through the level: a few holds a slice.
+    if (i % 3 === 2) yield;
     const a = holds[i];
     const near = holds
       .map((b, j) => ({ j, d: Math.hypot(b[0] - a[0], b[2] - a[2]) }))
@@ -414,6 +417,7 @@ function addRopes(level: RingsLevel, make: (spans: readonly RopeSpan[]) => THREE
     }
   }
   if (!spans.length) return;
+  yield;
   const mesh = new THREE.Mesh(make(spans), material);
   mesh.name = ROPES;
   target.add(mesh);
@@ -426,22 +430,22 @@ function addRopes(level: RingsLevel, make: (spans: readonly RopeSpan[]) => THREE
  * one on the Endless route (null on a course), for scenery that reaches as far as their rings.
  */
 export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): void {
-  for (const step of worldScenerySteps(level, target, beside)) step();
+  for (const step of worldScenerySteps(level, target, beside)) runWhole(step);
 }
 
 /** `buildWorldScenery` a piece at a time, for a level made ready over several frames: the Gauntlet's is too much work for one. */
-export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
+export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): Step[] {
   return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [
     () => generatedScenery(level, target, beside),
-    () => {
+    function* (): Slices {
       // The country is landscape: the player may turn it off (`RingsWorld.setLandscape`).
       const from = target.children.length;
-      buildCountry(level, target, beside);
+      yield* countrySlices(level, target, beside);
       for (const o of target.children.slice(from)) o.userData[LANDSCAPE] = true;
     },
-    () => {
+    function* (): Slices {
       const kit = worldKit(level.mapId);
-      if (kit.ropes) addRopes(level, kit.ropes, kit.material, target, beside);
+      if (kit.ropes) yield* ropeSlices(level, kit.ropes, kit.material, target, beside);
     },
   ];
 }
