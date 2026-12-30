@@ -14,22 +14,22 @@ import type { RingsMapId } from '../../core/rings/index.ts';
  * radius and Y by its height, so nothing may reach past radius 1.
  */
 
-type V3 = [number, number, number];
-type RGB = [number, number, number];
+export type V3 = [number, number, number];
+export type RGB = [number, number, number];
 
 const scratchColor = new THREE.Color();
 /** Hex colour to linear RGB (vertex colours are read as linear). */
-function rgb(hex: number): RGB {
+export function rgb(hex: number): RGB {
   scratchColor.setHex(hex);
   return [scratchColor.r, scratchColor.g, scratchColor.b];
 }
-function mix(a: RGB, b: RGB, t: number): RGB {
+export function mix(a: RGB, b: RGB, t: number): RGB {
   const k = Math.max(0, Math.min(1, t));
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
 /** Deterministic generator (mulberry32): the same seed always builds the same model. */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -47,7 +47,7 @@ function hash3(x: number, y: number, z: number): number {
 }
 
 /** Flat-shaded triangle list with one colour per face. */
-class Soup {
+export class Soup {
   private pos: number[] = [];
   private col: number[] = [];
   /** Brightness spread between neighbouring faces: gives the hand-cut facet look. */
@@ -101,7 +101,7 @@ class Soup {
   }
 }
 
-interface FrustumOpts {
+export interface FrustumOpts {
   /** Colour of the flat end at p1, or omit to leave it open. */
   capTop?: RGB;
   /** A pointed end past p1: how far it reaches and its colour. */
@@ -113,7 +113,7 @@ interface FrustumOpts {
 }
 
 /** A tapered n-sided prism from p0 to p1: trunks, branches, crystals, basalt columns, slabs. */
-function frustum(s: Soup, p0: V3, p1: V3, r0: number, r1: number, n: number, color: RGB | ((k: number) => RGB), o: FrustumOpts = {}): void {
+export function frustum(s: Soup, p0: V3, p1: V3, r0: number, r1: number, n: number, color: RGB | ((k: number) => RGB), o: FrustumOpts = {}): void {
   const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
   const len = Math.hypot(ax, ay, az) || 1;
   const a: V3 = [ax / len, ay / len, az / len];
@@ -154,7 +154,7 @@ function frustum(s: Soup, p0: V3, p1: V3, r0: number, r1: number, n: number, col
 }
 
 /** Corner multipliers for an irregular outline. */
-function outline(r: () => number, n: number, amount: number): number[] {
+export function outline(r: () => number, n: number, amount: number): number[] {
   const out: number[] = [];
   for (let k = 0; k < n; k++) out.push(1 - amount + r() * amount * 2);
   return out;
@@ -163,7 +163,7 @@ function outline(r: () => number, n: number, amount: number): number[] {
 const ICO = [0, 1].map((d) => Array.from(new THREE.IcosahedronGeometry(1, d).getAttribute('position').array as Float32Array));
 
 /** A faceted lump: boulders, bushes, tree crowns, snow mounds. `floor` clips its underside flat. */
-function blob(s: Soup, c: V3, rad: V3, detail: 0 | 1, seed: number, jitter: number, color: (ny: number) => RGB, floor = -Infinity): void {
+export function blob(s: Soup, c: V3, rad: V3, detail: 0 | 1, seed: number, jitter: number, color: (ny: number) => RGB, floor = -Infinity): void {
   const src = ICO[detail];
   const pt = (i: number): V3 => {
     const x = src[i], y = src[i + 1], z = src[i + 2];
@@ -279,7 +279,7 @@ function skirt(s: Soup, c: V3, r: number, h: number, n: number, top: RGB, hem: R
   }
 }
 
-function pine(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, pal: { trunk: RGB; lo: RGB; hi: RGB }): void {
+export function pine(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, pal: { trunk: RGB; lo: RGB; hi: RGB }): void {
   frustum(s, [x, y - 0.02, z], [x, y + h * 0.32, z], rad * 0.2, rad * 0.11, 5, pal.trunk);
   const tiers = h > 0.62 ? 4 : 3;
   const turn = r() * 6.28;
@@ -294,7 +294,7 @@ function pine(s: Soup, r: () => number, x: number, y: number, z: number, h: numb
 }
 
 /** A round-crowned tree: forked trunk carrying a few faceted crowns. */
-function broadleaf(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, pal: { trunk: RGB; lo: RGB; hi: RGB }, seed: number): void {
+export function broadleaf(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, pal: { trunk: RGB; lo: RGB; hi: RGB }, seed: number): void {
   const lean = (r() - 0.5) * rad * 0.5;
   const fork: V3 = [x + lean, y + h * 0.42, z + (r() - 0.5) * rad * 0.3];
   frustum(s, [x, y - 0.02, z], fork, rad * 0.17, rad * 0.11, 6, pal.trunk);
@@ -311,7 +311,7 @@ function broadleaf(s: Soup, r: () => number, x: number, y: number, z: number, h:
 }
 
 /** A palm: ringed trunk that bends as it rises, and a crown of creased, drooping fronds. */
-function palm(s: Soup, r: () => number, x: number, y: number, z: number, h: number, pal: { trunk: RGB; trunkDark: RGB; lo: RGB; hi: RGB }): void {
+export function palm(s: Soup, r: () => number, x: number, y: number, z: number, h: number, pal: { trunk: RGB; trunkDark: RGB; lo: RGB; hi: RGB }): void {
   const dir = r() * 6.28, bend = 0.1 + r() * 0.14;
   const segs = 6;
   const at = (t: number): V3 => [x + Math.cos(dir) * bend * t * t, y + h * t, z + Math.sin(dir) * bend * t * t];
@@ -365,7 +365,7 @@ function deadTree(s: Soup, r: () => number, x: number, y: number, z: number, h: 
   }
 }
 
-function grassTuft(s: Soup, r: () => number, x: number, y: number, z: number, h: number, w: number, col: RGB): void {
+export function grassTuft(s: Soup, r: () => number, x: number, y: number, z: number, h: number, w: number, col: RGB): void {
   for (let i = 0; i < 4; i++) {
     const ang = r() * 6.28, lean = w * (0.6 + r());
     const tipP: V3 = [x + Math.cos(ang) * lean, y + h * (0.6 + r() * 0.4), z + Math.sin(ang) * lean];
