@@ -2,7 +2,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildCar, CAR_KINDS } from '../src/app/cars.ts';
-import { bakeOcclusion, packGeometry } from './bake-ao.ts';
+import { bakeOcclusion, dropBuried, packGeometry } from './bake-ao.ts';
 
 // GLTFExporter's binary path uses the browser FileReader; give Node a minimal one.
 (globalThis as any).FileReader = class {
@@ -19,6 +19,7 @@ console.warn = (...a: unknown[]) => { if (!String(a[0]).includes('normalized nor
 mkdirSync(new URL('../public/models/', import.meta.url), { recursive: true });
 for (const kind of CAR_KINDS) {
   const car = buildCar(kind);
+  dropBuried(car);
   bakeOcclusion(car);
   packGeometry(car);
   const glb = (await new GLTFExporter().parseAsync(car, { binary: true })) as ArrayBuffer;

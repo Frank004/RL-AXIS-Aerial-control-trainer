@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
-import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, joinEdges, joinShape } from './car-assembly.ts';
+import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, coarseShape, joinEdges, joinShape } from './car-assembly.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { installGrade } from './grade.ts';
 import { installPerfProbe } from './perf-probe.ts';
@@ -26,6 +26,8 @@ const KEY_DISTANCE = 20;
 const SHADOW_HALF = 2.9;
 /** Layer of the shapes only the shadow pass draws. */
 const SHADOW_LAYER = 1;
+/** Grid the shadow's stand-in car is snapped to: finer than the blur. */
+const SHADOW_CELL = 0.09;
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
 /** Fine mechanical details and internal wheel parts skip wireframe edge overlays and the silhouette hull. */
@@ -78,7 +80,8 @@ export class Scene3D {
   private solidMats: THREE.Material[] = [];
   private solidAmount = 0;
   private ghostLine = new THREE.LineBasicMaterial({ color: COLORS.ghost });
-  private ghostFill = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  /** One pass for both sides: with a single flat colour the order they blend in makes no difference. */
+  private ghostFill = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   private ghostMark = new THREE.MeshBasicMaterial({ color: COLORS.ghost, transparent: true, opacity: 0.9 });
   /** The ghost's nose arrow keeps its own red in every tint, so the front is never in doubt. */
   private noseMark = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
@@ -86,7 +89,7 @@ export class Scene3D {
   private path: THREE.Line;
   /** Safe zone: a see-through box at the player's position, turned to the target pose. */
   private zone = new THREE.Group();
-  private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
+  private zoneFill = new THREE.MeshBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   private zoneLine = new THREE.LineBasicMaterial({ color: ZONE.out, transparent: true, opacity: 0.45 });
   private halfExtents = {} as Record<CarKind, THREE.Vector3>;
   /** Middle of the model, off the point it turns about. */
@@ -113,6 +116,7 @@ export class Scene3D {
   /** Outline on the player's car: green inside the safe zone, red on a miss. */
   private playerLine = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
+  private casterMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private hulls = {} as Record<CarKind, THREE.Object3D>;
   private key = new THREE.DirectionalLight(0xffffff, 2.2);
   private outline: ZoneState = 'out';
@@ -315,8 +319,8 @@ export class Scene3D {
     const hull = new THREE.Mesh(shape, this.hullMat);
     hull.position.copy(model.position);
     hull.scale.setScalar(1.028);
-    // The same shape at its true size casts the car's shadow: one draw, and no other camera sees it.
-    const caster = new THREE.Mesh(shape, this.hullMat);
+    // A coarse copy casts the car's shadow: one draw, and no other camera sees it.
+    const caster = new THREE.Mesh(coarseShape(shape, SHADOW_CELL), this.casterMat);
     caster.layers.set(SHADOW_LAYER);
     caster.castShadow = true;
     this.playerModels[kind].add(caster);
@@ -760,6 +764,17 @@ export class Scene3D {
     return Math.min(devicePixelRatio, 2);
   }
 
+  /**
+   * Stop or resume the cast shadow. Off, the map is not drawn and its matrix puts every point outside
+   * it, so the shaders skip the lookups. Nothing recompiles, so it can switch in the middle of a run.
+   */
+  private setShadow(on: boolean) {
+    const s = this.key.shadow;
+    if (s.autoUpdate === on) return;
+    s.autoUpdate = on;
+    if (!on) s.matrix.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1);
+  }
+
   render(views: View[]) {
     // Draw fewer pixels when frames run long, so slower graphics hardware keeps its frame rate.
     const now = performance.now();
@@ -767,6 +782,7 @@ export class Scene3D {
       this.renderer.setPixelRatio(Math.max(0.5, this.fullPixelRatio() * this.dynRes.scale));
     }
     this.lastRenderAt = now;
+    this.setShadow(this.dynRes.scale > 0.6); // a struggling machine spends what it has on the game
     this.updateFx();
     const r = this.renderer, pr = r.getPixelRatio();
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;

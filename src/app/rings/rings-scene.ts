@@ -36,6 +36,8 @@ interface RingMeshBundle {
   radius: number;
   isCheckpoint: boolean;
   visualState: 'none' | 'passed' | 'active' | 'upcoming';
+  /** Drawn in full detail right now. */
+  fine: boolean;
   /** The boost wall: a translucent disc across the opening with a bolt, shown with the boost tank on until the ring is passed. */
   wall: THREE.Group;
 }
@@ -59,10 +61,18 @@ interface Segment {
 interface PadEntry {
   group: THREE.Group;
   occluder: CameraOccluder | null;
+  deckMat: THREE.MeshStandardMaterial;
 }
 
 /** The car's height over its rest at which the contact patch is gone. */
 const CONTACT_FADE = 2.2;
+/** Segments around a ring up close; rings further off draw half. */
+const RING_SEGMENTS = 64;
+/** Rings drawn in full detail: the active one and this many after it. */
+const FINE_AHEAD = 1;
+/** The big surfaces are drawn after the other opaque things, so what those cover is never shaded. */
+const DECK_ORDER = 0.5;
+const FLOOR_ORDER = 0.6;
 const PARTICLE_COUNT = 140;
 const PARTICLE_SPAN = 180;
 const PARTICLE_HEIGHT = 95;
@@ -92,6 +102,30 @@ function makeBoltGeometry(): THREE.ShapeGeometry {
   const g = new THREE.ShapeGeometry(s);
   g.userData.shared = true;
   return g;
+}
+
+/**
+ * A torus with two levels of detail in one buffer: the whole mesh first in the index, then one that
+ * takes every second segment around the ring (and every `skip`-th around the tube). `setFine`
+ * chooses between them by moving the draw range, so a ring changes detail for free.
+ */
+function makeRingGeometry(radius: number, tube: number, around: number, skip: number): THREE.BufferGeometry {
+  const g = new THREE.TorusGeometry(radius, tube, around, RING_SEGMENTS);
+  const row = RING_SEGMENTS + 1, index: number[] = Array.from(g.index!.array);
+  const fine = index.length;
+  for (let j = 0; j < around; j += skip) for (let i = 0; i < RING_SEGMENTS; i += 2) {
+    const a = j * row + i, b = (j + skip) * row + i;
+    index.push(b, a, b + 2, a, a + 2, b + 2);
+  }
+  g.setIndex(index);
+  g.userData.fine = fine;
+  setFine(g, false);
+  return g;
+}
+function setFine(g: THREE.BufferGeometry, fine: boolean): void {
+  const n = g.userData.fine as number;
+  if (fine) g.setDrawRange(0, n);
+  else g.setDrawRange(n, g.index!.count - n);
 }
 
 /** A unit disc, scaled per ring to its opening. Shared by every ring. */
@@ -163,8 +197,8 @@ export class RingsWorld {
   /** The run spends boost: the rings show their boost walls. Read from the sim each frame. */
   private boostWalls = false;
   /** Translucent, drawn after the opaque world and never writing depth, so they cost no sorting trouble. */
-  private wallDiscMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
-  private wallBoltMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+  private wallDiscMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.16, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
+  private wallBoltMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.9, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
   /** Ambient occlusion under the car: a soft dark patch on the deck that fades as the car leaves it. */
   private contact = new THREE.Mesh(
     new THREE.PlaneGeometry(3.1, 5.4).rotateX(-Math.PI / 2),
@@ -242,6 +276,7 @@ export class RingsWorld {
       const plane = new THREE.Mesh(repeatUv(new THREE.PlaneGeometry(3600, 3600), 144, 144), this.floorMat);
       plane.rotation.x = -Math.PI / 2;
       plane.position.y = RING_GEOM.waterY;
+      plane.renderOrder = FLOOR_ORDER;
       this.floorGroup.add(plane);
     } else {
       this.floorMat.color.setHex(th.floorColor);
@@ -271,16 +306,24 @@ export class RingsWorld {
   }
 
   /**
-   * Sheds the purely decorative ground clutter. Called when dynamic resolution has already
+   * Sheds what is purely decorative: ground clutter, the roughness map on the big surfaces and the
+   * extra detail of the near rings. (Scene3D stops the cast shadow at the same point.) Called when dynamic resolution has already
    * fallen to its lowest steps, so a struggling machine spends what it has on the course.
    */
   setLowDetail(low: boolean): void {
     if (low === this.lowDetail) return;
     this.lowDetail = low;
+    this.setRoughnessMap(this.floorMat);
+    for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
     for (const seg of this.segments.values()) {
       const clutter = seg.group.getObjectByName(GROUND_CLUTTER);
       if (clutter) clutter.visible = !low;
     }
+  }
+
+  private setRoughnessMap(m: THREE.MeshStandardMaterial): void {
+    m.roughnessMap = this.lowDetail ? null : roughnessMap();
+    m.needsUpdate = true;
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
@@ -404,13 +447,13 @@ export class RingsWorld {
       roughness: 0.28,
       metalness: 0.22,
     });
-    const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 12, 48), outerMat);
+    const outer = new THREE.Mesh(makeRingGeometry(r.radius, tube, 16, 2), outerMat);
 
     const innerMat = new THREE.MeshBasicMaterial({
       color: r.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow,
     });
     const inner = new THREE.Mesh(
-      new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 48),
+      makeRingGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 1),
       innerMat,
     );
 
@@ -456,6 +499,7 @@ export class RingsWorld {
       radius: r.radius,
       isCheckpoint: r.isCheckpoint,
       visualState: 'none',
+      fine: false,
       wall,
     });
   }
@@ -520,17 +564,16 @@ export class RingsWorld {
     const rimHex = isStart ? th.padRimStart : isBreak ? th.padRimBreak : th.padRimEnd;
     const deckHex = isStart ? th.padStart : isBreak ? th.padBreak : th.padEnd;
 
-    const deck = new THREE.Mesh(
-      repeatUv(new THREE.BoxGeometry(w, h, l), w / 12, l / 12),
-      new THREE.MeshStandardMaterial({
-        color: deckHex,
-        roughness: 0.6,
-        roughnessMap: roughnessMap(),
-        metalness: 0.22,
-      }),
-    );
+    const deckMat = new THREE.MeshStandardMaterial({
+      color: deckHex,
+      roughness: 0.6,
+      roughnessMap: this.lowDetail ? null : roughnessMap(),
+      metalness: 0.22,
+    });
+    const deck = new THREE.Mesh(repeatUv(new THREE.BoxGeometry(w, h, l), w / 12, l / 12), deckMat);
     deck.position.y = -h / 2;
     deck.receiveShadow = true;
+    deck.renderOrder = DECK_ORDER;
 
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.15, h + 0.06, l + 0.15)),
@@ -577,7 +620,7 @@ export class RingsWorld {
     }
     g.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
     this.levelGroup.add(g);
-    this.pads.set(plat, { group: g, occluder });
+    this.pads.set(plat, { group: g, occluder, deckMat });
     this.refreshOccluders();
   }
 
@@ -666,6 +709,8 @@ export class RingsWorld {
       const b = seg.ringBundles[i];
       const want: RingMeshBundle['visualState'] =
         i < activeIndex ? 'passed' : i === activeIndex ? 'active' : 'upcoming';
+      const fine = !this.lowDetail && activeIndex >= 0 && i >= activeIndex && i <= activeIndex + FINE_AHEAD;
+      if (b.fine !== fine) { b.fine = fine; setFine(b.outer.geometry, fine); setFine(b.inner.geometry, fine); }
       if (b.visualState !== want) {
         b.visualState = want;
         if (want === 'passed') {

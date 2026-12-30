@@ -114,6 +114,32 @@ export function joinShape(model: THREE.Object3D, pick: (name: string) => boolean
   return join(meshesOf(model).filter((m) => pick(m.mesh.name)).map((m) => ({ geo: m.mesh.geometry, matrix: m.matrix })), false);
 }
 
+/**
+ * A coarse stand-in for a shape: its vertices snapped to a grid of `cell` and the triangles that
+ * collapse dropped. Meant for the blurred shadow map, where the difference does not show.
+ */
+export function coarseShape(shape: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+  const p = shape.getAttribute('position'), ix = shape.index!;
+  const pos: number[] = [], index: number[] = [], cells = new Map<string, number>(), seen = new Set<string>();
+  const at = (i: number) => {
+    const q = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v / cell)), key = q.join();
+    let k = cells.get(key);
+    if (k === undefined) { cells.set(key, k = pos.length / 3); pos.push(q[0] * cell, q[1] * cell, q[2] * cell); }
+    return k;
+  };
+  for (let i = 0; i < ix.count; i += 3) {
+    const t = [at(ix.getX(i)), at(ix.getX(i + 1)), at(ix.getX(i + 2))];
+    if (t[0] === t[1] || t[1] === t[2] || t[2] === t[0]) continue;
+    const key = [...t].sort((a, b) => a - b).join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    index.push(...t);
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return g;
+}
+
 /** The hard edges of the meshes whose name passes `pick`, as one set of lines. */
 export function joinEdges(model: THREE.Object3D, pick: (name: string) => boolean, angleDeg: number): THREE.BufferGeometry {
   const pos: number[] = [];

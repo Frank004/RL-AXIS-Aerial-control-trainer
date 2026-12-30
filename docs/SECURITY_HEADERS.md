@@ -48,8 +48,8 @@ Obtenido de `src/`, de `dist/` tras `npm run build` y de los propios archivos GL
 | 2 banderas (`/flags/pr.svg`, `/flags/us.svg`) | `new Image()` y de ahí a una textura de canvas | `SKIN_FLAG` y la carga con `new Image()` en `src/app/scene.ts` | `img-src 'self'` |
 | `/favicon.svg` | `<link rel="icon">` | `index.html` | `img-src 'self'` |
 | 2 modelos (`/models/rally.glb`, `/models/box.glb`) | `GLTFLoader.loadAsync` → `fetch` | `Scene3D.load` en `src/app/scene.ts` | `connect-src 'self'` |
-| Contenido de los GLB | un único buffer binario embebido; **sin** `images`, sin buffers externos; única extensión `KHR_materials_emissive_strength` | cabecera JSON de cada `.glb` | Sin Draco, Meshopt ni KTX2: no hay workers, wasm, `blob:` ni `data:` |
-| Resto de texturas | generadas en `<canvas>` | `scene.ts` | Ninguna: no hay petición |
+| Contenido de los GLB | un único buffer binario embebido; **sin** `images`, sin buffers externos; extensiones `KHR_materials_emissive_strength` y `KHR_mesh_quantization` (posiciones y normales compactas, sin decodificador aparte) | cabecera JSON de cada `.glb` | Sin Draco, Meshopt ni KTX2: no hay workers, wasm, `blob:` ni `data:` |
+| Resto de texturas | generadas en `<canvas>` o en memoria (`DataTexture`) | `scene.ts`, `surface-maps.ts` | Ninguna: no hay petición |
 | Exportación de calibración (JSON) | `URL.createObjectURL(new Blob(…))` en un `<a download>` | `exportCalibration` en `src/app/modes/practice.ts` | Ninguna: una descarga no es una carga de recurso. Comprobado en los tres navegadores |
 | Enlaces de créditos a GitHub y BakkesPlugins | `<a target="_blank" rel="noopener">` | panel de créditos en `src/app/ui/overlays.ts` | Ninguna: son navegaciones del usuario a otra pestaña |
 

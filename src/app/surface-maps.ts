@@ -41,7 +41,7 @@ export function roughnessMap(): THREE.DataTexture {
   const t = new THREE.DataTexture(data, SIZE, SIZE);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.minFilter = THREE.LinearMipmapNearestFilter; // the noise is too faint to show the steps between levels
   t.generateMipmaps = true;
   t.needsUpdate = true;
   roughness = t;

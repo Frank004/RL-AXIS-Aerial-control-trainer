@@ -101,7 +101,7 @@ function buildRally(): THREE.Group {
         [-1.92, 0.18, 0.06],
       ],
       1.18,
-      { bevel: 0.05, bevelSegments: 3, steps: 6, curveSegments: 12, deform: tubDeform },
+      { bevel: 0.05, bevelSegments: 3, steps: 4, curveSegments: 10, deform: tubDeform },
     ),
     m.body,
   );
@@ -153,7 +153,7 @@ function buildRally(): THREE.Group {
         [-1.32, 0.24, 0.06],
       ],
       1.04,
-      { bevel: 0.045, bevelSegments: 3, steps: 6, curveSegments: 12, deform: cabinDeform },
+      { bevel: 0.045, bevelSegments: 3, steps: 4, curveSegments: 10, deform: cabinDeform },
     ),
     m.body,
   );
@@ -170,7 +170,7 @@ function buildRally(): THREE.Group {
         [-1.02, 0.32, 0.04],
       ],
       1.075,
-      { bevel: 0.016, bevelSegments: 2, steps: 6, curveSegments: 12, deform: cabinDeform },
+      { bevel: 0.016, bevelSegments: 2, steps: 4, curveSegments: 10, deform: cabinDeform },
     ),
     m.glass,
   );
@@ -562,7 +562,7 @@ function buildBox(): THREE.Group {
         [-1.94, 0.33, 0.05],
       ],
       1.56,
-      { bevel: 0.045, bevelSegments: 3, steps: 6, curveSegments: 12, deform: cabinDeform },
+      { bevel: 0.045, bevelSegments: 3, steps: 4, curveSegments: 10, deform: cabinDeform },
     ),
     m.body,
   );
@@ -578,7 +578,7 @@ function buildBox(): THREE.Group {
         [-1.78, 0.4, 0.04],
       ],
       1.6,
-      { bevel: 0.018, bevelSegments: 2, steps: 6, curveSegments: 12, deform: cabinDeform },
+      { bevel: 0.018, bevelSegments: 2, steps: 4, curveSegments: 10, deform: cabinDeform },
     ),
     m.glass,
   );

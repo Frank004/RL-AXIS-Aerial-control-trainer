@@ -16,8 +16,8 @@ vec3 CustomToneMapping( vec3 color ) {
 		color *= toneMappingExposure;
 		float luma = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
 		color = max( vec3( 0.0 ), mix( vec3( luma ), color, 1.05 ) );
-		color *= mix( vec3( 0.93, 0.98, 1.08 ), vec3( 1.05, 1.01, 0.95 ), smoothstep( 0.0, 0.55, luma ) );
-		color = 0.18 * pow( color / 0.18, vec3( 1.08 ) );
+		color *= mix( vec3( 0.93, 0.98, 1.08 ), vec3( 1.05, 1.01, 0.95 ), min( luma * 1.8, 1.0 ) );
+		color *= 0.93 + 0.14 * min( luma * 2.0, 1.0 );
 		vec3 over = max( color - 0.76, vec3( 0.0 ) );
 		color = min( color, vec3( 0.76 ) ) + over / ( 1.0 + over / 0.24 );
 	#endif

@@ -18,7 +18,9 @@ interface Node { min: number[]; max: number[]; left?: Node; right?: Node; tris?:
 class Occluders {
   private t: number[] = [];
   private root: Node;
-  constructor(meshes: THREE.Mesh[]) {
+  private reach: number;
+  constructor(meshes: THREE.Mesh[], reach = REACH) {
+    this.reach = reach;
     const v = new THREE.Vector3();
     for (const m of meshes) {
       const p = m.geometry.getAttribute('position'), ix = m.geometry.index;
@@ -38,10 +40,10 @@ class Occluders {
     const s = tris.slice().sort((a, b) => mid(a) - mid(b)), h = s.length >> 1;
     return { min, max, left: this.split(s.slice(0, h)), right: this.split(s.slice(h)) };
   }
-  /** Distance to the nearest triangle within REACH (Infinity: none) and whether it was seen from behind. */
+  /** Distance to the nearest triangle within reach (Infinity: none) and whether it was seen from behind. */
   cast(o: THREE.Vector3, d: THREE.Vector3): { dist: number; behind: boolean } {
     const O = [o.x, o.y, o.z], D = [d.x, d.y, d.z], t = this.t;
-    let best = REACH, hit = false, behind = false;
+    let best = this.reach, hit = false, behind = false;
     const stack: Node[] = [this.root];
     while (stack.length) {
       const n = stack.pop()!;
@@ -78,6 +80,58 @@ const DIRS = Array.from({ length: RAYS }, (_, i) => {
   const r = Math.sqrt((i + 0.5) / RAYS), a = i * 2.399963229728653;
   return new THREE.Vector3(r * Math.cos(a), r * Math.sin(a), Math.sqrt(1 - r * r));
 });
+
+/**
+ * Drop the triangles of small mechanical parts that sit wholly inside another part and can never be
+ * seen. Panels keep theirs: the ghost car draws them see-through and with their edges.
+ */
+export function dropBuried(car: THREE.Object3D): void {
+  car.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  car.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+  const place = (m: THREE.Mesh) => m.position.toArray().map((x) => x.toFixed(3)).join();
+  const all = new Occluders(meshes, Infinity);
+  const wheels = new Map<string, Occluders>();
+  const keep = new Map<THREE.BufferGeometry, boolean[]>();
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], o = new THREE.Vector3(), n = new THREE.Vector3(), e = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
+  for (const m of meshes) {
+    if (!/^(detail_|wheel_)/.test(m.name)) continue;
+    let occ = all;
+    if (WHEEL.test(m.name)) { // a wheel moves: only its own pieces can hide it for good
+      const k = place(m);
+      if (!wheels.has(k)) wheels.set(k, new Occluders(meshes.filter((x) => ROLLS.test(x.name) && place(x) === k), Infinity));
+      occ = wheels.get(k)!;
+    }
+    const ix = m.geometry.index!, pos = m.geometry.getAttribute('position');
+    const k = keep.get(m.geometry) ?? Array.from({ length: ix.count / 3 }, () => false);
+    for (let i = 0; i < k.length; i++) {
+      if (k[i]) continue;
+      p.forEach((v, a) => v.fromBufferAttribute(pos, ix.getX(i * 3 + a)).applyMatrix4(m.matrixWorld));
+      n.subVectors(p[1], p[0]).cross(e.subVectors(p[2], p[0])).normalize();
+      q.setFromUnitVectors(Z, n);
+      // Seen if any ray from its middle or near a corner leaves the car, or meets a face from the front.
+      k[i] = [[1, 1, 1], [8, 1, 1], [1, 8, 1], [1, 1, 8]].some((w) => {
+        o.set(0, 0, 0);
+        w.forEach((x, a) => o.addScaledVector(p[a], x / (w[0] + w[1] + w[2])));
+        o.addScaledVector(n, 0.002);
+        return DIRS.some((dir) => !occ.cast(o, d.copy(dir).applyQuaternion(q)).behind);
+      });
+    }
+    keep.set(m.geometry, k);
+  }
+  for (const [geo, k] of keep) {
+    const ix = geo.index!, index: number[] = [], used = new Map<number, number>();
+    k.forEach((on, i) => { if (on) for (let a = 0; a < 3; a++) { const v = ix.getX(i * 3 + a); if (!used.has(v)) used.set(v, used.size); index.push(used.get(v)!); } });
+    if (!index.length) continue;
+    for (const name of ['position', 'normal']) {
+      const from = geo.getAttribute(name), to = new Float32Array(used.size * 3);
+      for (const [v, at] of used) for (let a = 0; a < 3; a++) to[at * 3 + a] = from.getComponent(v, a);
+      geo.setAttribute(name, new THREE.BufferAttribute(to, 3));
+    }
+    for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name);
+    geo.setIndex(index);
+  }
+}
 
 /** Openness per vertex in [0, 1]; NaN where the vertex is buried inside another part. */
 function openness(m: THREE.Mesh, occ: Occluders): number[] {

@@ -295,7 +295,7 @@ function buildTyreGeometry(radius: number, width: number): THREE.BufferGeometry 
     new THREE.Vector2(rimR, -hw * 0.92),
   ];
 
-  const geo = new THREE.LatheGeometry(pts, 40);
+  const geo = new THREE.LatheGeometry(pts, 36);
   geo.rotateZ(-Math.PI / 2); // Y -> +X
   return finalizeGeometry(geo, 42);
 }
@@ -317,7 +317,7 @@ function buildRimBarrelGeometry(radius: number, width: number): THREE.BufferGeom
     new THREE.Vector2(barrelR * 0.35, -hw * 0.52),
   ];
 
-  const geo = new THREE.LatheGeometry(pts, 36);
+  const geo = new THREE.LatheGeometry(pts, 28);
   geo.rotateZ(-Math.PI / 2); // Y -> +X (outer dish faces +X)
   return finalizeGeometry(geo, 36);
 }
