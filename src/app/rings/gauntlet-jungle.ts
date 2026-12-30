@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mix, rgb, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, frond, geo, lathe, lighten, place, slab, tube } from './gauntlet-forms.ts';
-import { hash, vary, type ChunkLook } from './gauntlet-meadow.ts';
-import type { WoodsLook } from './gauntlet-grove.ts';
+import { blades, bloom, chunk, chunkPlan, hash, rock, vary, type ChunkLook } from './gauntlet-meadow.ts';
+import { bushes, fern, type WoodsLook } from './gauntlet-grove.ts';
+import type { Site, WorldSet } from './gauntlet-kit.ts';
 
 /**
  * The jungle's own models: bent palms with fruit hanging under their crowns, huts on stilts with
@@ -95,8 +96,8 @@ export function crate(f: Form, o: V3, s: number, wood: RGB, yaw: number): void {
   slab(f, [o[0], o[1], o[2]], s * 1.06, s * 0.16, s * 1.06, dark, dark, { bevel: 0, yaw });
 }
 
-/** A carved, painted pole: stacked drums, each with its own band, wings on one of them and horns on top. */
-export function totem(f: Form, o: V3, h: number, r: number, paints: readonly RGB[], wood: RGB, seed: number): void {
+/** A carved, painted pole: stacked drums, each with its own band, wings on one of them and horns on top; `plain` leaves off wings and horns. */
+export function totem(f: Form, o: V3, h: number, r: number, paints: readonly RGB[], wood: RGB, seed: number, plain = false): void {
   const n = Math.max(3, Math.round(h / (r * 1.7)));
   const dh = h / n;
   for (let i = 0; i < n; i++) {
@@ -112,13 +113,13 @@ export function totem(f: Form, o: V3, h: number, r: number, paints: readonly RGB
       { r: w * 0.9, y: dh, c: lighten(wood, 0.1) },
       { r: 0, y: dh, c: lighten(wood, 0.1) },
     ], 8, { o: [o[0], y, o[2]], turn: seed + i * 0.39, face: (c, side, row) => (row === 1 ? (side % 2 ? c : darken(c, 0.25)) : row === 3 ? (side % 2 ? darken(c, 0.2) : c) : c) });
-    if (i === n - 2) {
+    if (i === n - 2 && !plain) {
       for (const s of [-1, 1]) {
         f.sheet([o[0] + s * w, y + dh * 0.2, o[2]], [o[0] + s * w * 3, y + dh * 0.9, o[2]], [o[0] + s * w * 2.6, y + dh * 0.25, o[2]], [o[0] + s * w, y + dh * 0.7, o[2]], p, lighten(p, 0.3), p, darken(p, 0.2));
       }
     }
   }
-  for (const s of [-1, 1]) tube(f, [[o[0] + s * r * 0.5, o[1] + h, o[2]], [o[0] + s * r * 1.3, o[1] + h + r * 0.7, o[2]], [o[0] + s * r * 1.5, o[1] + h + r * 1.9, o[2]]], (t) => r * (0.3 - 0.24 * t), 5, lighten(wood, 0.5), { faceted: true });
+  if (!plain) for (const s of [-1, 1]) tube(f, [[o[0] + s * r * 0.5, o[1] + h, o[2]], [o[0] + s * r * 1.3, o[1] + h + r * 0.7, o[2]], [o[0] + s * r * 1.5, o[1] + h + r * 1.9, o[2]]], (t) => r * (0.3 - 0.24 * t), 5, lighten(wood, 0.5), { faceted: true });
 }
 
 /** A torch on a stake. */
@@ -257,4 +258,169 @@ export function mesa(f: Form, o: V3, r: number, h: number, look: ChunkLook, seed
   const a = seed * 1.3 - 1.4;
   const x = o[0] + Math.cos(a) * r * 0.98, z = o[2] + Math.sin(a) * r * 0.98;
   f.sheet([x - r * 0.06, o[1] + h * 0.9, z], [x + r * 0.06, o[1] + h * 0.9, z], [x + r * 0.1, o[1], z], [x - r * 0.1, o[1], z], rgb(0xdff6ff), rgb(0xdff6ff), rgb(0x9fdcf5), rgb(0x9fdcf5));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The jungle's sets: what is put beside, over and under the course
+// ---------------------------------------------------------------------------------------------
+
+const WOOD = rgb(0xb8742e), IRON = rgb(0x4a4e58), BOX = rgb(0xd6a052);
+const PAINTS: RGB[][] = [[rgb(0x18b4d8), rgb(0xffc21a), rgb(0xf2f2e6)], [rgb(0xffc21a), rgb(0x35c46a), rgb(0xf2f2e6)]];
+const BALLOONS: RGB[] = [rgb(0x2f9bf0), rgb(0xffc21a), rgb(0x35c46a)];
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+/** Grass, flowers, ferns and stones on a chunk's top. Flowers look back along the course, at the car. */
+function dress(f: Form, cx: number, cz: number, R: number, T: number, seed: number, n: number, yaw: number): void {
+  const plan = chunkPlan(seed);
+  const face: V3 = [-Math.sin(yaw) * 0.6, 0.75, -Math.cos(yaw) * 0.6];
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.39996 + seed, d = (0.6 + 0.35 * ((i * 0.618) % 1)) * R * plan(a);
+    const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (i % 6 === 3) bloom(f, x, T, z, 9, face, i % 2 ? rgb(0xff9a3a) : rgb(0xffffff), rgb(0xffe14a), JUNGLE_CHUNK.side, seed + i);
+    else if (i % 5 === 1) rock(f, x, T, z, 2.6 + (i % 3), JUNGLE_CHUNK.stone, seed + i);
+    else if (i % 4 === 2) fern(f, x, T, z, 9, JUNGLE_WOODS, seed + i);
+    else blades(f, x, T, z, 5 + (i % 4), JUNGLE_CHUNK.side, seed + i, 4);
+  }
+}
+
+/** Where `o` looks when it looks toward the course and back along it, and the way straight out from the course. */
+function bearings(s: Site, o: V3, fwd: number): { face: number; away: number } {
+  const p = s.at(0, fwd, 0);
+  const l = Math.hypot(p[0] - o[0], p[2] - o[2]) || 1;
+  const tx = (p[0] - o[0]) / l, tz = (p[2] - o[2]) / l;
+  return { face: Math.atan2(tz * 0.6 - Math.cos(s.yaw) * 0.8, tx * 0.6 - Math.sin(s.yaw) * 0.8), away: Math.atan2(-tz, -tx) };
+}
+
+/** A palm as tall as there is room for: it bends away from the course, and is cut down until its crown is clear. */
+function roomyPalm(s: Site, x: number, y: number, z: number, h: number, away: number, seed: number, fruit: boolean): void {
+  for (let k = 0; k < 3; k++, h *= 0.7) {
+    const top: V3 = [x + Math.cos(away) * h * 0.24, y + h, z + Math.sin(away) * h * 0.24];
+    if (!s.clear(top, h * 0.5)) continue;
+    palm(s.f, x, y, z, h, away + (hash(seed) - 0.5) * 0.8, JUNGLE_WOODS, seed, fruit);
+    return;
+  }
+}
+
+/** A chunk with a hut on stilts, a palm with fruit and a couple of barrels. */
+function hutChunk(s: Site, from: number, tall: boolean): void {
+  const R = 50 + s.h(11) * 8, fwd = (s.h(12) - 0.5) * 30;
+  const lat = s.room(R * 1.1, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0), T = 14 + s.h(13) * 4, seed = s.seed(1);
+  chunk(s.f, o, R, T, JUNGLE_CHUNK, seed);
+  const { face, away } = bearings(s, o, fwd);
+  const H = clamp(s.y - T - 34 + (tall ? 40 : 0), 30, tall ? 150 : 110);
+  stiltHut(s.f, [o[0] + Math.cos(away) * R * 0.16, T, o[2] + Math.sin(away) * R * 0.16], H, 22 + s.h(14) * 3, JUNGLE_WOODS, seed, face);
+  const a = face + 1.9;
+  roomyPalm(s, o[0] + Math.cos(a) * R * 0.66, T, o[2] + Math.sin(a) * R * 0.66, clamp(s.y + 30, 80, 150), away, seed + 1, true);
+  const b = face - 1.5;
+  barrel(s.f, [o[0] + Math.cos(b) * R * 0.66, T, o[2] + Math.sin(b) * R * 0.66], 5, WOOD, IRON, seed);
+  barrel(s.f, [o[0] + Math.cos(b + 0.24) * R * 0.74, T, o[2] + Math.sin(b + 0.24) * R * 0.74], 5, WOOD, IRON, seed + 1);
+  dress(s.f, o[0], o[2], R, T, seed, 14, s.yaw);
+}
+
+/** A chunk with cargo: a painted pole, barrels in a pile, a crate of fruit with a balloon tied to it, and a palm. */
+function cargoChunk(s: Site, from: number): void {
+  const R = 42 + s.h(21) * 6, fwd = (s.h(22) - 0.5) * 30;
+  const lat = s.room(R * 1.1, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0), T = 12 + s.h(23) * 4, seed = s.seed(2);
+  chunk(s.f, o, R, T, JUNGLE_CHUNK, seed);
+  const { face, away } = bearings(s, o, fwd);
+  const at = (a: number, d: number): [number, number] => [o[0] + Math.cos(face + a) * R * d, o[2] + Math.sin(face + a) * R * d];
+  const [tx, tz] = at(0.3, 0.2);
+  totem(s.f, [tx, T, tz], clamp(s.y - T - 8, 40, 110), 6.5, PAINTS[seed % 2], rgb(0x9a6a3a), seed);
+  const [bx, bz] = at(-1.2, 0.56), [cx, cz] = at(-0.86, 0.68);
+  barrel(s.f, [bx, T, bz], 5.5, WOOD, IRON, seed); barrel(s.f, [cx, T, cz], 5.5, WOOD, IRON, seed + 1);
+  barrel(s.f, [(bx + cx) / 2, T + 13.7, (bz + cz) / 2], 5.5, WOOD, IRON, seed + 2);
+  const [kx, kz] = at(1.4, 0.6);
+  crate(s.f, [kx, T, kz], 6, BOX, face + 0.3);
+  bananas(s.f, [kx, T + 17.5, kz], 2.4, seed);
+  const lift = 46 + s.h(24) * 24;
+  if (s.clear([kx, T + 12 + lift + 8, kz], 16)) balloon(s.f, [kx + 3, T + 12, kz + 3], lift, 6, BALLOONS[seed % 3], seed);
+  const [px, pz] = at(Math.PI, 0.6);
+  roomyPalm(s, px, T, pz, clamp(s.y + 10, 70, 120), away, seed + 3, false);
+  dress(s.f, o[0], o[2], R, T, seed, 12, s.yaw);
+}
+
+/** A chunk of palms with a torch among them. */
+function palmChunk(s: Site, from: number): void {
+  const R = 46 + s.h(31) * 12, fwd = (s.h(32) - 0.5) * 30;
+  const lat = s.room(R * 1.1, from, fwd);
+  if (lat < 0) return;
+  const o = s.at(lat, fwd, 0), T = 16 + s.h(33) * 8, seed = s.seed(3);
+  chunk(s.f, o, R, T, JUNGLE_CHUNK, seed);
+  const { face, away } = bearings(s, o, fwd);
+  const tall = clamp(s.y + 40, 90, 160);
+  [1, 0.72, 0.54].forEach((share, i) => {
+    const a = away + (i - 1) * 1.5, d = R * (i === 0 ? 0.2 : 0.56);
+    roomyPalm(s, o[0] + Math.cos(a) * d, T, o[2] + Math.sin(a) * d, tall * share, away + (i - 1) * 1.2, seed + i, i === 0);
+  });
+  torch(s.f, o[0] + Math.cos(face) * R * 0.6, T, o[2] + Math.sin(face) * R * 0.6, 14, JUNGLE_WOODS.barkLo);
+  if (s.h(34) < 0.5) totem(s.f, [o[0] + Math.cos(face + 1.2) * R * 0.56, T, o[2] + Math.sin(face + 1.2) * R * 0.56], 34 + s.h(35) * 12, 5, PAINTS[(seed + 1) % 2], rgb(0x9a6a3a), seed + 5);
+  dress(s.f, o[0], o[2], R, T, seed, 14, s.yaw);
+}
+
+/** The jungle's sets. */
+export function jungleSet(): WorldSet {
+  return {
+    near: (s) => { const h = s.h(1); if (h < 0.4) hutChunk(s, 44, false); else if (h < 0.72) cargoChunk(s, 44); else palmChunk(s, 44); },
+    mid: (s) => { const h = s.h(2); if (h < 0.45) hutChunk(s, 130, true); else if (h < 0.8) palmChunk(s, 130); else cargoChunk(s, 124); },
+    far: (s) => {
+      const r = 80 + s.h(3) * 60;
+      const o = s.at(360 + s.h(4) * 150, (s.h(5) - 0.5) * 120, 0);
+      if (s.clearPlan(o, r * 1.25)) mesa(s.f, o, r, 220 + s.h(6) * 120, JUNGLE_CHUNK, s.seed(4));
+    },
+    crossing: (s) => {
+      const fwd = 42, L = 106;
+      const a = s.at(-L, fwd, 0), b = s.at(L, fwd, 0);
+      const span = (y: number, r: number): boolean => {
+        for (let k = 0; k <= 10; k++) { const t = k / 10; if (!s.clear([a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t], r)) return false; }
+        return true;
+      };
+      if (s.h(41) < 0.55) {
+        // A rope bridge between two huts on tall stilts, the course under it.
+        const deck = s.hi + s.ringR + 30;
+        if (deck > 250 || !s.clearPlan(a, 34) || !s.clearPlan(b, 34) || !span(deck - 2, 12)) return;
+        const ux = (b[0] - a[0]) / (2 * L), uz = (b[2] - a[2]) / (2 * L), face = Math.atan2(uz, ux);
+        chunk(s.f, a, 34, 12, JUNGLE_CHUNK, s.seed(5)); chunk(s.f, b, 34, 12, JUNGLE_CHUNK, s.seed(6));
+        stiltHut(s.f, [a[0], 12, a[2]], deck - 12, 20, JUNGLE_WOODS, s.seed(7), face);
+        stiltHut(s.f, [b[0], 12, b[2]], deck - 12, 20, JUNGLE_WOODS, s.seed(8), face + Math.PI);
+        ropeBridge(s.f, [a[0] + ux * 20, deck, a[2] + uz * 20], [b[0] - ux * 20, deck, b[2] - uz * 20], 10, JUNGLE_WOODS);
+        dress(s.f, a[0], a[2], 34, 12, s.seed(5), 6, s.yaw); dress(s.f, b[0], b[2], 34, 12, s.seed(6), 6, s.yaw);
+      } else {
+        // A cart track on a trestle, the course over it.
+        const y = s.lo - s.ringR - 42;
+        if (y < 30 || y > 120 || !span(y + 6, 16) || !s.clearPlan(a, 14) || !s.clearPlan(b, 14)) return;
+        trestle(s.f, [a[0], y, a[2]], [b[0], y, b[2]], JUNGLE_WOODS, s.seed(5));
+      }
+    },
+    under: (s) => {
+      const o = s.at((s.h(51) - 0.5) * 70, 20, 0);
+      if (s.h(52) < 0.55) {
+        const R = 18 + s.h(53) * 6, T = 7 + s.h(54) * 3, seed = s.seed(9);
+        if (!s.clear([o[0], T + 14, o[2]], R + 18)) return;
+        chunk(s.f, o, R, T, JUNGLE_CHUNK, seed);
+        barrel(s.f, [o[0] - 4, T, o[2] - 3], 4.6, WOOD, IRON, seed);
+        if (s.h(55) < 0.6) crate(s.f, [o[0] + 6, T, o[2] + 4], 4.4, BOX, s.h(56) * 3);
+        dress(s.f, o[0], o[2], R, T, seed, 6, s.yaw);
+      } else if (s.clear([o[0], 12, o[2]], 24)) {
+        bushes(s.f, o[0], 0, o[2], 9 + s.h(53) * 5, JUNGLE_WOODS, s.seed(9), s.h(54) < 0.5 ? rgb(0xffc21a) : null);
+        fern(s.f, o[0] + 16, 0, o[2] + 8, 14, JUNGLE_WOODS, s.seed(10));
+      }
+    },
+    sky: (s) => {
+      // Parrots on the wing.
+      for (let i = 0; i < 2; i++) {
+        const p = s.at(20 + s.h(60 + i) * 130, (s.h(62 + i) - 0.5) * 150, Math.max(30, s.y + (s.h(64 + i) - 0.3) * 90));
+        if (s.clear(p, 12)) parrot(s.f, p, 4.5, s.h(66 + i) * Math.PI * 2, [rgb(0x2f9bf0), rgb(0x35c46a), rgb(0xff8a2a)][Math.floor(s.h(68 + i) * 3)], rgb(0xffc21a));
+      }
+    },
+    support: (f, foot, R, H, seed) => {
+      // A pad stands on a painted pole, with a patch of turf at its foot.
+      const r = Math.min(R * 0.6, 13);
+      chunk(f, foot, r * 2.3, 7, JUNGLE_CHUNK, seed);
+      totem(f, [foot[0], foot[1] + 6, foot[2]], H - 6, r * 0.82, PAINTS[seed % 2], rgb(0x9a6a3a), seed, true);
+    },
+  };
 }
