@@ -24,7 +24,7 @@ for (const level of getRingsCourse('gauntlet')) {
       cruise: between(38, 60), lookSec: between(0.3, 0.8), lookMin: between(8, 20), lookMax: between(22, 40), spring: between(2.5, 9), damper: between(2, 6),
     };
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: level.number });
-    const run = runPilot(sim, level, line, 60, tuning);
+    const run = runPilot(sim, level, line, 110, tuning);
     if (!run.cleared) {
       const where = `${run.failure} after ring ${run.ringsPassed}`;
       stops.set(where, (stops.get(where) ?? 0) + 1);

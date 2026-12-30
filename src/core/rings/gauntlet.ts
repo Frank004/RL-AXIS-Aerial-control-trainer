@@ -319,61 +319,61 @@ class LevelBuilder {
 function firstContact() {
   const b = new LevelBuilder(50);
   // Run 1: a chain that weaves a little.
-  b.go(56, 2).ring(0.58);
-  b.go(34, 1).ring(0.58);
-  b.go(34, 1, 6).ring(0.56);
-  b.go(34, 0, -6).ring(0.56);
-  b.go(34, 0, -6).ring(0.56);
-  b.go(34, -1, 6).ring(0.56);
-  b.go(34, -1).ring(0.56);
-  b.go(34, -1).ring(0.56);
+  b.go(64, 2).ring(0.58);
+  b.go(54, 1).ring(0.58);
+  b.go(54, 1, 6).ring(0.56);
+  b.go(54, 0, -6).ring(0.56);
+  b.go(54, 0, -6).ring(0.56);
+  b.go(54, -1, 6).ring(0.56);
+  b.go(54, -1).ring(0.56);
+  b.go(54, -1).ring(0.56);
   b.go(50, -5).floor(60, 14);
   // Run 2: off a ramp and over an arc of rings.
   b.ramp(30);
   // The first ring stands where the ramp throws the car at driving speed, with no boost.
   b.go(40, 12).ring(0.56, 0.3);
-  b.go(34, 3).ring(0.56, 0.1);
-  b.go(34, 0).ring(0.56);
-  b.go(34, -3).ring(0.56, -0.1);
-  b.go(34, -5).ring(0.54, -0.15);
-  b.go(34, -5, 8).ring(0.54, -0.1);
-  b.go(34, -3, 8).ring(0.54);
-  b.go(34, -1, -8).ring(0.54);
+  b.go(54, 3).ring(0.56, 0.1);
+  b.go(54, 0).ring(0.56);
+  b.go(54, -3).ring(0.56, -0.1);
+  b.go(54, -5).ring(0.54, -0.15);
+  b.go(54, -5, 8).ring(0.54, -0.1);
+  b.go(54, -3, 8).ring(0.54);
+  b.go(54, -1, -8).ring(0.54);
   b.go(50, -5, -8).floor(60, 14);
   // Run 3: a wall to ride on the right, then a chain.
-  b.go(50, 4).ring(0.54);
-  b.go(40, 2);
+  b.go(64, 4).ring(0.54);
+  b.go(76, 2);
   b.wall('right', 90).go(90);
-  b.go(40).ring(0.54);
-  b.go(34, 2, -6).ring(0.54);
-  b.go(34, 2, -6).ring(0.54);
-  b.go(34, 0, 6).ring(0.54);
-  b.go(34, -1, 6).ring(0.54);
-  b.go(34, -1).ring(0.52);
-  b.go(34, -1).ring(0.52);
+  b.go(76).ring(0.54);
+  b.go(54, 2, -6).ring(0.54);
+  b.go(54, 2, -6).ring(0.54);
+  b.go(54, 0, 6).ring(0.54);
+  b.go(54, -1, 6).ring(0.54);
+  b.go(54, -1).ring(0.52);
+  b.go(54, -1).ring(0.52);
   b.go(50, -5).floor(60, 14);
   // Run 4: a bigger ramp and a turn in the air.
   b.ramp(34);
   b.go(40, 15).ring(0.54, 0.3);
-  b.go(34, 4, -8).ring(0.54, 0.1);
-  b.go(34, 0, -8).ring(0.54);
-  b.go(34, -4, -8).ring(0.52, -0.1);
-  b.go(34, -6, 8).ring(0.52, -0.15);
-  b.go(34, -6, 8).ring(0.52, -0.1);
-  b.go(34, -3, 8).ring(0.52);
-  b.go(34, -1).ring(0.52);
+  b.go(54, 4, -8).ring(0.54, 0.1);
+  b.go(54, 0, -8).ring(0.54);
+  b.go(54, -4, -8).ring(0.52, -0.1);
+  b.go(54, -6, 8).ring(0.52, -0.15);
+  b.go(54, -6, 8).ring(0.52, -0.1);
+  b.go(54, -3, 8).ring(0.52);
+  b.go(54, -1).ring(0.52);
   b.go(50, -5).floor(60, 14);
   // Run 5: a wall on the left, then the chain home.
-  b.go(50, 4).ring(0.52);
-  b.go(40, 2);
+  b.go(64, 4).ring(0.52);
+  b.go(76, 2);
   b.wall('left', 90).go(90);
-  b.go(40).ring(0.52);
-  b.go(34, 2, 6).ring(0.52);
-  b.go(34, 2, 6).ring(0.5);
-  b.go(34, 0, -6).ring(0.5);
-  b.go(34, -1, -6).ring(0.5);
-  b.go(34, -2).ring(0.5);
-  b.go(34, -2).ring(0.5);
+  b.go(76).ring(0.52);
+  b.go(54, 2, 6).ring(0.52);
+  b.go(54, 2, 6).ring(0.5);
+  b.go(54, 0, -6).ring(0.5);
+  b.go(54, -1, -6).ring(0.5);
+  b.go(54, -2).ring(0.5);
+  b.go(54, -2).ring(0.5);
   return b.build(1, 'g01', 'First Contact', 'Primer Contacto');
 }
 
