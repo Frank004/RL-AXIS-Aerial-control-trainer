@@ -7,6 +7,7 @@ import {
   makeSettle,
   platformUnder,
   presentedPose,
+  reachToward,
   startSettle,
   stepSettle,
   type RingPlatform,
@@ -740,6 +741,12 @@ export class RingsWorld {
     // On a wall, ramp or ceiling the car is held by that face, not by a pad it may be over.
     const deck = st.contact ? null : platformUnder(px, pz, lvl.platforms);
     const shown = presentedPose(this.settle, playerQuat, playerPos, deck ? deck.surfaceY : null);
+    if (st.contact && this.settle.active) {
+      // Settling onto a wall, ramp or ceiling: no tyre or corner goes into the face while the tilt plays out.
+      const at = sampleSurface(st.contact, shown.pos);
+      const lift = reachToward(shown.quat, at.n) - at.d;
+      if (lift > 0) shown.pos = [shown.pos[0] + at.n[0] * lift, shown.pos[1] + at.n[1] * lift, shown.pos[2] + at.n[2] * lift];
+    }
 
     // Saws and rotors, at the hazards' clock for this frame.
     const hazardSec = sim.hazardSec + (sim.phase === 'flying' ? a * DT : 0);

@@ -168,6 +168,17 @@ export function settleTilt(s: LandingSettle): Quat {
   return qAxisAngle(s.axis, s.angle);
 }
 
+/** How far the car in pose `q` reaches toward a face whose unit normal is `n`: the distance its pivot must keep from it. */
+export function reachToward(q: Quat, n: Vec3): number {
+  let min = Infinity;
+  for (const p of CONTACT_POINTS) {
+    const r = qRotate(q, p);
+    const d = r[0] * n[0] + r[1] * n[1] + r[2] * n[2];
+    if (d < min) min = d;
+  }
+  return -min;
+}
+
 /** The lowest contact point of a car in pose `q`, as a height from its pivot (negative). */
 export function lowestPoint(q: Quat): number {
   let min = Infinity;

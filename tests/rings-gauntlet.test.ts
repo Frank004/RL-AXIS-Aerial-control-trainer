@@ -363,3 +363,67 @@ describe('Gauntlet: the three hand-built levels', () => {
     }
   });
 });
+
+describe('Jumps and landings on the new faces', () => {
+  const wall = slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
+  const pad = { kind: 'start' as const, center: [0, 10, 0] as Vec3, surfaceY: 10, halfWidth: 500, halfLength: 5000, yawDeg: 0 };
+
+  /** Speed away from the wall half a second after a jump held for `holdTicks`. */
+  const wallJump = (holdTicks: number) => {
+    const car = makeFlightState([FLIGHT.carRestHeight, 100, 0], [0, 0, 30], qFromUpForward([1, 0, 0], [0, 0, 1]), true);
+    car.contact = wall;
+    const model = new RocketFlightModel();
+    for (let i = 0; i < 20; i++) model.step(car, GAS, [], DT, [wall]);
+    for (let i = 0; i < 60; i++) model.step(car, { ...GAS, jump: i < holdTicks }, [], DT, [wall]);
+    return car.vel[0];
+  };
+
+  it('jumps off a wall by the floor rule: a tap is a short jump, a hold a long one', () => {
+    const tap = wallJump(2), hold = wallJump(30);
+    expect(tap).toBeGreaterThan(8);
+    expect(hold).toBeGreaterThan(tap * 1.6);
+    // The same two pushes as off a pad: the first impulse, then the hold for up to 0.2 s.
+    expect(tap).toBeCloseTo(FLIGHT.jumpImmediateForce + (FLIGHT.jumpHoldAccel - FLIGHT.stickyAccel) * FLIGHT.jumpMinSec, 0);
+  });
+
+  it('records the pose a wall was reached in, so the landing plays out instead of snapping', () => {
+    // Coming at the wall rolled 30° off square.
+    const tilted = qFromUpForward([Math.cos(Math.PI / 6), Math.sin(Math.PI / 6), 0], [0, 0, 1]);
+    const car = makeFlightState([3, 100, 0], [-6, 0, 40], tilted);
+    const before = car.landSeq;
+    expect(run(car, NEUTRAL, [wall], 120, (s) => s.contact === wall)).toBeGreaterThan(0);
+    expect(car.landSeq).toBe(before + 1);
+    const angle = 2 * Math.acos(Math.min(1, Math.abs(car.landTilt[3])));
+    expect(angle * DEG).toBeGreaterThan(25);
+    expect(angle * DEG).toBeLessThan(35);
+    expect(car.landImpactSpeed).toBeCloseTo(6, 0);
+  });
+
+  it('wavedash: a flip just before the wheels touch keeps its push on the ground', () => {
+    const model = new RocketFlightModel();
+    const car = makeFlightState([0, 10 + FLIGHT.carRestHeight, -4000], [0, 0, 30], [0, 0, 0, 1], true);
+    let dodged = -1, speedBefore = 0;
+    for (let i = 0; i < 300 && !(dodged >= 0 && car.grounded); i++) {
+      const inp: FlightInput = { ...GAS };
+      const height = car.pos[1] - (10 + FLIGHT.carRestHeight);
+      if (i === 10 || i === 11) inp.jump = true;
+      else if (!car.grounded && dodged < 0) {
+        // Nose up a little on the way, then the flip forward just above the pad.
+        inp.pitch = i < 30 ? 1 : 0;
+        if (car.vel[1] < 0 && height < 0.5) { speedBefore = car.vel[2]; inp.pitch = -1; inp.jump = true; dodged = i; }
+      }
+      model.step(car, inp, [pad], DT, []);
+    }
+    expect(dodged).toBeGreaterThan(0);
+    expect(car.grounded).toBe(true);
+    // The flip's 500 uu/s is in the speed and the landing leaves it there.
+    expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
+    for (let i = 0; i < 30; i++) model.step(car, GAS, [pad], DT, []);
+    expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
+    // The settle is handed a spin that closes the tilt at the game's top rate.
+    const spin = Math.hypot(car.landAngVel[0], car.landAngVel[1], car.landAngVel[2]);
+    expect(spin).toBeCloseTo(5.5, 1);
+    const closing = car.landAngVel[0] * car.landTilt[0] + car.landAngVel[1] * car.landTilt[1] + car.landAngVel[2] * car.landTilt[2];
+    expect(closing * (car.landTilt[3] < 0 ? -1 : 1)).toBeLessThan(0);
+  });
+});

@@ -235,6 +235,31 @@ export function flipDirection(pitch: number, yaw: number, roll: number): [number
   return [x, y];
 }
 
+/**
+ * Records how the car met the ground, for the settle that plays it out (landing.ts): the tilt from
+ * the pose the wheels take (`flat`) back to the pose it arrived in (`cameIn`), its spin, and the
+ * speed into the ground.
+ *
+ * `dashing`: it landed with a flip still turning it (a wavedash). The game has no rule for that:
+ * the flip's push is already in the speed and stays, its torque stops with the wheels down, and the
+ * spin it had built carries the car onto its wheels. The car arrives here a tick or two into the
+ * flip, before that spin has built, so the settle is given the spin the flip was driving it to.
+ */
+function recordLanding(state: FlightState, cameIn: Quat, flat: Quat, impactSpeed: number, dashing: boolean): void {
+  state.landSeq++;
+  const tilt = qNormalize(qMul(cameIn, qConj(flat)));
+  state.landTilt = tilt;
+  state.landAngVel = [state.rot[4], state.rot[5], state.rot[6]];
+  state.landImpactSpeed = impactSpeed;
+  if (!dashing) return;
+  const sign = tilt[3] < 0 ? -1 : 1;
+  const len = Math.hypot(tilt[0], tilt[1], tilt[2]);
+  if (len < 1e-6) return;
+  // Closing the tilt at the game's top spin.
+  const k = (-sign * MAX_ANG_SPEED) / len;
+  state.landAngVel = [tilt[0] * k, tilt[1] * k, tilt[2] * k];
+}
+
 /** Adds `dv` along the car's up to the velocity (RocketSim pushes jumps along `GetUpDir()`). */
 function pushAlongUp(state: FlightState, dv: number): void {
   const up = qRotate(stateQuat(state.rot), [0, 1, 0]);
@@ -472,9 +497,13 @@ export class RocketFlightModel implements FlightModel {
 
   /** Puts the wheels on `surface`: the car square to the face, its speed across the face gone. */
   private takeSurface(state: FlightState, surface: Surface, n: Vec3, d: number): void {
-    const nose = qRotate(stateQuat(state.rot), [0, 0, 1]);
-    const vT = addScaled3(state.vel, n, -dot3(state.vel, n));
+    const cameIn = stateQuat(state.rot);
+    const nose = qRotate(cameIn, [0, 0, 1]);
+    const vn = dot3(state.vel, n);
+    const vT = addScaled3(state.vel, n, -vn);
     const q = qFromUpForward(n, tangentOf(nose, n, vT));
+    // As on a pad: the wheels take the face at once, and the pose it was reached in plays out on the springs.
+    recordLanding(state, cameIn, q, Math.max(0, -vn), state.flipActiveTime > 0);
     state.pos = addScaled3(state.pos, n, FLIGHT.carRestHeight - d);
     state.vel = vT;
     state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
@@ -753,15 +782,13 @@ export class RocketFlightModel implements FlightModel {
         state.jumpHoldTime = 0;
         state.hasFlip = true;
         state.flipTimer = Infinity;
+        const dashing = state.flipActiveTime > 0;
         state.flipActiveTime = 0;
         state.flipPitchLock = 0;
         state.flipDir = [0, 0];
         const flatQ = qFromPYR(0, pyrFromQ(q).yaw, 0);
         // Record the pose and spin the deck was hit with before the wheels take over.
-        state.landSeq++;
-        state.landTilt = qNormalize(qMul(q, qConj(flatQ)));
-        state.landAngVel = [state.rot[4], state.rot[5], state.rot[6]];
-        state.landImpactSpeed = -vy;
+        recordLanding(state, q, flatQ, -vy, dashing);
         state.rot[0] = flatQ[0]; state.rot[1] = flatQ[1]; state.rot[2] = flatQ[2]; state.rot[3] = flatQ[3];
         state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
         state.lastAction = 'land';
