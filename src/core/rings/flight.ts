@@ -4,7 +4,7 @@ import { AIR_ACCEL, AIR_DAMP, DT, MAX_ANG_SPEED, makeState, stateQuat, stepRotat
 import { BOOST_TANK, FLIGHT, curveAt } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 import { SURFACE, addScaled3, cross3, curvatureRadius, dot3, qFromUpForward, sampleSurface, tangentOf, type Surface } from './surfaces.ts';
-import { TOUCHDOWN, hitFace, pullToFace, turnToward, wheelsHold, wheelsInReach } from './touchdown.ts';
+import { TOUCHDOWN, hitFace, pullToFace, pushSprings, turnToward, wheelsHold, wheelsInReach } from './touchdown.ts';
 import { CONTACT_POINTS, LANDING } from './landing.ts';
 import { driveTick, type PlaneMotion } from './tyres.ts';
 
@@ -488,7 +488,7 @@ export class RocketFlightModel implements FlightModel {
 
   /**
    * A car in the air against the course's surfaces. Coming at a drivable face on its wheels, the
-   * face catches them within their reach, moving toward it or not (`catchWheels`); any other touch
+   * face catches them within their reach, moving toward it or not (`touchDown`); any other touch
    * (roof or side first, a blocker, the back of a slab) bounces.
    */
   private touchSurfaces(state: FlightState, prevPos: Vec3, surfaces: readonly Surface[], throttle: number, dt: number): void {
@@ -505,7 +505,12 @@ export class RocketFlightModel implements FlightModel {
       // Which face the car came at: where it was a tick ago.
       const front = sampleSurface(s, prevPos).d > -SURFACE.thickness / 2;
       if (front && s.drivable && sm.edge === 0 && dot3(qRotate(stateQuat(state.rot), [0, 1, 0]), sm.n) >= TOUCHDOWN.catchCos) {
-        if (this.catchWheels(state, s, sm.n, sm.d, throttle, dt)) return;
+        if (this.touchDown(state, sm.n, sm.d, throttle, dt)) {
+          this.takeSurface(state, s, sm.n, Math.max(sm.d, FLIGHT.carRestHeight));
+          state.lastAction = 'land';
+          return;
+        }
+        hitFace(state, sm.n, sm.d, dt);
         continue;
       }
       if (sm.d >= SURFACE.touchDist) continue;
@@ -526,24 +531,23 @@ export class RocketFlightModel implements FlightModel {
   }
 
   /**
-   * A face with the car's wheels toward it. With a wheel in reach the car is pulled in and, under
-   * throttle, turned square; its lowest point stops at the face and the hit tips it onto the rest; with
-   * three wheels in reach, and not on its way off, it is on the face. Returns whether it is.
+   * One tick of a car in the air with its wheels toward a pad or a face, `n` its normal and `d` how
+   * far out from it the pivot is. With a wheel in reach the car is pulled in and, under throttle,
+   * turned square, while that wheel's spring pushes back. True once three wheels are in reach and the
+   * car is not on its way off: the wheels take it.
    */
-  private catchWheels(state: FlightState, s: Surface, n: Vec3, d: number, throttle: number, dt: number): boolean {
+  private touchDown(state: FlightState, n: Vec3, d: number, throttle: number, dt: number): boolean {
     const wheels = wheelsInReach(stateQuat(state.rot), n, d);
+    state.wheels = Math.max(state.wheels, wheels);
     const driving = Math.abs(throttle) >= FLIGHT.throttleDeadzone;
     const sticky = (SURFACE.stickyBase + (driving || Math.abs(forwardSpeed(state)) > FLIGHT.stoppingSpeed ? 1 - Math.abs(n[1]) : 0)) * FLIGHT.gravity;
-    if (wheels >= TOUCHDOWN.wheelsToLand && wheelsHold(dot3(state.vel, n), d, sticky + FLIGHT.gravity * n[1])) {
-      this.takeSurface(state, s, n, Math.max(d, FLIGHT.carRestHeight));
-      state.lastAction = 'land';
-      return true;
-    }
+    if (wheels >= TOUCHDOWN.wheelsToLand && wheelsHold(dot3(state.vel, n), d, sticky + FLIGHT.gravity * n[1])) return true;
     // For the first ticks of a jump `stepAir` has applied the flat deck's share of the sticky force.
     const applied = state.jumpHolding && state.jumpHoldTime < FLIGHT.stickySec + dt / 2 ? FLIGHT.stickyAccel : 0;
-    if (wheels > 0) pullToFace(state, n, sticky - applied, driving && wheels < 4, dt);
-    hitFace(state, n, d, dt);
-    state.wheels = Math.max(state.wheels, wheels);
+    if (wheels > 0) {
+      pushSprings(state, n, d, dt);
+      pullToFace(state, n, sticky - applied, driving && wheels < 4, dt);
+    }
     return false;
   }
 
@@ -621,6 +625,10 @@ export class RocketFlightModel implements FlightModel {
       if (state.flipTimer <= 0) state.hasFlip = false;
     }
 
+    // A flip turns the car from the tick after its press: `_UpdateAirTorque` runs before `_UpdateDoubleJumpOrFlip`.
+    const turning = state.flipActiveTime > 0;
+    const pitchLocked = state.flipPitchLock > 0;
+
     // 2. Second press: a flip toward the controls past the dodge deadzone, else a double jump.
     if (jumpPressed && state.hasFlip && !state.jumpHolding && state.flipTimer > 0) {
       state.hasFlip = false;
@@ -646,7 +654,7 @@ export class RocketFlightModel implements FlightModel {
     }
     if (state.flipPitchLock > 0) state.flipPitchLock = Math.max(0, state.flipPitchLock - dt);
     const [df, ds] = state.flipDir;
-    if (flipping && (df !== 0 || ds !== 0)) {
+    if (turning && (df !== 0 || ds !== 0)) {
       // Flip cancel: pitch against the flip takes that much out of its pitch torque, and while it
       // does, air control is back: yaw and roll turn the car and the damping acts (pitch stays off).
       let pitchScale = 1;
@@ -658,7 +666,7 @@ export class RocketFlightModel implements FlightModel {
       // A wheel on a face: no air control and none of its damping (`_UpdateAirTorque`).
       this.stepFlip(state, 0, 0, null, dt);
     } else {
-      const pitchIn = state.flipPitchLock > 0 ? 0 : input.pitch;
+      const pitchIn = pitchLocked ? 0 : input.pitch;
       stepRotation(state.rot, pitchIn, input.yaw, input.roll, dt);
     }
 
@@ -702,8 +710,9 @@ export class RocketFlightModel implements FlightModel {
     if (!deck) return;
     const restY = deck.surfaceY + FLIGHT.carRestHeight;
     const square = qRotate(q, [0, 1, 0])[1] >= Math.cos(LANDING.springAngle);
-    if (square && vy <= 0 && prevY >= restY - 1.4 && state.pos[1] <= restY) this.landOnPad(state, restY);
-    else if (state.pos[1] > deck.surfaceY && (!square || reached > 0)) this.tipOntoPad(state, deck, reached > 0, flipping, boost > 0 ? 1 : throttle, dt);
+    // A car coming down flat is taken the tick its pivot is down; any other, by its wheels as they reach.
+    if (square && !flipping && vy <= 0 && prevY >= restY - 1.4 && state.pos[1] <= restY) this.landOnPad(state, restY);
+    else if (state.pos[1] > deck.surfaceY && (!square || flipping || reached > 0)) this.tipOntoPad(state, deck, flipping, boost > 0 ? 1 : throttle, dt);
   }
 
   /** All four wheels take the pad, with the pose and spin the car came in with recorded for the settle. */
@@ -719,21 +728,17 @@ export class RocketFlightModel implements FlightModel {
   }
 
   /**
-   * A car coming down on a pad on two wheels, its nose, tail, side or roof: held up where it touches
-   * and tipped onto its wheels, and on the pad once three of them are in reach. `caught`: it had
-   * already touched down.
+   * A car coming down on a pad on two wheels, its nose, tail, side or roof, or in the middle of a
+   * flip: tipped onto its wheels where it touches, and on the pad once three of them are in reach.
    */
-  private tipOntoPad(state: FlightState, deck: RingPlatform, caught: boolean, flipping: boolean, throttle: number, dt: number): void {
-    const gap = hitFace(state, WORLD_UP, state.pos[1] - deck.surfaceY, dt);
-    const q = stateQuat(state.rot);
-    if (caught || gap <= 0) {
-      state.wheels = wheelsInReach(q, WORLD_UP, state.pos[1] - deck.surfaceY);
-      if (state.wheels >= TOUCHDOWN.wheelsToLand && wheelsHold(state.vel[1], state.pos[1] - deck.surfaceY, FLIGHT.stickyAccel + FLIGHT.gravity)) {
-        this.landOnPad(state, deck.surfaceY + FLIGHT.carRestHeight);
-        return;
-      }
-      if (state.wheels > 0) pullToFace(state, WORLD_UP, FLIGHT.stickyAccel, Math.abs(throttle) >= FLIGHT.throttleDeadzone, dt);
+  private tipOntoPad(state: FlightState, deck: RingPlatform, flipping: boolean, throttle: number, dt: number): void {
+    const d = state.pos[1] - deck.surfaceY;
+    if (this.touchDown(state, WORLD_UP, d, throttle, dt)) {
+      this.landOnPad(state, deck.surfaceY + FLIGHT.carRestHeight);
+      return;
     }
+    const gap = hitFace(state, WORLD_UP, d, dt);
+    const q = stateQuat(state.rot);
     if (!flipping && gap < TOUCHDOWN.rightingGap && qRotate(q, WORLD_UP)[1] < TOUCHDOWN.rightingCos) {
       // On its side or roof: the shortest way back to flat, which for a car on its roof is about its nose.
       const tilt = qMul(q, qConj(qFromPYR(0, pyrFromQ(q).yaw, 0)));

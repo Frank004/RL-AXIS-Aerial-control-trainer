@@ -349,8 +349,12 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     model.step(s, { ...NEUTRAL, pitch: -1, jump: true, dodgeDeadzone: 0.5 }, [], DT);
     // Pulling back fully cancels the flip's torque, and air control is back: the first tick's spin
     // damps away, and a held roll turns the car inside the flip's 0.65 s.
+    // The torque starts the tick after the press, as `_UpdateAirTorque` runs before it is read.
+    const pressed = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
+    expect(pressed).toBeLessThan(0.15);
+    model.step(s, NEUTRAL, [], DT);
     const oneTick = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
-    expect(oneTick).toBeCloseTo(FLIGHT.flipTorquePitch * DT, 6);
+    expect(oneTick).toBeCloseTo(pressed + FLIGHT.flipTorquePitch * DT, 6);
     for (let i = 0; i < 10; i++) model.step(s, { ...NEUTRAL, pitch: 1 }, [], DT);
     const damped = Math.hypot(s.rot[4], s.rot[5], s.rot[6]);
     expect(damped).toBeLessThan(oneTick * 0.85); // RocketSim's gentle pitch damping, e^(-2.88 t)
