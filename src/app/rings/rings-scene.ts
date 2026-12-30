@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
+  FLIGHT,
   PLATFORM_GEOM,
   RING_GEOM,
   makeSettle,
@@ -16,6 +17,7 @@ import {
   type RingsRoute,
   type RingsSim,
 } from '../../core/rings/index.ts';
+import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
   GROUND_CLUTTER,
   RINGS_THEMES,
@@ -59,6 +61,8 @@ interface PadEntry {
   occluder: CameraOccluder | null;
 }
 
+/** The car's height over its rest at which the contact patch is gone. */
+const CONTACT_FADE = 2.2;
 const PARTICLE_COUNT = 140;
 const PARTICLE_SPAN = 180;
 const PARTICLE_HEIGHT = 95;
@@ -161,6 +165,11 @@ export class RingsWorld {
   /** Translucent, drawn after the opaque world and never writing depth, so they cost no sorting trouble. */
   private wallDiscMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
   private wallBoltMat = new THREE.MeshBasicMaterial({ color: BOOST_WALL_COLOR, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+  /** Ambient occlusion under the car: a soft dark patch on the deck that fades as the car leaves it. */
+  private contact = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.1, 5.4).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false }),
+  );
   private lowDetail = false;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
@@ -214,7 +223,8 @@ export class RingsWorld {
     this.particles = new THREE.Points(pGeo, this.particleMat);
     this.particles.frustumCulled = false;
 
-    this.root.add(this.floorGroup, this.levelGroup, this.particles);
+    this.contact.visible = false;
+    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact);
     this.scene.add(this.root);
   }
 
@@ -225,9 +235,11 @@ export class RingsWorld {
         color: th.floorColor,
         emissive: th.floorEmissive,
         roughness: th.floorRoughness,
+        roughnessMap: roughnessMap(),
         metalness: 0.2,
       });
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), this.floorMat);
+      // One repeat every 25 units: the floor follows the car in steps of 25, so the pattern stays put.
+      const plane = new THREE.Mesh(repeatUv(new THREE.PlaneGeometry(3600, 3600), 144, 144), this.floorMat);
       plane.rotation.x = -Math.PI / 2;
       plane.position.y = RING_GEOM.waterY;
       this.floorGroup.add(plane);
@@ -392,13 +404,13 @@ export class RingsWorld {
       roughness: 0.28,
       metalness: 0.22,
     });
-    const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 10, 34), outerMat);
+    const outer = new THREE.Mesh(new THREE.TorusGeometry(r.radius, tube, 12, 48), outerMat);
 
     const innerMat = new THREE.MeshBasicMaterial({
       color: r.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow,
     });
     const inner = new THREE.Mesh(
-      new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 34),
+      new THREE.TorusGeometry(Math.max(1, r.radius - tube * 0.9), tube * 0.24, 6, 48),
       innerMat,
     );
 
@@ -427,7 +439,7 @@ export class RingsWorld {
       const bottomY = r.center[1] - r.radius;
       if (bottomY > RING_GEOM.waterY + 1) {
         const h = bottomY - RING_GEOM.waterY;
-        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, h, 8), pillarMat);
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, h, 14), pillarMat);
         p.position.set(r.center[0], RING_GEOM.waterY + h / 2, r.center[2]);
         seg.group.add(p);
         seg.occluders.push({ obj: p, x: r.center[0], z: r.center[2], minY: RING_GEOM.waterY, maxY: bottomY, radius: 1.2 });
@@ -475,7 +487,7 @@ export class RingsWorld {
     seg.group.add(guideLine);
 
     seg.beaconMesh = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(3.8, 1),
+      new THREE.IcosahedronGeometry(3.8, 2),
       new THREE.MeshStandardMaterial({
         color: th.beacon,
         emissive: th.beacon,
@@ -486,7 +498,7 @@ export class RingsWorld {
     seg.beaconMesh.position.set(...level.beaconPos);
 
     seg.beaconHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(6.4, 0.22, 8, 36),
+      new THREE.TorusGeometry(6.4, 0.22, 8, 56),
       new THREE.MeshBasicMaterial({ color: th.beacon, transparent: true, opacity: 0.7 }),
     );
     seg.beaconHalo.position.set(...level.beaconPos);
@@ -509,14 +521,16 @@ export class RingsWorld {
     const deckHex = isStart ? th.padStart : isBreak ? th.padBreak : th.padEnd;
 
     const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, l),
+      repeatUv(new THREE.BoxGeometry(w, h, l), w / 12, l / 12),
       new THREE.MeshStandardMaterial({
         color: deckHex,
-        roughness: 0.45,
+        roughness: 0.6,
+        roughnessMap: roughnessMap(),
         metalness: 0.22,
       }),
     );
     deck.position.y = -h / 2;
+    deck.receiveShadow = true;
 
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.15, h + 0.06, l + 0.15)),
@@ -554,7 +568,7 @@ export class RingsWorld {
       const colH = Math.max(2, plat.surfaceY - h - RING_GEOM.waterY);
       const colR = Math.min(w, l) * 0.34;
       const col = new THREE.Mesh(
-        new THREE.CylinderGeometry(Math.min(w, l) * 0.22, colR, colH, 6),
+        new THREE.CylinderGeometry(Math.min(w, l) * 0.22, colR, colH, 12),
         new THREE.MeshStandardMaterial({ color: th.padCol, roughness: 0.7, metalness: 0.1 }),
       );
       col.position.y = -h - colH / 2;
@@ -689,6 +703,18 @@ export class RingsWorld {
     return n;
   }
 
+  /** Lay the contact patch under the car, turned with it; `deckY` is null with no deck below. */
+  private placeContact(q: Quat, x: number, y: number, z: number, deckY: number | null): void {
+    const gap = deckY === null ? Infinity : y - deckY;
+    const k = 1 - (gap - FLIGHT.carRestHeight) / CONTACT_FADE;
+    this.contact.visible = gap > 0 && k > 0;
+    if (!this.contact.visible || deckY === null) return;
+    const nose = qRotate(q, [0, 0, 1]);
+    this.contact.position.set(x, deckY + 0.07, z);
+    this.contact.rotation.y = Math.atan2(nose[0], nose[2]);
+    this.contact.material.opacity = 0.62 * Math.min(1, k);
+  }
+
   sync(
     sim: RingsSim,
     alpha: number,
@@ -726,6 +752,8 @@ export class RingsWorld {
     stepSettle(this.settle, dt);
     const deck = platformUnder(px, pz, lvl.platforms);
     const shown = presentedPose(this.settle, playerQuat, playerPos, deck ? deck.surfaceY : null);
+
+    this.placeContact(playerQuat, px, py, pz, deck ? deck.surfaceY : null);
 
     this.floorGroup.position.set(Math.round(px / 25) * 25, 0, Math.round(pz / 25) * 25);
 

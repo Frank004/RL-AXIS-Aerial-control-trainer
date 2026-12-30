@@ -101,7 +101,7 @@ function buildRally(): THREE.Group {
         [-1.92, 0.18, 0.06],
       ],
       1.18,
-      { bevel: 0.05, bevelSegments: 3, steps: 4, curveSegments: 8, deform: tubDeform },
+      { bevel: 0.05, bevelSegments: 3, steps: 6, curveSegments: 12, deform: tubDeform },
     ),
     m.body,
   );
@@ -153,7 +153,7 @@ function buildRally(): THREE.Group {
         [-1.32, 0.24, 0.06],
       ],
       1.04,
-      { bevel: 0.045, bevelSegments: 3, steps: 4, curveSegments: 8, deform: cabinDeform },
+      { bevel: 0.045, bevelSegments: 3, steps: 6, curveSegments: 12, deform: cabinDeform },
     ),
     m.body,
   );
@@ -170,7 +170,7 @@ function buildRally(): THREE.Group {
         [-1.02, 0.32, 0.04],
       ],
       1.075,
-      { bevel: 0.016, bevelSegments: 2, steps: 4, curveSegments: 8, deform: cabinDeform },
+      { bevel: 0.016, bevelSegments: 2, steps: 6, curveSegments: 12, deform: cabinDeform },
     ),
     m.glass,
   );
@@ -451,8 +451,8 @@ function buildRally(): THREE.Group {
   addMesh(g, 'marker_nose_light', beveledBox(0.56, 0.06, 0.065, 0.01), m.lightFront, [0, -0.115, 2.19]);
 
   // Twin signature Octane rally headlamp pods flanking the narrow sloped nose
-  const podHousingGeo = finalizeGeometry(new THREE.CylinderGeometry(0.085, 0.095, 0.16, 14).rotateX(Math.PI / 2), 38);
-  const podLensGeo = finalizeGeometry(new THREE.CylinderGeometry(0.068, 0.068, 0.035, 14).rotateX(Math.PI / 2), 38);
+  const podHousingGeo = finalizeGeometry(new THREE.CylinderGeometry(0.085, 0.095, 0.16, 22).rotateX(Math.PI / 2), 38);
+  const podLensGeo = finalizeGeometry(new THREE.CylinderGeometry(0.068, 0.068, 0.035, 22).rotateX(Math.PI / 2), 38);
   for (const sx of [-1, 1] as const) {
     addMesh(g, 'detail_headlamp_pod', podHousingGeo, m.trim, [sx * 0.28, -0.015, 1.76], [0.16, sx * -0.1, 0]);
     addMesh(g, 'marker_nose_light', podLensGeo, m.lightFront, [sx * 0.285, -0.028, 1.84], [0.16, sx * -0.1, 0]);
@@ -513,8 +513,8 @@ function buildBox(): THREE.Group {
     'body',
     sculptedProfile(side, 1.78, {
       bevel: 0.055,
-      bevelSegments: 3,
-      curveSegments: 12,
+      bevelSegments: 4,
+      curveSegments: 18,
       steps: 4,
       deform: lowerDeform,
     }),
@@ -562,7 +562,7 @@ function buildBox(): THREE.Group {
         [-1.94, 0.33, 0.05],
       ],
       1.56,
-      { bevel: 0.045, bevelSegments: 3, steps: 4, curveSegments: 8, deform: cabinDeform },
+      { bevel: 0.045, bevelSegments: 3, steps: 6, curveSegments: 12, deform: cabinDeform },
     ),
     m.body,
   );
@@ -578,7 +578,7 @@ function buildBox(): THREE.Group {
         [-1.78, 0.4, 0.04],
       ],
       1.6,
-      { bevel: 0.018, bevelSegments: 2, steps: 4, curveSegments: 8, deform: cabinDeform },
+      { bevel: 0.018, bevelSegments: 2, steps: 6, curveSegments: 12, deform: cabinDeform },
     ),
     m.glass,
   );
@@ -660,10 +660,10 @@ function buildBox(): THREE.Group {
   const flareBodyGeo = sculptedProfile(flareShape, 0.18, {
     bevel: 0.02,
     bevelSegments: 2,
-    curveSegments: 10,
+    curveSegments: 18,
     steps: 1,
   });
-  const archLipGeo = new THREE.TorusGeometry(ARCH, 0.055, 8, 16, Math.PI);
+  const archLipGeo = new THREE.TorusGeometry(ARCH, 0.055, 8, 26, Math.PI);
   archLipGeo.rotateY(Math.PI / 2);
   const archLipFinal = finalizeGeometry(archLipGeo, 40);
 
