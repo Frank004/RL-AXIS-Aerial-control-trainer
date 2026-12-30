@@ -564,3 +564,66 @@ describe('Ramp lips', () => {
     expect(left).toBeGreaterThan(50);
   });
 });
+
+describe('Wavedash: one rule for a pad, a wall and a curve', () => {
+  const pad = { kind: 'start' as const, center: [0, 0, 0] as Vec3, surfaceY: 0, halfWidth: 500, halfLength: 5000, yawDeg: 0 };
+  const wall = slab('wall', [0, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
+  const curve: Surface = { kind: 'arc', role: 'curve', drivable: true, origin: [0, 40, 0], axis: [-1, 0, 0], e0: [0, -1, 0], radius: 40, sweep: Math.PI / 2, halfLen: 100 };
+  const at = 30 / DEG; // where on the curve
+  const faces: Record<string, { foot: Vec3; n: Vec3; ahead: Vec3; gap: number; closing: number; speed: number }> = {
+    pad: { foot: [0, 0, 0], n: [0, 1, 0], ahead: [0, 0, 1], gap: 95.92, closing: 254.6, speed: 1000 },
+    wall: { foot: [0, 0, 0], n: [1, 0, 0], ahead: [0, 0, 1], gap: 95.92, closing: 254.6, speed: 1000 },
+    curve: { foot: [0, 40 - 40 * Math.cos(at), 40 * Math.sin(at)], n: [0, Math.cos(at), -Math.sin(at)], ahead: [0, Math.sin(at), Math.cos(at)], gap: 60, closing: 150, speed: 900 },
+  };
+
+  /** Nose `tilt` degrees up off the face, a dodge on tick `dodge`: ticks from it to the ground (Infinity when thrown off) and the speed half a second on. */
+  const dash = (face: string, tilt: number, dodge: number, way: 'front' | 'side') => {
+    const f = faces[face];
+    const c = Math.cos(tilt / DEG), s = Math.sin(tilt / DEG);
+    const mix = (a: Vec3, x: number, b: Vec3, y: number) => a.map((v, i) => v * x + b[i] * y) as Vec3;
+    const up = mix(f.n, c, f.ahead, -s);
+    // RocketSim's pivot is `gap` out; this game's car rides lower on its wheels, along its own up.
+    const pos = mix(mix(f.foot, 1, f.n, f.gap * RL_SCALE), 1, up, FLIGHT.carRestHeight - 17 * RL_SCALE);
+    const car = makeFlightState(pos, mix(f.ahead, f.speed * RL_SCALE, f.n, -f.closing * RL_SCALE), qFromUpForward(up, mix(f.ahead, c, f.n, s)));
+    const model = new RocketFlightModel();
+    let down = Infinity;
+    for (let i = 0; i < dodge + 41 || i < dodge + down + 60; i++) {
+      const press = i === dodge;
+      model.step(car, press ? { ...NEUTRAL, jump: true, ...(way === 'front' ? { pitch: -1 } : { roll: 1 }) } : NEUTRAL, face === 'pad' ? [pad] : [], DT, face === 'pad' ? [] : [face === 'wall' ? wall : curve]);
+      if (down === Infinity && i >= dodge && car.grounded) down = i - dodge;
+      if (down === Infinity && i >= dodge + 40) break;
+    }
+    return { down, speed: dot3(car.vel, f.ahead) / RL_SCALE };
+  };
+
+  // RocketSim: ticks from the dodge to three wheels down (Infinity: thrown off), and the speed along
+  // the face half a second later. A dodge pushes along the ground of the world, so off a wall part of
+  // the push goes outward: its window is shorter, and it keeps 500 cos(tilt) of the 500 UU/s.
+  it.each<[string, number, number, 'front' | 'side', number, number]>([
+    ['pad', 15, 16, 'front', Infinity, 0], ['pad', 15, 20, 'front', 6, 1231], ['pad', 15, 23, 'front', 5, 1227], ['pad', 15, 26, 'front', 3, 1224], ['pad', 15, 28, 'front', 1, 1224],
+    ['pad', 30, 21, 'front', 9, 1218], ['pad', 30, 25, 'front', 7, 1213], ['pad', 30, 28, 'front', 5, 1211], ['pad', 30, 31, 'front', 3, 1209],
+    ['wall', 15, 24, 'front', Infinity, 0], ['wall', 15, 28, 'front', 7, 1453], ['wall', 15, 31, 'front', 6, 1457], ['wall', 15, 34, 'front', 3, 1467], ['wall', 15, 36, 'front', 2, 1472],
+    ['wall', 30, 30, 'front', Infinity, 0], ['wall', 30, 34, 'front', Infinity, 0], ['wall', 30, 37, 'front', Infinity, 0], ['wall', 30, 40, 'front', 3, 1458], ['wall', 30, 42, 'front', 1, 1480],
+  ])('%s, nose %i° up, dodge on tick %i (%s): %f ticks to the ground', (face, tilt, tick, way, down, speed) => {
+    const got = dash(face, tilt, tick, way);
+    if (down === Infinity) { expect(got.down).toBe(Infinity); return; }
+    expect(Math.abs(got.down - down)).toBeLessThanOrEqual(2);
+    expect(Math.abs(got.speed - speed)).toBeLessThan(35);
+  });
+
+  it.each<[string, number, number[], 'front' | 'side', number[]]>([
+    // face, tilt, ticks of the dodge, way, RocketSim's ticks to the ground
+    ['curve', 15, [6, 10, 13, 16, 18], 'front', [7, 5, 4, 2, 1]],
+    ['curve', 30, [10, 14, 17, 20, 22], 'front', [6, 5, 4, 2, 1]],
+    ['curve', 15, [6, 13, 16, 18], 'side', [Infinity, 5, 3, 1]],
+    ['curve', 30, [10, 17, 20, 22], 'side', [Infinity, 6, 3, 1]],
+    // Toward the wall a side dodge is caught at any moment.
+    ['wall', 30, [24, 30, 34, 37, 40, 42], 'side', [8, 7, 5, 4, 2, 1]],
+  ])('%s, nose %i° up, dodges on ticks %j (%s): on the ground in RocketSim\'s ticks', (face, tilt, ticks, way, downs) => {
+    ticks.forEach((tick, i) => {
+      const { down } = dash(face, tilt, tick, way);
+      if (downs[i] === Infinity) expect(down).toBe(Infinity);
+      else expect(Math.abs(down - downs[i])).toBeLessThanOrEqual(3);
+    });
+  });
+});
