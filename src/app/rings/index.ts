@@ -55,6 +55,8 @@ export interface RingsControls { gas: number; brake: number; jump: boolean; boos
 export interface RingsWorldLike {
   setActive(on: boolean): void;
   setLowDetail(low: boolean): void;
+  /** Shows or hides the far landscape (the player's setting). */
+  setLandscape(on: boolean): void;
   sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings, look?: { x: number; y: number }): RingsFrame;
   dispose(): void;
 }
@@ -246,6 +248,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       if (!ctx) return null;
       world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
       const p = store.prefs;
+      world.setLandscape(p.landscape);
       return world.sync(ctx.sim, ctx.alpha, cameraNow(), timeSec, dtSec, {
         fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness,
         swivel: p.camSwivel, transition: p.camTransition, invertSwivel: p.camInvertSwivel,

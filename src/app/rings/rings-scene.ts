@@ -35,6 +35,7 @@ import { atmosphereAt, worldMixAt } from './gauntlet-worlds.ts';
 import { buildBackdrop, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
+  LANDSCAPE,
   TRIM,
   RINGS_THEMES,
   themeOf,
@@ -238,6 +239,7 @@ export class RingsWorld {
     new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false }),
   );
   private lowDetail = false;
+  private landscape = true;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
   private camPos = new THREE.Vector3(0, 26, -24);
@@ -368,8 +370,26 @@ export class RingsWorld {
     this.lowDetail = low;
     this.setRoughnessMap(this.floorMat);
     for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
-    for (const seg of this.segments.values()) {
-      for (const o of seg.group.children) if (TRIM.has(o.name)) o.visible = !low;
+    for (const seg of this.segments.values()) this.dress(seg.group);
+  }
+
+  /**
+   * Shows or hides the far landscape, by the player's setting: the land round a generated map's
+   * course with what grows on it, and the rows on the horizon of every map. The Gauntlet keeps its
+   * land: its scenery stands on it.
+   */
+  setLandscape(on: boolean): void {
+    if (on === this.landscape) return;
+    this.landscape = on;
+    for (const seg of this.segments.values()) this.dress(seg.group);
+    if (!on) for (const m of this.backdrops.values()) m.visible = false;
+  }
+
+  /** What of a level's dressing is drawn: not the trim in low detail, not the landscape when it is off. */
+  private dress(group: THREE.Group): void {
+    for (const o of group.children) {
+      const trim = TRIM.has(o.name), land = o.userData[LANDSCAPE] === true;
+      if (trim || land) o.visible = !(trim && this.lowDetail) && !(land && !this.landscape);
     }
   }
 
@@ -439,6 +459,7 @@ export class RingsWorld {
    */
   private paintHorizon(level: RingsLevel, ringIndex: number, x: number, y: number, z: number): void {
     for (const m of this.backdrops.values()) m.visible = false;
+    if (!this.landscape) return;
     // The Gauntlet's fog changes along a level; a generated map's is its theme's.
     const th = themeOf(level);
     const fogNear = level.mapId === 'gauntlet' ? this.atmo.fogNear : th.fogNear, fogFar = level.mapId === 'gauntlet' ? this.atmo.fogFar : th.fogFar;
@@ -526,9 +547,7 @@ export class RingsWorld {
       this.refreshOccluders();
     });
     for (const step of worldScenerySteps(level, seg.group, beside)) seg.steps.push(step);
-    seg.steps.push(() => {
-      for (const o of seg.group.children) if (TRIM.has(o.name)) o.visible = !this.lowDetail;
-    });
+    seg.steps.push(() => this.dress(seg.group));
 
     // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)
     seg.steps.push(() => { seg.pieces = buildCoursePieces(level, seg.group); });

@@ -198,6 +198,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   },
   hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
   effects: (el) => { store.prefs.effects = el.checked; store.savePrefs(); S.scene.effects = el.checked; },
+  landscape: (el) => { store.prefs.landscape = el.checked; store.savePrefs(); }, // the Rings world reads it every frame
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
   sound: (el) => { store.prefs.sound = el.checked; store.savePrefs(); S.audio.setEnabled(el.checked); if (el.checked) S.audio.unlock(); },

@@ -103,6 +103,9 @@ export function placeBackdrop(backdrop: THREE.Object3D, x: number, z: number, fo
 const LEVEL_EYE = 120;
 
 /** The far scenery of `world`, see-through at its foot and in its farther rows, so it sits on whatever sky is behind it. Its middle belongs where the camera is. */
+/** The name of a horizon's mesh. */
+export const HORIZON = 'horizon';
+
 export function buildBackdrop(world: HorizonId): THREE.Mesh {
   const def = ROWS[world];
   const glow: RGB | null = def.glow === undefined ? null : rgb(def.glow);
@@ -169,5 +172,6 @@ export function buildBackdrop(world: HorizonId): THREE.Mesh {
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   m.frustumCulled = false;
   m.renderOrder = -10;
+  m.name = HORIZON;
   return m;
 }

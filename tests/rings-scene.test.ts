@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { RL_CAM_DEFAULT, RingsWorld } from '../src/app/rings/rings-scene.ts';
+import { LANDSCAPE } from '../src/app/rings/rings-themes.ts';
+import { HORIZON } from '../src/app/rings/rings-backdrop.ts';
 import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
 import { DEG, angleBetweenDeg, qFromPYR, qRotate } from '../src/core/math.ts';
 import {
@@ -117,6 +119,31 @@ describe('RingsWorld on the Endless route', () => {
     for (; frames < 90 && world.loaded.complete < 2; frames++) frame(world, sim);
     expect(world.loaded.complete).toBe(2);
     expect(frames).toBeGreaterThan(12);
+  });
+
+  it('hides the far landscape when the player turns it off, and brings it back', () => {
+    const course = getEndlessCourse('forest');
+    const sim = new RingsSim({ mapId: 'forest', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { scene, world } = makeWorld();
+    frame(world, sim, course[0].spawnPos);
+    const seen = (): { land: number; hidden: number; rows: number } => {
+      let land = 0, hidden = 0, rows = 0;
+      scene.traverse((o) => {
+        if (o.userData[LANDSCAPE] === true) { land++; if (!o.visible) hidden++; }
+        if (o.name === HORIZON && o.visible) rows++;
+      });
+      return { land, hidden, rows };
+    };
+    const on = seen();
+    expect(on.land).toBeGreaterThan(1);
+    expect(on.hidden).toBe(0);
+    expect(on.rows).toBe(1);
+    world.setLandscape(false);
+    frame(world, sim);
+    expect(seen()).toEqual({ land: on.land, hidden: on.land, rows: 0 });
+    world.setLandscape(true);
+    frame(world, sim);
+    expect(seen()).toEqual(on);
   });
 
   it('builds the next level whole if the car reaches the pad before the background build is done', () => {

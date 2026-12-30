@@ -37,6 +37,7 @@ function fakeScene() {
       scene: new THREE.Scene(),
       motion: true,
       effects: true,
+      landscape: true,
       lowDetail: false,
       load: (onProgress: (done: number, total: number, label: 'cars' | 'arena') => void) => new Promise<void>((resolve, reject) => {
         loads.push({ finish: () => { onProgress(3, 3, 'arena'); resolve(); }, fail: () => reject(new Error('models unavailable')) });
@@ -56,6 +57,7 @@ function fakeWorld() {
   const world: RingsWorldLike = {
     setActive: (on) => { calls.active.push(on); },
     setLowDetail: () => {},
+    setLandscape: () => {},
     sync: () => FRAME,
     dispose: () => { calls.dispose++; },
   };

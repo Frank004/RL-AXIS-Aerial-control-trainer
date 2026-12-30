@@ -347,6 +347,8 @@ function addHangers(all: readonly { top: readonly number[]; radius: number; yaw:
  */
 export const ROPE = { near: 60, far: 240, step: 90, each: 3, most: 38, clear: 8, floor: 40, over: 70 };
 export const ROPES = 'ropes';
+/** Marks, in `userData`, what belongs to the far landscape of a generated map: its land and what grows on it. */
+export const LANDSCAPE = 'landscape';
 /** What is purely decorative and a struggling machine goes without (`RingsWorld.setLowDetail`). */
 export const TRIM: ReadonlySet<string> = new Set([GROUND_CLUTTER, ROPES]);
 
@@ -431,7 +433,12 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside
 export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
   return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [
     () => generatedScenery(level, target, beside),
-    () => buildCountry(level, target, beside),
+    () => {
+      // The country is landscape: the player may turn it off (`RingsWorld.setLandscape`).
+      const from = target.children.length;
+      buildCountry(level, target, beside);
+      for (const o of target.children.slice(from)) o.userData[LANDSCAPE] = true;
+    },
     () => {
       const kit = worldKit(level.mapId);
       if (kit.ropes) addRopes(level, kit.ropes, kit.material, target, beside);
