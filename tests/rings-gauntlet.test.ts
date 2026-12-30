@@ -311,6 +311,14 @@ describe('Gauntlet: the twenty levels', () => {
     });
   });
 
+  it('puts more pieces in a level as the course goes on', () => {
+    const pieces = (from: number, to: number) => course.slice(from, to).reduce((n, l) => n + l.surfaces.length, 0);
+    expect(pieces(5, 10)).toBeGreaterThan(pieces(0, 5));
+    expect(pieces(10, 20) / 2).toBeGreaterThan(pieces(0, 5));
+    // From level 13 on there is always a row of pieces to take one after another.
+    course.slice(12).forEach((lvl) => expect(lvl.surfaces.length, `L${lvl.number}`).toBeGreaterThanOrEqual(6));
+  });
+
   it('uses every piece of the vocabulary somewhere in the course', () => {
     const roles = new Set(course.flatMap((l) => l.surfaces.map((s) => s.role)));
     for (const role of ['floor', 'wall', 'ceiling', 'panel', 'ramp', 'curve', 'tube']) expect(roles.has(role as Surface['role']), role).toBe(true);
