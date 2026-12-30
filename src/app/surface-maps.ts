@@ -59,15 +59,19 @@ export function flatMap(): THREE.DataTexture {
 }
 
 /**
- * Give a lit mesh the same shader as the cars' paint: a roughness map, flat unless it has one, and
+ * Give a mesh's lit materials the same shader as the cars' paint: a roughness map, flat unless it has one, and
  * vertex colours, white unless it has some. Each different set of features is one more shader to
  * compile, and without a graphics card each of those holds the picture for a quarter of a second.
  */
-export function sharePaintShader(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>): void {
-  const { geometry: g, material: m } = mesh;
+export function sharePaintShader(mesh: THREE.Mesh): void {
+  const g = mesh.geometry;
+  const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).filter((m) => m instanceof THREE.MeshStandardMaterial);
+  if (!lit.length) return;
   if (!g.hasAttribute('color')) g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(g.getAttribute('position').count * 3).fill(255), 3, true));
-  m.vertexColors = true;
-  m.roughnessMap ??= flatMap();
+  for (const m of lit) {
+    m.vertexColors = true;
+    m.roughnessMap ??= flatMap();
+  }
 }
 
 /** A soft dark patch, opaque in the middle and clear at the rim, for the occlusion under the car. */

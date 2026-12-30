@@ -71,21 +71,22 @@ it.each(RINGS_MAPS)('every lit surface of Rings %s has the car paint\'s shader, 
   const scene = new THREE.Scene();
   const world = new RingsWorld(scene);
   (world as unknown as { ensureSegment(route: string, level: unknown, immediate: boolean): unknown }).ensureSegment('levels', getRingsLevel(1, map), true);
-  const lit = () => meshes(scene).filter((m) => m.material instanceof THREE.MeshStandardMaterial) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  const lit = () => meshes(scene).flatMap((mesh) => (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
+    .filter((m) => m instanceof THREE.MeshStandardMaterial).map((material) => ({ mesh, material })));
   const check = () => {
-    for (const m of lit()) {
-      expect(m.material.vertexColors).toBe(true);
-      expect(m.geometry.hasAttribute('color')).toBe(true);
-      expect(m.material.roughnessMap).not.toBeNull();
+    for (const { mesh, material } of lit()) {
+      expect(material.vertexColors).toBe(true);
+      expect(mesh.geometry.hasAttribute('color')).toBe(true);
+      expect(material.roughnessMap).not.toBeNull();
     }
   };
   expect(lit().length).toBeGreaterThan(5);
   check();
-  const versions = lit().map((m) => m.material.version);
-  expect(lit().some((m) => m.material.roughnessMap === roughnessMap())).toBe(true);
+  const versions = lit().map((x) => x.material.version);
+  expect(lit().some((x) => x.material.roughnessMap === roughnessMap())).toBe(true);
   world.setLowDetail(true);
   check();
-  expect(lit().every((m) => m.material.roughnessMap === flatMap())).toBe(true);
-  expect(lit().map((m) => m.material.version)).toEqual(versions);
+  expect(lit().every((x) => x.material.roughnessMap === flatMap())).toBe(true);
+  expect(lit().map((x) => x.material.version)).toEqual(versions);
   world.dispose();
 });

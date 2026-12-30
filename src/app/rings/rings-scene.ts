@@ -31,10 +31,12 @@ import { DT } from '../../core/physics.ts';
 import { sampleSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { SuspensionView } from '../scene.ts';
 import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
+import { atmosphereAt } from './gauntlet-worlds.ts';
 import { contactMap, flatMap, repeatUv, roughnessMap, sharePaintShader } from '../surface-maps.ts';
 import {
   GROUND_CLUTTER,
   RINGS_THEMES,
+  themeOf,
   buildWorldObstacles,
   buildWorldScenery,
   type CameraOccluder,
@@ -219,7 +221,9 @@ export class RingsWorld {
   /** The occluders of every segment and pad in the scene, joined; rebuilt when that set changes. */
   private occluders: CameraOccluder[] = [];
 
-  private activeMap: RingsMapId = 'ice';
+  private activeTheme: RingsWorldTheme = RINGS_THEMES.ice;
+  /** The Gauntlet's blended sky, fog and ground this frame. */
+  private readonly atmo = { sky: new THREE.Color(), floor: new THREE.Color(), floorEmissive: new THREE.Color(), particle: new THREE.Color(), fogNear: 0, fogFar: 0 };
   /** The run spends boost: the rings show their boost walls. Read from the sim each frame. */
   private boostWalls = false;
   /** Translucent, drawn after the opaque world and never writing depth, so they cost no sorting trouble. */
@@ -272,7 +276,7 @@ export class RingsWorld {
     // One pair of materials for every boost wall in the world: a dropped level must not dispose them.
     this.wallDiscMat.userData.shared = true;
     this.wallBoltMat.userData.shared = true;
-    this.buildFloor('ice');
+    this.buildFloor(RINGS_THEMES.ice);
 
     // Single lightweight ambient particle layer (sparkles / snow / fireflies / volcanic embers)
     const pGeo = new THREE.BufferGeometry();
@@ -305,8 +309,7 @@ export class RingsWorld {
     this.scene.add(this.root);
   }
 
-  private buildFloor(mapId: RingsMapId): void {
-    const th = RINGS_THEMES[mapId];
+  private buildFloor(th: RingsWorldTheme): void {
     if (!this.floorMat) {
       this.floorMat = new THREE.MeshStandardMaterial({
         color: th.floorColor,
@@ -346,7 +349,11 @@ export class RingsWorld {
 
   setActive(v: boolean): void {
     this.root.visible = v;
-    if (!v) this.camInit = false;
+    if (!v) {
+      this.camInit = false;
+      // The sky a Gauntlet world painted goes back to the scene's own.
+      if (this.scene.background === this.atmo.sky) this.scene.background = null;
+    }
   }
 
   /**
@@ -360,8 +367,7 @@ export class RingsWorld {
     this.setRoughnessMap(this.floorMat);
     for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
     for (const seg of this.segments.values()) {
-      const clutter = seg.group.getObjectByName(GROUND_CLUTTER);
-      if (clutter) clutter.visible = !low;
+      for (const o of seg.group.children) if (o.name === GROUND_CLUTTER) o.visible = !low;
     }
   }
 
@@ -370,8 +376,8 @@ export class RingsWorld {
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
-  static themeFor(mapId: RingsMapId): { bg: number; fogNear: number; fogFar: number } {
-    const th = RINGS_THEMES[mapId];
+  static themeFor(level: { mapId: RingsMapId; number: number }): { bg: number; fogNear: number; fogFar: number } {
+    const th = themeOf(level);
     return { bg: th.sky, fogNear: th.fogNear, fogFar: th.fogFar };
   }
 
@@ -391,11 +397,36 @@ export class RingsWorld {
     return { levels: levels.sort((a, b) => a - b), complete, pads: this.pads.size };
   }
 
-  private useMap(mapId: RingsMapId): void {
-    if (this.activeMap === mapId) return;
-    this.activeMap = mapId;
-    this.buildFloor(mapId);
-    this.particleMat.color.setHex(RINGS_THEMES[mapId].particleColor);
+  private useMap(level: RingsLevel): void {
+    const th = themeOf(level);
+    if (this.activeTheme === th) return;
+    this.activeTheme = th;
+    this.buildFloor(th);
+    this.particleMat.color.setHex(th.particleColor);
+  }
+
+  /**
+   * The Gauntlet's sky, fog and ground for where the car is in its level: across the last stretch of a
+   * world they turn into the next world's, so the worlds run into one another instead of cutting.
+   */
+  private paintAtmosphere(level: RingsLevel, ringIndex: number): void {
+    const atmo = this.atmo;
+    if (level.mapId !== 'gauntlet') {
+      // Another map after the Gauntlet in the same session: its own sky comes back.
+      if (this.scene.background === atmo.sky) this.scene.background = null;
+      return;
+    }
+    atmosphereAt(level.number, ringIndex / Math.max(1, level.rings.length), atmo);
+    this.scene.background = atmo.sky;
+    const fog = this.scene.fog;
+    if (fog instanceof THREE.Fog) {
+      fog.color.copy(atmo.sky);
+      fog.near = atmo.fogNear;
+      fog.far = atmo.fogFar;
+    }
+    this.floorMat?.color.copy(atmo.floor);
+    this.floorMat?.emissive.copy(atmo.floorEmissive);
+    this.particleMat.color.copy(atmo.particle);
   }
 
   /**
@@ -406,7 +437,7 @@ export class RingsWorld {
     const key = RingsWorld.keyOf(route, level);
     let seg = this.segments.get(key);
     if (!seg) {
-      this.useMap(level.mapId);
+      this.useMap(level);
       seg = this.makeSegment(key, level);
       this.segments.set(key, seg);
     }
@@ -421,7 +452,7 @@ export class RingsWorld {
 
   /** A segment with its group in the scene and every build step queued, none run. */
   private makeSegment(key: string, level: RingsLevel): Segment {
-    const th = RINGS_THEMES[level.mapId];
+    const th = themeOf(level);
     const seg: Segment = {
       key,
       level,
@@ -461,8 +492,7 @@ export class RingsWorld {
     });
     seg.steps.push(() => {
       buildWorldScenery(level, seg.group);
-      const clutter = seg.group.getObjectByName(GROUND_CLUTTER);
-      if (clutter) clutter.visible = !this.lowDetail;
+      for (const o of seg.group.children) if (o.name === GROUND_CLUTTER) o.visible = !this.lowDetail;
     });
 
     // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)
@@ -895,7 +925,9 @@ export class RingsWorld {
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
-    const th = RINGS_THEMES[lvl.mapId];
+    const th = themeOf(lvl);
+    this.useMap(lvl);
+    this.paintAtmosphere(lvl, sim.ringIndex);
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
 
     const a = sim.phase === 'flying' ? Math.max(0, Math.min(1, alpha)) : 1;
@@ -960,7 +992,7 @@ export class RingsWorld {
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.2);
     for (const seg of this.segments.values()) {
       const activeIndex = seg === cur ? sim.ringIndex : seg.level.number < lvl.number ? seg.ringBundles.length : -1;
-      this.paintRings(seg, activeIndex, RINGS_THEMES[seg.level.mapId], pulse);
+      this.paintRings(seg, activeIndex, themeOf(seg.level), pulse);
       if (seg.beaconMesh && seg.beaconHalo) {
         seg.beaconMesh.rotation.y = timeSec * 1.1;
         seg.beaconMesh.rotation.x = timeSec * 0.6;
