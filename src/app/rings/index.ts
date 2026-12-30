@@ -98,7 +98,7 @@ export interface RingsRuntime {
   frame(timeSec: number, dtSec: number, lowDetail: boolean): RingsFrame | null;
   /** The boost flame is on. */
   boosting(): boolean;
-  /** Whether the car is supersonic: the streaks off the rear wheels. */
+  /** Whether to show the supersonic streaks off the rear wheels: supersonic with the wheels on something. */
   supersonic(): boolean;
   /** Ground driving telemetry for engine audio, or null when airborne / idle. */
   driving(): DriveAudioState | null;
@@ -252,7 +252,8 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       }, look);
     },
     boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
-    supersonic() { return !!ctx && ctx.sim.phase === 'flying' && ctx.sim.supersonic.on; },
+    // The streaks are a trail the tyres leave: only with the wheels on a pad, wall, curve or ceiling.
+    supersonic() { return !!ctx && ctx.sim.phase === 'flying' && ctx.sim.supersonic.on && ctx.sim.state.grounded; },
     driving() {
       if (!ctx || ctx.sim.phase === 'resetting' || ctx.sim.phase === 'finished') return null;
       // In the air the engine still answers the throttle: it revs free, with no tyres on anything.
