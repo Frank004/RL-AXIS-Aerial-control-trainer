@@ -318,7 +318,8 @@ function firstContact() {
   b.go(44, -6).ramp(38);
   b.go(40, 18).ring(0.56, 0.3);
   b.go(48, 2).gate(0.6, 'v');
-  b.go(42, -4).wall('right', 46).go(46);
+  b.go(26, -4).floor(34, 14);
+  b.go(16).wall('right', 46).go(46);
   b.go(36).ring(0.52);
   b.go(38).curve(80);
   b.go(52, -5).gate(0.6, 'h');
@@ -337,7 +338,8 @@ function crossover() {
   b.go(48, -2).ring(0.54);
   b.go(48, 0, 14).ring(0.52);
   b.go(44, 2, 14).ring(0.52);
-  b.go(40, 2);
+  b.go(30, -2).floor(36, 14);
+  b.go(24, 4);
   b.ceiling(40).panel('down', 62, 3);
   b.go(62, -2);
   b.go(30, -8).ring(0.5, -0.3);

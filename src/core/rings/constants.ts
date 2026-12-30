@@ -208,7 +208,7 @@ export const RINGS_MAP_META: Record<RingsMapId, { tier: 1 | 2 | 3 | 4 | 5 | 6; a
   fire: { tier: 4, accent: '#ff6b35' },
   caves: { tier: 5, accent: '#b37aff' },
   jungle: { tier: 6, accent: '#a8e838' },
-  gauntlet: { tier: 5, accent: '#ffb02e' },
+  gauntlet: { tier: 6, accent: '#ffb02e' },
 };
 
 /**

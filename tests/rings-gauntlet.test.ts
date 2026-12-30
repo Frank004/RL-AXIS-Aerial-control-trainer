@@ -16,7 +16,7 @@ import {
 } from '../src/core/rings/index.ts';
 import type { Vec3 } from '../src/core/math.ts';
 import { gauntletLine } from '../src/core/rings/gauntlet.ts';
-import { hazardHits, hazardPose, hazardReach, type Hazard } from '../src/core/rings/hazards.ts';
+import { hazardHits, hazardPose, hazardReach, hazardTouch, type Hazard } from '../src/core/rings/hazards.ts';
 import { dot3, qFromUpForward, sampleSurface, type QuadSurface, type Surface } from '../src/core/rings/surfaces.ts';
 
 const NEUTRAL: FlightInput = { pitch: 0, yaw: 0, roll: 0, steer: 0, stickY: 0, gas: 0, brake: 0, jump: false, boost: 0 };
@@ -149,20 +149,104 @@ describe('Hazards: where they are is a function of the clock alone', () => {
     expect(Math.hypot(mid.center[0] - a.center[0], mid.center[1] - a.center[1], mid.center[2] - a.center[2])).toBeGreaterThan(1);
   });
 
-  it('sends the car back to the pad when it touches one, and restarts the hazard clock', () => {
+  it('knocks the car back when it touches one, and the run goes on', () => {
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
     const beam: Hazard = sim.currentLevel.hazards[0];
     sim.stepTick({ ...NEUTRAL, gas: 1 });
     expect(sim.phase).toBe('flying');
-    for (let i = 0; i < 30; i++) sim.stepTick({ ...NEUTRAL, gas: 1 });
-    expect(sim.hazardTicks).toBeGreaterThan(0);
-    sim.state.pos = [beam.center[0], beam.center[1], beam.center[2]];
+    // Flying at the beam from one car length in front of it.
+    const from: Vec3 = [beam.center[0], beam.center[1], beam.center[2] - 4];
+    sim.state.pos = from;
+    sim.state.vel = [0, 0, 30];
     sim.state.grounded = false;
-    sim.stepTick(NEUTRAL);
-    expect(sim.lastResetReason).toBe('obstacle');
+    let bounced = false;
+    for (let i = 0; i < 40; i++) {
+      sim.stepTick(NEUTRAL);
+      if (sim.drainEvents().some((e) => e.type === 'jump_action' && e.action === 'bounce')) bounced = true;
+    }
+    expect(bounced).toBe(true);
+    expect(sim.state.vel[2]).toBeLessThan(0);
+    expect(sim.state.pos[2]).toBeLessThan(beam.center[2]);
+    expect(sim.phase).toBe('flying');
+    expect(sim.deaths).toBe(0);
+    expect(sim.lastResetReason).toBeNull();
+  });
+
+  it('is hit harder by a saw that swings at it than by one that stands still', () => {
+    const saw = moving.find((h) => h.motion!.kind === 'swing')!;
+    // At the bottom of its swing the saw moves fastest.
+    const t = saw.motion!.periodSec! / 2 - saw.motion!.phase * saw.motion!.periodSec! / (2 * Math.PI);
+    const pose = hazardPose(saw, t);
+    const touch = hazardTouch(saw, t, pose.center, RING_GEOM.carRadius, DT)!;
+    expect(touch).not.toBeNull();
+    expect(Math.hypot(...touch.vel)).toBeGreaterThan(5);
+    expect(Math.hypot(...touch.n)).toBeCloseTo(1, 6);
+    const beam = still[0];
+    expect(hazardTouch(beam, 0, beam.center, RING_GEOM.carRadius, DT)!.vel).toEqual([0, 0, 0]);
+    expect(hazardTouch(beam, 0, [beam.center[0] + 50, beam.center[1], beam.center[2]], RING_GEOM.carRadius, DT)).toBeNull();
+  });
+});
+
+describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to', () => {
+  const fall = (sim: RingsSim) => {
+    sim.triggerReset('manual');
     for (let i = 0; i < 600 && sim.phase !== 'ready'; i++) sim.stepTick(NEUTRAL);
     expect(sim.phase).toBe('ready');
-    expect(sim.hazardTicks).toBe(0);
+  };
+  const land = (sim: RingsSim, ringIndex: number) => {
+    const lvl = sim.currentLevel;
+    const pad = lvl.platforms.find((p) => p.kind === 'break')!;
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    sim.ringIndex = ringIndex;
+    sim.state.pos = [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]];
+    sim.state.vel = [0, 0, 0];
+    sim.state.grounded = true;
+    sim.state.contact = null;
+    sim.stepTick(NEUTRAL);
+    return pad;
+  };
+
+  it('every level has at least one', () => {
+    for (const lvl of getRingsCourse('gauntlet')) expect(lvl.platforms.some((p) => p.kind === 'break'), `L${lvl.number}`).toBe(true);
+  });
+
+  it('puts the car back on the pad, going for the same ring, with a death counted', () => {
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
+    const pad = land(sim, 3);
+    expect(sim.checkpoint?.pad).toBe(pad);
+    fall(sim);
+    expect(sim.deaths).toBe(1);
+    expect(sim.level).toBe(1);
+    expect(sim.ringIndex).toBe(3);
+    expect(Math.abs(sim.state.pos[0] - pad.center[0])).toBeLessThan(pad.halfWidth);
+    expect(Math.abs(sim.state.pos[2] - pad.center[2])).toBeLessThan(pad.halfLength);
+    expect(sim.state.pos[1]).toBeCloseTo(pad.surfaceY + FLIGHT.carRestHeight, 6);
+    expect(sim.state.grounded).toBe(true);
+    // and again from the same pad
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    fall(sim);
+    expect(sim.ringIndex).toBe(3);
+  });
+
+  it('keeps Hard and Impossible on their own rule, and the older maps without checkpoints', () => {
+    const hard = new RingsSim({ mapId: 'gauntlet', mode: 'hard', startLevel: 2 });
+    land(hard, 4);
+    fall(hard);
+    expect(hard.level).toBe(1);
+    expect(hard.ringIndex).toBe(0);
+
+    const impossible = new RingsSim({ mapId: 'gauntlet', mode: 'impossible', startLevel: 1 });
+    land(impossible, 3);
+    fall(impossible);
+    expect(impossible.ringIndex).toBe(0);
+    expect(impossible.state.pos[2]).toBeCloseTo(impossible.currentLevel.spawnPos[2], 6);
+
+    const jungle = getRingsCourse('jungle').find((l) => l.platforms.some((p) => p.kind === 'break'))!;
+    const old = new RingsSim({ mapId: 'jungle', mode: 'normal', startLevel: jungle.number });
+    land(old, 5);
+    expect(old.checkpoint).toBeNull();
+    fall(old);
+    expect(old.ringIndex).toBe(0);
   });
 });
 
