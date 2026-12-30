@@ -168,8 +168,9 @@ describe('Hazards: where they are is a function of the clock alone', () => {
   });
 
   it('knocks the car back when it touches one, and the run goes on', () => {
-    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 2 });
-    // The first level has no hazards; the second's first is a gate's beam.
+    // The early levels have no hazards: the first with a gate's beam is late in the course.
+    const gated = getRingsCourse('gauntlet').find((l) => l.hazards.some((h) => h.role === 'beam'))!;
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: gated.number });
     const beam: Hazard = sim.currentLevel.hazards.find((h) => h.role === 'beam')!;
     const n = beam.n;
     sim.stepTick({ ...NEUTRAL, gas: 1 });
@@ -273,21 +274,22 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
   });
 });
 
-describe('Gauntlet: the three hand-built levels', () => {
+describe('Gauntlet: the twenty levels', () => {
   const course = getRingsCourse('gauntlet');
 
-  it('has three levels, each with rings, faces to drive on and hazards', () => {
+  it('has twenty levels of forty rings, each with faces to drive on, and hazards only late in the course', () => {
     expect(course).toHaveLength(GAUNTLET_LEVELS);
     expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
     expect(ringsLevelCount('beach')).toBe(20);
+    expect(course).toHaveLength(20);
+    expect(course.some((l) => l.hazards.length > 0)).toBe(true);
     course.forEach((lvl, i) => {
       expect(lvl.number).toBe(i + 1);
       expect(lvl.mapId).toBe('gauntlet');
-      expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
-      expect(lvl.surfaces.length).toBeGreaterThanOrEqual(4);
-      // The first level has no hazards: the course adds them from the second on.
-      if (i > 0) expect(lvl.hazards.length).toBeGreaterThan(0);
-      else { expect(lvl.hazards).toHaveLength(0); expect(lvl.rings).toHaveLength(40); }
+      expect(lvl.rings).toHaveLength(40);
+      expect(lvl.surfaces.length).toBeGreaterThanOrEqual(3);
+      // Nothing that knocks the car about before the last quarter of the course.
+      if (i < 15) expect(lvl.hazards).toHaveLength(0);
     });
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
   });

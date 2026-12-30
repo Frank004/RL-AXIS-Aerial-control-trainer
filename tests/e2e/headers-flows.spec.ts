@@ -13,7 +13,7 @@ import type { Key } from '../helpers/i18n.ts';
  */
 const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'] as const;
 /** The Gauntlet is hand-built and short; the other maps have 20 generated levels. */
-const levelsOf = (map: string) => (map === 'gauntlet' ? 3 : 20);
+const levelsOf = (_map: string) => 20;
 const FAMILIES = ['Saira Condensed', 'IBM Plex Sans', 'IBM Plex Mono'];
 
 test.describe('flows under the production headers', () => {

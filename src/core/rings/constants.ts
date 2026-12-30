@@ -234,6 +234,6 @@ export const RESET_DELAY_SEC = 0.55;
 /** Number of levels in a generated Rings course. */
 export const TOTAL_RINGS_LEVELS = 20;
 /** Number of levels in the Gauntlet. */
-export const GAUNTLET_LEVELS = 3;
+export const GAUNTLET_LEVELS = 20;
 /** How many levels `mapId`'s course has. */
 export const ringsLevelCount = (mapId: RingsMapId): number => (mapId === 'gauntlet' ? GAUNTLET_LEVELS : TOTAL_RINGS_LEVELS);
