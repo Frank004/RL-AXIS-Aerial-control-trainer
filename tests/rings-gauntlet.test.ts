@@ -294,6 +294,23 @@ describe('Gauntlet: the twenty levels', () => {
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
   });
 
+  it('keeps rings apart and spreads every level across the map instead of along one line', () => {
+    const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    course.forEach((lvl) => {
+      const c = lvl.rings.map((r) => r.center);
+      const gaps = c.slice(1).map((q, i) => dist(q, c[i])).sort((x, y) => x - y);
+      // No two rings in a row closer than a column's or a dive's step, and the usual step is a second and more of flight.
+      expect(gaps[0], `L${lvl.number} closest rings`).toBeGreaterThanOrEqual(40);
+      expect(gaps[gaps.length >> 1], `L${lvl.number} usual gap`).toBeGreaterThanOrEqual(80);
+      // The level sweeps sideways and changes height.
+      const span = (k: number) => Math.max(...c.map((q) => q[k])) - Math.min(...c.map((q) => q[k]));
+      expect(span(0), `L${lvl.number} width`).toBeGreaterThan(300);
+      expect(span(1), `L${lvl.number} height`).toBeGreaterThan(30);
+      // And never comes back across itself: its pieces are solid.
+      for (let i = 0; i < c.length; i++) for (let j = i + 4; j < c.length; j++) expect(dist(c[i], c[j]), `L${lvl.number} rings ${i} and ${j}`).toBeGreaterThan(150);
+    });
+  });
+
   it('uses every piece of the vocabulary somewhere in the course', () => {
     const roles = new Set(course.flatMap((l) => l.surfaces.map((s) => s.role)));
     for (const role of ['floor', 'wall', 'ceiling', 'panel', 'ramp', 'curve', 'tube']) expect(roles.has(role as Surface['role']), role).toBe(true);
