@@ -1428,35 +1428,25 @@ function jungleRopes(spans: readonly RopeSpan[]): THREE.BufferGeometry {
 }
 
 /** Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone. */
-/** How far from the axis what grows on the jungle trunk beside its solid part may reach, in trunk radii: the redwood's reach. */
+/** How far from the axis what grows on the jungle trunk may reach, in trunk radii: the redwood's reach. */
 export const TRUNK_CROWN = 1.45;
 /**
- * The head of the trunk, over its solid top: how high it goes (in trunk heights), how far out at its
- * widest (in trunk radii), and how fast it may widen with height from TRUNK_CROWN at the trunk's top.
- * It opens upwards like a vase, so what is wide is also high above where the course passes.
+ * The head of a trunk, a model of its own measured in one unit every way (a trunk is stretched many
+ * times taller than wide, and a crown must not be): the ball it lies in, by its middle's height over
+ * the trunk's top and its radius, how far below the top its limbs start, and how high it goes.
  */
-export const TRUNK_HEAD = { top: 1.32, reach: 2.8, widen: 13.5 };
-/** How far from the axis the trunk's head may reach at height `y` (trunk heights). */
-export function trunkReach(y: number): number {
-  return y <= 1 ? TRUNK_CROWN : Math.min(TRUNK_HEAD.reach, TRUNK_CROWN + (y - 1) * TRUNK_HEAD.widen);
-}
+export const TRUNK_HEAD = { middle: 2.3, reach: 3, foot: -1.2, top: 4.2 };
 
 /**
  * Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone: one of the tall trees
- * of a rainforest. A straight trunk on root fins, a short branch or two on the way up, then limbs
- * that fan upwards from its top and hold a round crown of leaf clumps. Only the trunk is solid.
+ * of a rainforest, without its head (`jungleTrunkHead`). A straight trunk on root fins and a short
+ * branch or two on the way up. Only the trunk is solid, so the rest keeps within TRUNK_CROWN.
  */
 function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
   const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k) =>
     mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.45 + (k % 2) * 0.25));
   closeTop(s, top, [0, 1.02, 0], JUNGLE.bark);
-  let clumps = 0;
-  /** A round clump of leaves: sunlit and yellowing on top, deep green underneath. */
-  const clump = (x: number, y: number, z: number, wide: number, tall: number, detail: 0 | 1): void => {
-    const tone = mix(mix(JUNGLE.leafMid, JUNGLE.leafSun, 0.4 + r() * 0.6), JUNGLE.leafGold, 0.15 + r() * 0.3);
-    blob(s, [x, y, z], [wide, tall, wide], detail, seed + ++clumps * 7, 0.18, (ny) => (ny < -0.2 ? JUNGLE.leafDeep : mix(JUNGLE.leafDeep, tone, ny * 0.5 + 0.5)));
-  };
   const bark = (k: number, lvl: number): RGB => mix(JUNGLE.barkDark, JUNGLE.bark, ((k + lvl) % 3) * 0.3);
   // Root fins the trunk stands on.
   for (let i = 0; i < 6; i++) {
@@ -1466,7 +1456,7 @@ function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
     s.tri(up, left, foot, JUNGLE.bark, [c * 0.9, -0.05, n * 0.9]);
     s.tri(up, foot, right, JUNGLE.barkDark, [c * 0.9, -0.05, n * 0.9]);
   }
-  // A short branch or two off the side of the trunk, a small clump on each.
+  // A short branch or two off the side of the trunk, a few leaves on each.
   for (let i = 0; i < 2; i++) {
     const y0 = 0.52 + i * 0.2 + r() * 0.05, ang = seed + i * 2.6 + r() * 0.6, rise = 0.04;
     const from = (1 - 0.85 * y0) * 0.8, to = 0.98;
@@ -1475,23 +1465,39 @@ function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
       return [Math.cos(ang) * d, Math.sin(ang) * d];
     };
     hangingStem(s, at, (y) => 0.13 - 0.07 * ((y - y0) / rise), [0, 0.35, 0.7, 1].map((f) => y0 + f * rise), 4, bark);
-    clump(Math.cos(ang) * to, y0 + rise + 0.008, Math.sin(ang) * to, 0.38, 0.016, 0);
+    for (let k = 0; k < 4; k++) {
+      tropicalLeaf(s, Math.cos(ang) * to, y0 + rise, Math.sin(ang) * to, ang + (k - 1.5) * 1.1, 0.4, 0.16, 0.006 * (k % 2 ? 1 : -1), k % 2 ? JUNGLE.leafSun : JUNGLE.leafMid);
+    }
   }
-  // The head: limbs that fan up and out from the top of the trunk, a clump on the end of each,
-  // smaller ones between them and one over the middle, heaped into one round crown.
-  const LIMBS = 6;
+  return s.build();
+}
+
+/**
+ * The head of a jungle trunk, from the trunk's top (y = 0) up, one unit being the trunk's radius:
+ * limbs that fan up and out of the trunk, a round clump of leaves on the end of each, smaller ones
+ * between them and one over the middle, heaped into one crown. Not solid.
+ */
+function jungleTrunkHead(seed: number): THREE.BufferGeometry {
+  const s = new Soup(), r = rng(seed);
+  let clumps = 0;
+  /** A round clump of leaves: sunlit and yellowing on top, deep green underneath. */
+  const clump = (x: number, y: number, z: number, wide: number, tall: number, detail: 0 | 1): void => {
+    const tone = mix(mix(JUNGLE.leafMid, JUNGLE.leafSun, 0.4 + r() * 0.6), JUNGLE.leafGold, 0.15 + r() * 0.3);
+    blob(s, [x, y, z], [wide, tall, wide], detail, seed + ++clumps * 7, 0.16, (ny) => (ny < -0.2 ? JUNGLE.leafDeep : mix(JUNGLE.leafDeep, tone, ny * 0.5 + 0.5)));
+  };
+  const bark = (k: number): RGB => mix(JUNGLE.barkDark, JUNGLE.bark, (k % 3) * 0.3);
+  const LIMBS = 6, foot: V3 = [0, TRUNK_HEAD.foot, 0];
   for (let i = 0; i < LIMBS; i++) {
-    const y0 = 0.86, y1 = 1.12 + r() * 0.06, ang = 0.4 + (i / LIMBS) * 6.28 + r() * 0.4, out = 1.2 + r() * 0.35;
-    const at = (y: number): [number, number] => {
-      const d = out * ((y - y0) / (y1 - y0)) ** 1.15;
-      return [Math.cos(ang) * d, Math.sin(ang) * d];
-    };
-    hangingStem(s, at, (y) => 0.16 - 0.1 * ((y - y0) / (y1 - y0)), [0, 0.3, 0.62, 1].map((f) => y0 + f * (y1 - y0)), 4, bark);
-    clump(Math.cos(ang) * out, y1 + 0.026, Math.sin(ang) * out, 0.8, 0.05, 0);
-    if (i % 2 === 0) clump(Math.cos(ang + 0.52) * out * 0.55, y1 + 0.05, Math.sin(ang + 0.52) * out * 0.55, 0.7, 0.045, 0);
+    const ang = 0.4 + (i / LIMBS) * 6.28 + r() * 0.4, out = 1.25 + r() * 0.4, y1 = 1.5 + r() * 0.5;
+    const c = Math.cos(ang), n = Math.sin(ang);
+    const bend: V3 = [c * out * 0.42, (TRUNK_HEAD.foot + y1) * 0.5 - 0.1, n * out * 0.42], tip: V3 = [c * out, y1, n * out];
+    frustum(s, foot, bend, 0.17, 0.12, 4, bark);
+    frustum(s, bend, tip, 0.12, 0.06, 4, bark);
+    clump(tip[0], y1 + 0.3, tip[2], 0.92, 0.6, 0);
+    if (i % 2 === 0) clump(Math.cos(ang + 0.52) * out * 0.5, y1 + 0.75, Math.sin(ang + 0.52) * out * 0.5, 0.82, 0.55, 0);
   }
-  hangingStem(s, (y) => [(y - 0.9) * 0.4, 0], (y) => 0.15 - 0.3 * (y - 0.9), [0.9, 1.02, 1.12, 1.2], 4, bark);
-  clump(0.1, 1.235, 0, 1.15, 0.062, 1);
+  frustum(s, foot, [0.1, 2.5, 0], 0.18, 0.07, 4, bark);
+  clump(0.1, 3.05, 0, 1.3, 0.85, 1);
   return s.build();
 }
 
@@ -1523,6 +1529,8 @@ export interface WorldKit {
   hanger?: THREE.BufferGeometry;
   /** How wide the hanger over a hanging obstacle is, in the obstacle's radii (0.8 when not given). */
   hangerOver?: number;
+  /** Heads for the obstacles that stand, set on their tops where no car's way passes (see TRUNK_HEAD). */
+  heads?: THREE.BufferGeometry[];
   /** Ropes strung from one hanging thing to another, a level's in one mesh. */
   ropes?: (spans: readonly RopeSpan[]) => THREE.BufferGeometry;
   material: THREE.Material;
@@ -1631,6 +1639,7 @@ const BUILDERS: Record<RingsMapId, () => Omit<WorldKit, 'material'>> = {
     ],
     scatter: jungleScatter(9),
     obstacles: [jungleTrunkSpire(14), jungleTrunkSpire(39)],
+    heads: [jungleTrunkHead(14), jungleTrunkHead(39)],
     hangingObstacles: [hangingJungleVine(23), hangingJungleVine(51)],
     hanger: jungleHanger(),
     hangerOver: 1.7,

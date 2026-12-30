@@ -429,7 +429,14 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside
 
 /** `buildWorldScenery` a piece at a time, for a level made ready over several frames: the Gauntlet's is too much work for one. */
 export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
-  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [() => generatedScenery(level, target, beside), () => buildCountry(level, target, beside)];
+  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [
+    () => generatedScenery(level, target, beside),
+    () => buildCountry(level, target, beside),
+    () => {
+      const kit = worldKit(level.mapId);
+      if (kit.ropes) addRopes(level, kit.ropes, kit.material, target, beside);
+    },
+  ];
 }
 
 function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside | null): void {
@@ -449,7 +456,6 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
     addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
     if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target, level, beside);
   }
-  if (kit.ropes) addRopes(level, kit.ropes, kit.material, target, beside);
 
   // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
   //    It stays under a couple of units tall, below the camera floor, and clear of the platform columns.
@@ -481,6 +487,10 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
   }
 }
 
+/** A trunk's head: the sizes tried, biggest first, in trunk radii a unit, and how far it keeps from the rim of a car's way (u). */
+export const HEAD = { sizes: [1.15, 0.95, 0.78, 0.62, 0.48], clear: 2 };
+export const HEADS = 'heads';
+
 export interface CameraOccluder {
   obj: THREE.Object3D;
   x: number;
@@ -502,7 +512,25 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
   if (kit.hanger) {
     addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * (kit.hangerOver ?? 0.8), yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside);
   }
+  const ways = kit.heads?.length ? ropeWays([beside?.before, level, beside?.after].filter((l): l is RingsLevel => !!l)) : [];
   level.obstacles.forEach((ob, i) => {
+    if (kit.heads?.length && !ob.hanging) {
+      // The head is not solid: the biggest that keeps out of every car's way, or none.
+      const top = ob.base[1] + ob.height;
+      const size = HEAD.sizes.map((k) => k * ob.baseRadius).find((u) => {
+        const middle = [ob.base[0], top + TRUNK_HEAD.middle * u, ob.base[2]];
+        return ways.every((w) => dist3Segment(middle, w.from, w.to) > w.hole + TRUNK_HEAD.reach * u + HEAD.clear);
+      });
+      if (size) {
+        const head = new THREE.Mesh(kit.heads[i % kit.heads.length], kit.material);
+        head.name = HEADS;
+        head.position.set(ob.base[0], top, ob.base[2]);
+        head.rotation.y = hash2(ob.base[2], ob.base[0]) * Math.PI * 2;
+        head.scale.setScalar(size);
+        target.add(head);
+        occluders.push({ obj: head, x: ob.base[0], z: ob.base[2], minY: top + TRUNK_HEAD.foot * size, maxY: top + TRUNK_HEAD.top * size, radius: TRUNK_HEAD.reach * size });
+      }
+    }
     const pool = ob.hanging && kit.hangingObstacles?.length ? kit.hangingObstacles : kit.obstacles;
     const mesh = new THREE.Mesh(pool[i % pool.length], kit.material);
     mesh.position.set(ob.base[0], ob.base[1], ob.base[2]);
@@ -514,7 +542,7 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
       x: ob.base[0],
       z: ob.base[2],
       minY: ob.hanging ? ob.base[1] - ob.height * 1.05 : ob.base[1],
-      maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : level.mapId === 'jungle' ? TRUNK_HEAD.top : 1.04),
+      maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
       radius: ob.baseRadius * (forest || ob.hanging ? 1.45 : level.mapId === 'jungle' ? TRUNK_CROWN : 1.15),
     });
   });

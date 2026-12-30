@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
-import { HANGER, ROPES, TRIM, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
-import { TRUNK_CROWN, TRUNK_HEAD, trunkReach, worldKit } from '../src/app/rings/rings-props.ts';
+import { HANGER, HEAD, HEADS, ROPES, TRIM, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
+import { TRUNK_CROWN, TRUNK_HEAD, worldKit } from '../src/app/rings/rings-props.ts';
 import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
 
@@ -60,6 +60,16 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
       ropes += pos.count / 3;
       expect(TRIM.has(o.name), 'ropes go in low detail').toBe(true);
     }
+    if (o.name === HEADS) {
+      // A trunk's head is not solid: the ball it lies in keeps out of every car's way.
+      const middle = [o.position.x, o.position.y + TRUNK_HEAD.middle * o.scale.x, o.position.z];
+      for (const w of ropeWays(levels)) {
+        const ux = w.to[0] - w.from[0], uy = w.to[1] - w.from[1], uz = w.to[2] - w.from[2];
+        const t = Math.max(0, Math.min(1, ((middle[0] - w.from[0]) * ux + (middle[1] - w.from[1]) * uy + (middle[2] - w.from[2]) * uz) / (ux * ux + uy * uy + uz * uz || 1)));
+        expect(Math.hypot(middle[0] - w.from[0] - ux * t, middle[1] - w.from[1] - uy * t, middle[2] - w.from[2] - uz * t), `${level.mapId} L${level.number} head`).toBeGreaterThan(w.hole + TRUNK_HEAD.reach * o.scale.x);
+      }
+      expect(o.scale.x / HEAD.sizes[HEAD.sizes.length - 1]).toBeGreaterThan(4);
+    }
     if (o.material !== land) continue;
     if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;
     for (let k = 0; k < count; k++) {
@@ -105,13 +115,23 @@ describe('The country round the generated maps', () => {
       return far;
     };
     for (const geo of kit.obstacles) {
+      expect(reach(geo, () => true)).toBeLessThanOrEqual(TRUNK_CROWN + 0.02);
+      geo.computeBoundingBox();
+      expect(geo.boundingBox!.max.y).toBeLessThanOrEqual(1.04);
+    }
+    // A trunk's head lies in the ball the scene keeps out of the cars' ways.
+    for (const geo of kit.heads ?? []) {
       const pos = geo.getAttribute('position');
+      let far = 0;
       for (let i = 0; i < pos.count; i++) {
-        expect(Math.hypot(pos.getX(i), pos.getZ(i)), `at height ${pos.getY(i)}`).toBeLessThanOrEqual(trunkReach(pos.getY(i)) + 0.02);
+        if (pos.getY(i) > 0.4) far = Math.max(far, Math.hypot(pos.getX(i), pos.getY(i) - TRUNK_HEAD.middle, pos.getZ(i)));
+        else expect(Math.hypot(pos.getX(i), pos.getZ(i)), 'limbs by the trunk').toBeLessThanOrEqual(TRUNK_CROWN);
       }
-      expect(reach(geo, (y) => y > 1)).toBeGreaterThan(2);
+      expect(far).toBeLessThanOrEqual(TRUNK_HEAD.reach);
+      expect(far).toBeGreaterThan(2);
       geo.computeBoundingBox();
       expect(geo.boundingBox!.max.y).toBeLessThanOrEqual(TRUNK_HEAD.top);
+      expect(geo.boundingBox!.min.y).toBeGreaterThanOrEqual(TRUNK_HEAD.foot - 0.2);
     }
     for (const geo of kit.hangingObstacles ?? []) {
       expect(reach(geo, () => true)).toBeLessThanOrEqual(TRUNK_CROWN + 0.02);
