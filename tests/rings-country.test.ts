@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
-import { HANGER, ROPES, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
+import { HANGER, ROPES, TRIM, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
 import { TRUNK_CROWN, TRUNK_HEAD, trunkReach, worldKit } from '../src/app/rings/rings-props.ts';
 import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
@@ -58,6 +58,7 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
       }
       expect(least, `${level.mapId} L${level.number} ropes`).toBeGreaterThan(0);
       ropes += pos.count / 3;
+      expect(TRIM.has(o.name), 'ropes go in low detail').toBe(true);
     }
     if (o.material !== land) continue;
     if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;

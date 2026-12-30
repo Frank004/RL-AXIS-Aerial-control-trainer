@@ -35,7 +35,7 @@ import { atmosphereAt, worldMixAt } from './gauntlet-worlds.ts';
 import { buildBackdrop, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
-  GROUND_CLUTTER,
+  TRIM,
   RINGS_THEMES,
   themeOf,
   buildWorldObstacles,
@@ -359,7 +359,7 @@ export class RingsWorld {
   }
 
   /**
-   * Sheds what is purely decorative: ground clutter, the roughness map on the big surfaces and the
+   * Sheds what is purely decorative: ground clutter and the jungle's ropes, the roughness map on the big surfaces and the
    * extra detail of the near rings. (Scene3D stops the cast shadow at the same point.) Called when dynamic resolution has already
    * fallen to its lowest steps, so a struggling machine spends what it has on the course.
    */
@@ -369,7 +369,7 @@ export class RingsWorld {
     this.setRoughnessMap(this.floorMat);
     for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
     for (const seg of this.segments.values()) {
-      for (const o of seg.group.children) if (o.name === GROUND_CLUTTER) o.visible = !low;
+      for (const o of seg.group.children) if (TRIM.has(o.name)) o.visible = !low;
     }
   }
 
@@ -527,7 +527,7 @@ export class RingsWorld {
     });
     for (const step of worldScenerySteps(level, seg.group, beside)) seg.steps.push(step);
     seg.steps.push(() => {
-      for (const o of seg.group.children) if (o.name === GROUND_CLUTTER) o.visible = !this.lowDetail;
+      for (const o of seg.group.children) if (TRIM.has(o.name)) o.visible = !this.lowDetail;
     });
 
     // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)

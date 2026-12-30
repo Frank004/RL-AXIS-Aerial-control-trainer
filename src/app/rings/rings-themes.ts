@@ -347,6 +347,8 @@ function addHangers(all: readonly { top: readonly number[]; radius: number; yaw:
  */
 export const ROPE = { near: 60, far: 240, step: 90, each: 3, most: 38, clear: 8, floor: 40, over: 70 };
 export const ROPES = 'ropes';
+/** What is purely decorative and a struggling machine goes without (`RingsWorld.setLowDetail`). */
+export const TRIM: ReadonlySet<string> = new Set([GROUND_CLUTTER, ROPES]);
 
 function dist3Segment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
