@@ -3,7 +3,7 @@ import { MAX_ANG_SPEED, stateQuat } from '../physics.ts';
 import { HITBOX } from '../touch.ts';
 import { FLIGHT, RL_SCALE } from './constants.ts';
 import { CONTACT_POINTS, TYRE_COUNT } from './landing.ts';
-import { addScaled3, cross3, dot3, norm3 } from './surfaces.ts';
+import { SURFACE, addScaled3, cross3, dot3, norm3 } from './surfaces.ts';
 import type { FlightState } from './flight.ts';
 
 /**
@@ -61,6 +61,18 @@ const SHARED_CONTACT = 0.03;
 const DEEP_STEP = 0.05;
 
 const spinOf = (state: FlightState): Vec3 => [state.rot[4], state.rot[5], state.rot[6]];
+
+/** The wheels let go of what they were on without a jump: in the air with the flip kept, as off a ledge. */
+export function wheelsOff(state: FlightState): void {
+  state.grounded = false;
+  state.contact = null;
+  state.contactVn = 0;
+  state.contactDist = FLIGHT.carRestHeight;
+  state.jumped = false;
+  state.jumpHolding = false;
+  state.hasFlip = true;
+  state.flipTimer = Infinity;
+}
 
 /** Sets the car's spin, under its top rate. */
 function setSpin(state: FlightState, w: Vec3): void {
@@ -168,6 +180,47 @@ export function hitFace(state: FlightState, n: Vec3, d: number, dt: number): num
   // Out again by what it went in this tick; a car that leaned into the face deeper than that comes out over a few.
   state.pos = addScaled3(state.pos, n, Math.min(-gap, -vn * dt + DEEP_STEP));
   return 0;
+}
+
+/** Bullet's `m_restitutionVelocityThreshold`, 0.2 m/s (10 UU/s): slower than this a hit does not bounce. */
+const REST_SPEED = 10 * RL_SCALE;
+
+/**
+ * The body hits something `arm` from its pivot, `depth` in, that faces it with normal `n`: out by the
+ * depth, and Bullet's contact for the speed. The point rebounds with `bounce` of what it came in with and
+ * loses sliding speed to friction, both by where it is on the car, so a hit off the middle goes mostly
+ * into turning it. With the wheels down (`wheelsUp`) the car takes the same hit, but they hold it to the
+ * plane it drives in. Returns the speed the point came in at.
+ */
+export function hitBody(state: FlightState, arm: Vec3, n: Vec3, depth: number, wheelsUp: Vec3 | null, bounce: number): number {
+  const q = stateQuat(state.rot);
+  const out = wheelsUp ? norm3(addScaled3(n, wheelsUp, -dot3(n, wheelsUp))) : n;
+  // A hair further than the face, so the point does not start the next tick in it.
+  state.pos = addScaled3(state.pos, out, depth + 1e-4);
+  const w = spinOf(state);
+  const v = addScaled3(state.vel, cross3(w, arm), 1);
+  const vn = dot3(v, out);
+  if (vn >= 0) return 0;
+  const { turn, speed } = pushAt(q, arm, out);
+  const push = (-vn * (1 + (vn < -REST_SPEED ? bounce : 0))) / speed;
+  const slide = addScaled3(v, out, -vn);
+  const slip = Math.hypot(slide[0], slide[1], slide[2]);
+  let spin = addScaled3(w, turn, push);
+  let vel = addScaled3(state.vel, out, push);
+  if (slip > 1e-6) {
+    const along: Vec3 = [slide[0] / slip, slide[1] / slip, slide[2] / slip];
+    const drag = pushAt(q, arm, along);
+    const rub = Math.min(SURFACE.friction * push, slip / drag.speed);
+    spin = addScaled3(spin, drag.turn, -rub);
+    vel = addScaled3(vel, along, -rub);
+  }
+  if (wheelsUp) {
+    spin = addScaled3([0, 0, 0], wheelsUp, dot3(spin, wheelsUp));
+    vel = addScaled3(vel, wheelsUp, -dot3(vel, wheelsUp));
+  }
+  state.vel = vel;
+  setSpin(state, spin);
+  return -vn;
 }
 
 /**

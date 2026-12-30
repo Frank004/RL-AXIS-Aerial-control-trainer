@@ -11,7 +11,8 @@ import { RL_SCALE } from './constants.ts';
  * - an **arc**: a patch of a cylinder, driven on its inside (the face toward the axis).
  *
  * A slab has a thickness behind its face. The face takes the wheels when they come within their
- * reach of it (touchdown.ts); anything else (the roof, the back of the slab, a blocker) bounces the car.
+ * reach of it (touchdown.ts); anything else (the roof, the back or rim of the slab, a blocker) is the
+ * car's body hitting something solid (solid.ts).
  */
 export interface QuadSurface {
   kind: 'quad';
@@ -51,7 +52,7 @@ export type Surface = QuadSurface | ArcSurface;
 export const SURFACE = {
   /** Thickness of a slab behind its driven face. */
   thickness: 1.2,
-  /** How close the car's pivot comes to a face before the body bounces off it, when it is not coming at it on its wheels. */
+  /** Running off the end of a face, how far out the pivot can be for the next one to take the wheels at once. */
   touchDist: 0.9,
   /** A touch that is not on the wheels bounces: RocketSim `CARWORLD_COLLISION_RESTITUTION`. */
   restitution: 0.3,
