@@ -6,6 +6,9 @@ import type { RingPlatform } from './course.ts';
 import { SURFACE, addScaled3, cross3, curvatureRadius, dot3, qFromUpForward, sampleSurface, tangentOf, type Surface } from './surfaces.ts';
 import { TOUCHDOWN, hitFace, pullToFace, turnToward, wheelsHold, wheelsInReach } from './touchdown.ts';
 import { CONTACT_POINTS, LANDING } from './landing.ts';
+import { driveTick, type PlaneMotion } from './tyres.ts';
+
+export { wheelSteerAngle } from './tyres.ts';
 
 /** Instantaneous jump/flip action triggered on a physics tick (for HUD/FX/tests). */
 export type JumpAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce' | null;
@@ -195,7 +198,7 @@ const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 
 /**
  * How fast the car slides sideways over the deck (u/s, >= 0): the part of its ground velocity
- * across its nose. Plain steering leaves none (the tyres take it out every tick); a powerslide does.
+ * across its nose. Plain steering leaves a little (up to 105 UU/s); a powerslide, most of it.
  */
 export function sideSpeed(state: FlightState): number {
   const nose = qRotate(stateQuat(state.rot), [0, 0, 1]);
@@ -203,15 +206,6 @@ export function sideSpeed(state: FlightState): number {
   if (hLen < 1e-4) return 0;
   // Car right over the ground, perpendicular to the nose's horizontal direction.
   return Math.abs((state.vel[0] * -nose[2] + state.vel[2] * nose[0]) / hLen);
-}
-
-/**
- * How far the front wheels turn at full lock (radians): RocketSim's steer angle for the forward
- * speed `absFwd` (u/s), opened toward the powerslide angle as the handbrake `hb` in [0, 1] comes on.
- */
-export function wheelSteerAngle(absFwd: number, hb: number): number {
-  const angle = curveAt(FLIGHT.steerCurve, absFwd);
-  return hb > 0 ? angle + (curveAt(FLIGHT.powerslideSteerCurve, absFwd) - angle) * hb : angle;
 }
 
 /** Forward speed over the ground (u/s): the velocity along the car's nose, negative in reverse. */
@@ -264,10 +258,12 @@ function recordLanding(state: FlightState, cameIn: Quat, flat: Quat, impactSpeed
   state.landRise = 0;
 }
 
-/** Puts the car on its wheels in pose `q`, its jump and flip given back. */
+/** Puts the car on its wheels in pose `q`, still turning about its own up, its jump and flip given back. */
 function wheelsDown(state: FlightState, q: Quat): void {
   state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
-  state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+  const up = qRotate(q, WORLD_UP);
+  const turn = up[0] * state.rot[4] + up[1] * state.rot[5] + up[2] * state.rot[6];
+  state.rot[4] = up[0] * turn; state.rot[5] = up[1] * turn; state.rot[6] = up[2] * turn;
   state.grounded = true;
   state.wheels = 0;
   state.jumped = false;
@@ -293,8 +289,8 @@ function pushAlongUp(state: FlightState, dv: number): void {
  *
  * - **Grounded on platform**: `Car::_UpdateWheels`: throttle through the drive torque curve,
  *   full brake against the throttle's direction, coasting brake, the handbrake extending the
- *   steering and letting the car slide; the four wheels' friction reduced to the car's forward and
- *   sideways speed on a flat deck.
+ *   steering and letting the car slide, and each tyre's friction turning the car as well as
+ *   slowing it (tyres.ts).
  * - **1st Jump**: `_UpdateJump` with the RLBot wiki's numbers: an impulse along the car's up, then
  *   a full push for at least 0.025 s and while held up to 0.2 s, less the sticky force for the
  *   first 3 ticks.
@@ -379,73 +375,27 @@ export class RocketFlightModel implements FlightModel {
   ): void {
     const n = sampleSurface(surface, state.pos).n;
     let f = tangentOf(qRotate(stateQuat(state.rot), [0, 0, 1]), n, state.vel);
-    let r = cross3(f, n); // car right
+    const r = cross3(f, n); // car right
 
     // Gravity along the face: it speeds the car down a slope and slows it up one.
     const gDotN = -FLIGHT.gravity * n[1];
     const gT: Vec3 = [-gDotN * n[0], -FLIGHT.gravity - gDotN * n[1], -gDotN * n[2]];
     const vel = addScaled3(state.vel, gT, dt);
-    let vFwd = dot3(vel, f);
-    let vRight = dot3(vel, r);
-    const absFwd = Math.abs(vFwd);
-    const hb = state.handbrakeVal;
-
-    const slipOf = (fwd: number, right: number) => (Math.abs(right) > FLIGHT.slipMinSpeed ? Math.abs(right) / (Math.abs(right) + Math.abs(fwd)) : 0);
-    const slip = slipOf(vFwd, vRight);
-
-    // Throttle, brake, boost: as on the flat deck.
     const throttle = boost > 0 ? 1 : gas - brake;
-    let engine = throttle;
-    let brakeAmt = 0;
-    if (!hbHeld) {
-      if (Math.abs(throttle) >= FLIGHT.throttleDeadzone) {
-        if (absFwd > FLIGHT.stoppingSpeed && Math.sign(throttle) !== Math.sign(vFwd)) {
-          brakeAmt = 1;
-          engine = 0;
-        }
-      } else {
-        engine = 0;
-        brakeAmt = absFwd < FLIGHT.stoppingSpeed ? 1 : FLIGHT.coastingBrake;
-      }
-    }
+    const motion: PlaneMotion = { fwd: dot3(vel, f), right: dot3(vel, r), yaw: -dot3([state.rot[4], state.rot[5], state.rot[6]], n) };
     // Without throttle the tyres hold on to a leaning face by less.
     const grip = throttle === 0 ? curveAt(SURFACE.coastGripCurve, Math.max(0, n[1])) : 1;
-    const longFriction = grip * (hb > 0 ? (FLIGHT.handbrakeLongFriction[0] + (FLIGHT.handbrakeLongFriction[1] - FLIGHT.handbrakeLongFriction[0]) * slip - 1) * hb + 1 : 1);
-    vFwd += engine * FLIGHT.throttleAccel * curveAt(FLIGHT.driveTorqueCurve, absFwd) * longFriction * dt;
-    if (brakeAmt > 0) {
-      const dec = brakeAmt * FLIGHT.brakeAccel * longFriction * dt;
-      if (Math.abs(vFwd) <= dec) vFwd = 0;
-      else vFwd -= Math.sign(vFwd) * dec;
-    }
-    if (boost > 0) vFwd += FLIGHT.boostAccelGround * dt;
-
-    // Steering turns the car about the face's normal; the velocity stays put while it turns.
-    const w = addScaled3([f[0] * vFwd, f[1] * vFwd, f[2] * vFwd], r, vRight);
-    if (Math.abs(steer) > 1e-3 && Math.abs(vFwd) > 1e-6) {
-      const a = ((vFwd * Math.tan(wheelSteerAngle(absFwd, hb) * steer)) / FLIGHT.wheelbase) * dt;
-      const c = Math.cos(a), s = Math.sin(a);
-      f = [f[0] * c + r[0] * s, f[1] * c + r[1] * s, f[2] * c + r[2] * s];
-      r = cross3(f, n);
-    }
-    vFwd = dot3(w, f);
-    vRight = dot3(w, r);
-
-    let latFriction = 1 - (1 - FLIGHT.latFrictionAtSlip) * slipOf(vFwd, vRight);
-    if (hb > 0) latFriction *= (FLIGHT.handbrakeLatFriction - 1) * hb + 1;
-    vRight *= 1 - latFriction * grip;
-
-    let sp = Math.hypot(vFwd, vRight);
-    if (sp > FLIGHT.maxSpeed) {
-      const k = FLIGHT.maxSpeed / sp;
-      vFwd *= k; vRight *= k;
-      sp = FLIGHT.maxSpeed;
-    }
-    let vT = addScaled3([f[0] * vFwd, f[1] * vFwd, f[2] * vFwd], r, vRight);
+    driveTick(motion, { throttle, boosting: boost > 0, steer, handbrakeHeld: hbHeld, handbrake: state.handbrakeVal, grip }, dt);
+    let vT = addScaled3([f[0] * motion.fwd, f[1] * motion.fwd, f[2] * motion.fwd], r, motion.right);
+    const sp = Math.hypot(motion.fwd, motion.right);
+    // The car turns about the face's normal; the velocity stays put while it turns.
+    const turn = motion.yaw * dt;
+    f = addScaled3([f[0] * Math.cos(turn), f[1] * Math.cos(turn), f[2] * Math.cos(turn)], r, Math.sin(turn));
 
     // Across the face: the sticky force and, on a curve, the turn itself press the car in; its
     // weight pulls it off a face that leans over it. Pulled off, the wheels follow for their travel,
     // and a car caught with its wheels just in reach is drawn down to its resting height.
-    const fullStick = Math.abs(throttle) >= FLIGHT.throttleDeadzone || Math.abs(vFwd) > FLIGHT.stoppingSpeed;
+    const fullStick = Math.abs(throttle) >= FLIGHT.throttleDeadzone || Math.abs(motion.fwd) > FLIGHT.stoppingSpeed;
     const sticky = SURFACE.stickyBase + (fullStick ? 1 - Math.abs(n[1]) : 0);
     const turnRadius = sp > 1e-6 ? curvatureRadius(surface, [vT[0] / sp, vT[1] / sp, vT[2] / sp]) : Infinity;
     const away = gDotN - sticky * FLIGHT.gravity - (sp * sp) / turnRadius;
@@ -465,7 +415,7 @@ export class RocketFlightModel implements FlightModel {
       state.vel = addScaled3(vT, n, state.contactVn);
       const q = qFromUpForward(n, f);
       state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
-      state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+      state.rot[4] = -n[0] * motion.yaw; state.rot[5] = -n[1] * motion.yaw; state.rot[6] = -n[2] * motion.yaw;
       state.grounded = false;
       state.contact = null;
       state.contactVn = 0;
@@ -490,7 +440,7 @@ export class RocketFlightModel implements FlightModel {
     state.vel = vT;
     const q = qFromUpForward(n2, tangentOf(f, n2, vT));
     state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
-    state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+    state.rot[4] = -n2[0] * motion.yaw; state.rot[5] = -n2[1] * motion.yaw; state.rot[6] = -n2[2] * motion.yaw;
   }
 
   /** Having run off the end of `from`, the wheels go straight onto a face or pad that continues it. */
@@ -601,94 +551,26 @@ export class RocketFlightModel implements FlightModel {
   ): void {
     const q = stateQuat(state.rot);
     const pyr = pyrFromQ(q);
-    let yawDeg = pyr.yaw;
+    // Forward horizontal unit vector in Three.js (`qFromPYR` yaw > 0 turns nose toward -X), and the car's right (body -X).
+    const hr = pyr.yaw * RAD;
+    const fx = -Math.sin(hr), fz = Math.cos(hr);
+    const rx = -fz, rz = fx;
 
-    // Forward horizontal unit vector in Three.js (`qFromPYR` yaw > 0 turns nose toward -X)
-    let hr = yawDeg * RAD;
-    let fx = -Math.sin(hr);
-    let fz = Math.cos(hr);
-    let rx = -Math.cos(hr); // car right = body -X
-    let rz = -Math.sin(hr);
-
-    let vFwd = state.vel[0] * fx + state.vel[2] * fz;
-    let vRight = state.vel[0] * rx + state.vel[2] * rz;
-    const absFwd = Math.abs(vFwd);
-    const hb = state.handbrakeVal;
-
-    // Sideways slip, as RocketSim's friction curve input: the share of the wheels' motion that is sideways.
-    const slipOf = (fwd: number, right: number) => (Math.abs(right) > FLIGHT.slipMinSpeed ? Math.abs(right) / (Math.abs(right) + Math.abs(fwd)) : 0);
-    const slip = slipOf(vFwd, vRight);
-
-    // Throttle, brake and reverse (`_UpdateWheels`). Boost holds the throttle fully on. With the
-    // handbrake button down the throttle goes straight to the wheels and nothing brakes.
-    const throttle = boost > 0 ? 1 : gas - brake;
-    let engine = throttle;
-    let brakeAmt = 0;
-    if (!hbHeld) {
-      if (Math.abs(throttle) >= FLIGHT.throttleDeadzone) {
-        if (absFwd > FLIGHT.stoppingSpeed && Math.sign(throttle) !== Math.sign(vFwd)) {
-          // Driving against the motion is a full brake, with no drive until the car has stopped.
-          brakeAmt = 1;
-          engine = 0;
-        }
-      } else {
-        // Coasting: a light brake, a full one when nearly stopped.
-        engine = 0;
-        brakeAmt = absFwd < FLIGHT.stoppingSpeed ? 1 : FLIGHT.coastingBrake;
-      }
-    }
-    // With the handbrake on, the drive and the brake lose their grip in proportion to the slide.
-    const longFriction = hb > 0 ? (FLIGHT.handbrakeLongFriction[0] + (FLIGHT.handbrakeLongFriction[1] - FLIGHT.handbrakeLongFriction[0]) * slip - 1) * hb + 1 : 1;
-    const driveScale = curveAt(FLIGHT.driveTorqueCurve, absFwd);
-    vFwd += engine * FLIGHT.throttleAccel * driveScale * longFriction * dt;
-    if (brakeAmt > 0) {
-      const dec = brakeAmt * FLIGHT.brakeAccel * longFriction * dt;
-      if (Math.abs(vFwd) <= dec) vFwd = 0;
-      else vFwd -= Math.sign(vFwd) * dec;
-    }
-    if (boost > 0) vFwd += FLIGHT.boostAccelGround * dt;
+    const motion: PlaneMotion = { fwd: state.vel[0] * fx + state.vel[2] * fz, right: state.vel[0] * rx + state.vel[2] * rz, yaw: -state.rot[5] };
+    driveTick(motion, { throttle: boost > 0 ? 1 : gas - brake, boosting: boost > 0, steer, handbrakeHeld: hbHeld, handbrake: state.handbrakeVal, grip: 1 }, dt);
 
     // The velocity stays put in the world while the car turns under it.
-    const wx = fx * vFwd + rx * vRight;
-    const wz = fz * vFwd + rz * vRight;
-
-    // Steering: the front wheels turn by the angle the speed allows, further with the handbrake,
-    // and the car turns about its wheelbase. Reversing turns it the other way, as in the game.
-    if (Math.abs(steer) > 1e-3 && Math.abs(vFwd) > 1e-6) {
-      const yawRate = (vFwd * Math.tan(wheelSteerAngle(absFwd, hb) * steer)) / FLIGHT.wheelbase;
-      yawDeg += yawRate * DEG * dt;
-      hr = yawDeg * RAD;
-      fx = -Math.sin(hr);
-      fz = Math.cos(hr);
-      rx = -Math.cos(hr);
-      rz = -Math.sin(hr);
-    }
-    vFwd = wx * fx + wz * fz;
-    vRight = wx * rx + wz * rz;
-
-    // Sideways friction: each tick the tyres take out the slide, all of it when there is little,
-    // a fifth of it in a full slide, and a tenth of that with the handbrake fully on.
-    let latFriction = 1 - (1 - FLIGHT.latFrictionAtSlip) * slipOf(vFwd, vRight);
-    if (hb > 0) latFriction *= (FLIGHT.handbrakeLatFriction - 1) * hb + 1;
-    vRight *= 1 - latFriction;
-
-    const sp = Math.hypot(vFwd, vRight);
-    if (sp > FLIGHT.maxSpeed) {
-      const k = FLIGHT.maxSpeed / sp;
-      vFwd *= k; vRight *= k;
-    }
-
-    state.vel[0] = fx * vFwd + rx * vRight;
+    state.vel[0] = fx * motion.fwd + rx * motion.right;
     state.vel[1] = 0;
-    state.vel[2] = fz * vFwd + rz * vRight;
+    state.vel[2] = fz * motion.fwd + rz * motion.right;
 
     state.pos[0] += state.vel[0] * dt;
     state.pos[2] += state.vel[2] * dt;
 
     // Keep car flat on the platform with updated yaw
-    const flatQ = qFromPYR(0, yawDeg, 0);
+    const flatQ = qFromPYR(0, pyr.yaw + motion.yaw * DEG * dt, 0);
     state.rot[0] = flatQ[0]; state.rot[1] = flatQ[1]; state.rot[2] = flatQ[2]; state.rot[3] = flatQ[3];
-    state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+    state.rot[4] = 0; state.rot[5] = -motion.yaw; state.rot[6] = 0;
 
     // Check if the car drove off the edge of the platform (authentic RL ceiling/ledge flip reset!)
     const deck = platformUnder(state.pos[0], state.pos[2], platforms);

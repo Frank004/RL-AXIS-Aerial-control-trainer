@@ -88,12 +88,12 @@ export interface RingsRuntime {
 }
 
 /**
- * Sideways sliding speed (u/s) -> tyre squeal in [0, 1]. Gripping tyres leave no side speed, so only
- * a powerslide squeals: from 60 UU/s across the nose, fully at 400 UU/s (a full-lock slide near top speed).
+ * Sideways sliding speed (u/s) -> tyre squeal in [0, 1]. Steering at full lock slips the tyres by up to
+ * 105 UU/s across the nose, so only a powerslide squeals: from 120 UU/s, fully at 700 (half a second into one).
  */
 function slideAmount(sideUps: number): number {
   const uu = sideUps / RL_SCALE;
-  return Math.min(1, Math.max(0, (uu - 60) / (400 - 60)));
+  return Math.min(1, Math.max(0, (uu - 120) / (700 - 120)));
 }
 
 interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number }

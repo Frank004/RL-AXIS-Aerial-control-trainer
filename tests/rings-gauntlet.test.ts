@@ -434,8 +434,7 @@ describe('Jumps and landings on the new faces', () => {
     run(car, NEUTRAL, [wall], 60);
     expect(car.contact).toBe(wall);
     // RocketSim: 294 UU/s down after half a second.
-    expect(-car.vel[1] / RL_SCALE).toBeGreaterThan(150);
-    expect(-car.vel[1] / RL_SCALE).toBeLessThan(330);
+    expect(Math.abs(-car.vel[1] / RL_SCALE - 294)).toBeLessThan(25);
   });
 
   it('does not take the car back on the ticks after a jump off it', () => {
