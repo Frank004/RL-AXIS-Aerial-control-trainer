@@ -39,7 +39,7 @@ import {
   RINGS_THEMES,
   themeOf,
   buildWorldObstacles,
-  buildWorldScenery,
+  worldScenerySteps,
   type CameraOccluder,
   type RingsWorldTheme,
 } from './rings-themes.ts';
@@ -460,12 +460,14 @@ export class RingsWorld {
    * The segment of `level`, in the scene and complete when `immediate`, otherwise with its build
    * steps queued (or as far along as earlier frames got it).
    */
-  private ensureSegment(route: RingsRoute, level: RingsLevel, immediate: boolean): Segment {
+  private ensureSegment(route: RingsRoute, level: RingsLevel, immediate: boolean, course: readonly RingsLevel[]): Segment {
     const key = RingsWorld.keyOf(route, level);
     let seg = this.segments.get(key);
     if (!seg) {
       this.useMap(level);
-      seg = this.makeSegment(key, level);
+      // On Endless the levels stand end to end in one world: scenery has to know its neighbours' rings.
+      const at = route === 'endless' ? course.indexOf(level) : -1;
+      seg = this.makeSegment(key, level, at < 0 ? null : { before: course[at - 1], after: course[at + 1] });
       this.segments.set(key, seg);
     }
     if (immediate) while (seg.steps.length) this.runStep(seg);
@@ -478,7 +480,7 @@ export class RingsWorld {
   }
 
   /** A segment with its group in the scene and every build step queued, none run. */
-  private makeSegment(key: string, level: RingsLevel): Segment {
+  private makeSegment(key: string, level: RingsLevel, beside: { before?: RingsLevel; after?: RingsLevel } | null): Segment {
     const th = themeOf(level);
     const seg: Segment = {
       key,
@@ -517,8 +519,8 @@ export class RingsWorld {
       buildWorldObstacles(level, seg.group, seg.occluders);
       this.refreshOccluders();
     });
+    for (const step of worldScenerySteps(level, seg.group, beside)) seg.steps.push(step);
     seg.steps.push(() => {
-      buildWorldScenery(level, seg.group);
       for (const o of seg.group.children) if (o.name === GROUND_CLUTTER) o.visible = !this.lowDetail;
     });
 
@@ -773,10 +775,10 @@ export class RingsWorld {
       if (have) return have;
       this.clearAll();
       this.camInit = false;
-      return this.ensureSegment(route, lvl, true);
+      return this.ensureSegment(route, lvl, true, sim.course);
     }
 
-    const cur = this.ensureSegment(route, lvl, true);
+    const cur = this.ensureSegment(route, lvl, true, sim.course);
     const keep = new Set([curKey]);
 
     const next = sim.level < sim.course.length ? sim.course[sim.level] : null;
@@ -785,7 +787,7 @@ export class RingsWorld {
       const due = sim.awaitingPad || sim.ringIndex >= lvl.rings.length - PREPARE_AHEAD_RINGS;
       if (due || this.segments.has(nextKey)) {
         keep.add(nextKey);
-        const seg = this.ensureSegment(route, next, false);
+        const seg = this.ensureSegment(route, next, false, sim.course);
         for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
       }
     }
@@ -799,7 +801,7 @@ export class RingsWorld {
       const leaving = sim.ringIndex < 1 || platformUnder(sim.state.pos[0], sim.state.pos[2], [lvl.startPlatform]) !== null;
       if (leaving) {
         keep.add(prevKey);
-        const seg = this.ensureSegment(route, prev, false);
+        const seg = this.ensureSegment(route, prev, false, sim.course);
         for (let i = 0; i < STEPS_PER_FRAME && seg.steps.length; i++) this.runStep(seg);
       }
     }

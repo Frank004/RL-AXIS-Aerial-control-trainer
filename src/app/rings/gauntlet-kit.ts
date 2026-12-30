@@ -88,7 +88,7 @@ export function gauntletLand(id: GauntletWorldId): LandLook {
     land = id === 'meadow' ? { ...LIE, chunk: MEADOW_CHUNK, plants: [farRound(MEADOW_WOODS, 1), farRound(MEADOW_WOODS, 2), farPine(MEADOW_WOODS, 3)], density: 0.6, size: [48, 104] }
       : id === 'grove' ? { ...LIE, chunk: GROVE_CHUNK, plants: [farPine(WOODS, 1), farPine(WOODS, 2), farPine(WOODS, 3), farRound(WOODS, 4)], density: 0.72, size: [50, 124] }
       : id === 'jungle' ? { ...LIE, chunk: JUNGLE_CHUNK, plants: [farPalm(JUNGLE_WOODS, 1), farPalm(JUNGLE_WOODS, 2), farRound(JUNGLE_WOODS, 3)], density: 0.66, size: [54, 118] }
-      : { ...LIE, chunk: DREAM_CHUNK, plants: [farSweet(SWEET_LILAC, 1), farSweet(SWEET_SKY, 2), farSweet(SWEET_MINT, 3), farRound(DREAM_LILAC, 4), farRound(DREAM_SKY, 5)], density: 0.66, size: [50, 114] };
+      : { ...LIE, chunk: DREAM_CHUNK, plants: [farSweet(SWEET_LILAC, 1), farSweet(SWEET_SKY, 2), farSweet(SWEET_MINT, 3), farRound(DREAM_LILAC, 4), farRound(DREAM_SKY, 5)], density: 0.6, size: [50, 114] };
     lands.set(id, land);
   }
   return land;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
 import { REDWOOD_TOP, worldKit, type PropModel } from './rings-props.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
-import { buildGauntletScenery } from './gauntlet-scenery.ts';
+import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -304,13 +304,19 @@ function addInstancedProps(
 /**
  * Populates the instanced scenery of a level: detailed landmark models (plus overhead hanging
  * formations for Caves and Jungle) and one layer of low ground clutter. Models are cached per
- * world, so a level load only writes instance matrices.
+ * world, so a level load only writes instance matrices. `beside` names the levels joined to this
+ * one on the Endless route (null on a course), for scenery that reaches as far as their rings.
  */
-export function buildWorldScenery(level: RingsLevel, target: THREE.Group): void {
-  if (level.mapId === 'gauntlet') {
-    buildGauntletScenery(level, target);
-    return;
-  }
+export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): void {
+  for (const step of worldScenerySteps(level, target, beside)) step();
+}
+
+/** `buildWorldScenery` a piece at a time, for a level made ready over several frames: the Gauntlet's is too much work for one. */
+export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
+  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [() => generatedScenery(level, target)];
+}
+
+function generatedScenery(level: RingsLevel, target: THREE.Group): void {
   const kit = worldKit(level.mapId);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();

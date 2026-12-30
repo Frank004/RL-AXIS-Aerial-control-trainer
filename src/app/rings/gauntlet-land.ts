@@ -64,6 +64,14 @@ export function land(
   if (x0 > x1) return;
   const ix0 = Math.floor((x0 - reach) / S), iz0 = Math.floor((z0 - reach) / S);
   const W = Math.ceil((x1 + reach) / S) - ix0 + 1, H = Math.ceil((z1 + reach) / S) - iz0 + 1;
+  // The stretches of the line near enough to this ground to shape it: a long line is mostly somewhere else.
+  const span = L.near + L.wander + L.width * 1.2 + S * 3;
+  const gx0 = ix0 * S - span, gx1 = (ix0 + W) * S + span, gz0 = iz0 * S - span, gz1 = (iz0 + H) * S + span;
+  const close: number[] = [];
+  for (let j = 0; j + 1 < line.length; j++) {
+    const p = line[j], q = line[j + 1];
+    if (Math.max(p[0], q[0]) >= gx0 && Math.min(p[0], q[0]) <= gx1 && Math.max(p[1], q[1]) >= gz0 && Math.min(p[1], q[1]) <= gz1) close.push(j);
+  }
 
   // Every corner of the grid: where it is, how far past the bank's line, which stretch is nearest, and the way out from the course.
   const px = new Float32Array(W * H), pz = new Float32Array(W * H), py = new Float32Array(W * H);
@@ -73,7 +81,7 @@ export function land(
     const ix = ix0 + a, iz = iz0 + b, k = b * W + a, n = ix * 127.1 + iz * 311.7;
     const x = (ix + (hash(n) - 0.5) * 0.5) * S, z = (iz + (hash(n + 1.7) - 0.5) * 0.5) * S;
     let best = Infinity, bx = 0, bz = 0, bj = 0;
-    for (let j = 0; j + 1 < line.length; j++) {
+    for (const j of close) {
       const p = line[j], q = line[j + 1];
       const ux = q[0] - p[0], uz = q[1] - p[1];
       const t = Math.max(0, Math.min(1, ((x - p[0]) * ux + (z - p[1]) * uz) / (ux * ux + uz * uz || 1)));

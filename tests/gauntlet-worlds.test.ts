@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { distToSegment, getRingsCourse } from '../src/core/rings/index.ts';
+import { distToSegment, getEndlessCourse, getRingsCourse } from '../src/core/rings/index.ts';
 import { GAUNTLET_WORLDS, atmosphereAt, worldAt, worldIndexOf, worldMixAt } from '../src/app/rings/gauntlet-worlds.ts';
 import { buildGauntletScenery } from '../src/app/rings/gauntlet-scenery.ts';
 import { themeOf, RINGS_THEMES } from '../src/app/rings/rings-themes.ts';
@@ -79,6 +79,40 @@ describe('Gauntlet scenery', () => {
       expect(tris, `L${level.number} triangles`).toBeGreaterThan(20_000);
       expect(tris, `L${level.number} triangles`).toBeLessThan(220_000);
       expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(48);
+    }
+  }, 60_000);
+
+  it('keeps clear of the levels a level is joined to on Endless, where they stand end to end', () => {
+    const course = getEndlessCourse('gauntlet');
+    const p = new THREE.Vector3();
+    const m = new THREE.Matrix4();
+    for (const at of [0, 4, 9, 18]) {
+      const level = course[at], joined = [course[at - 1], level, course[at + 1]].filter((l) => !!l);
+      const group = new THREE.Group();
+      buildGauntletScenery(level, group, { before: course[at - 1], after: course[at + 1] });
+      const pads = joined.flatMap((l) => l.platforms);
+      // The ways through the three levels, and the two from one level's last ring to the next one's first.
+      const ways: { a: readonly number[]; b: readonly number[]; hole: number }[] = [];
+      const rings = joined.flatMap((l) => l.rings);
+      for (let j = 0; j + 1 < rings.length; j++) ways.push({ a: rings[j].center, b: rings[j + 1].center, hole: Math.max(rings[j].radius, rings[j + 1].radius) });
+      let tris = 0;
+      for (const o of solidMeshes(group)) {
+        const pos = o.geometry.getAttribute('position');
+        const count = o instanceof THREE.InstancedMesh ? o.count : 1;
+        tris += (pos.count / 3) * count;
+        for (let k = 0; k < count; k++) {
+          if (o instanceof THREE.InstancedMesh) o.getMatrixAt(k, m); else m.identity();
+          for (let i = 0; i < pos.count; i += 11) {
+            p.fromBufferAttribute(pos, i).applyMatrix4(m);
+            if (pads.some((q) => p.y <= q.surfaceY && Math.hypot(p.x - q.center[0], p.z - q.center[2]) <= Math.min(q.halfWidth, q.halfLength))) continue;
+            for (const w of ways) {
+              if (Math.min(w.a[0], w.b[0]) - p.x > 60 || p.x - Math.max(w.a[0], w.b[0]) > 60 || Math.min(w.a[2], w.b[2]) - p.z > 60 || p.z - Math.max(w.a[2], w.b[2]) > 60) continue;
+              expect(distToSegment([p.x, p.y, p.z], w.a as [number, number, number], w.b as [number, number, number]), `L${level.number}`).toBeGreaterThan(w.hole + 6);
+            }
+          }
+        }
+      }
+      expect(tris, `L${level.number} triangles`).toBeLessThan(220_000);
     }
   }, 60_000);
 
