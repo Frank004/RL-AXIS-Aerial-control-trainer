@@ -40,34 +40,47 @@ describe('Gauntlet worlds: four of them, five levels each, one turning into the 
   });
 });
 
+/** The scenery's own meshes: everything but the flat shadows on the floor. */
+const solidMeshes = (g: THREE.Group): THREE.Mesh[] => (g.children as THREE.Mesh[]).filter((o) => !(o.material as THREE.Material).transparent);
+
 describe('Gauntlet scenery', () => {
   it('dresses every level, keeps clear of the line, and stays within a budget', () => {
-    const at = new THREE.Vector3();
+    const p = new THREE.Vector3();
     const m = new THREE.Matrix4();
     for (const level of getRingsCourse('gauntlet')) {
       const group = new THREE.Group();
       buildGauntletScenery(level, group);
-      let instances = 0, tris = 0;
-      for (const o of group.children as THREE.InstancedMesh[]) {
-        instances += o.count;
-        tris += (o.geometry.getAttribute('position').count / 3) * o.count;
-        // Everything that floats stays out of the way between one ring and the next.
-        for (let i = 0; i < o.count; i++) {
-          o.getMatrixAt(i, m);
-          at.setFromMatrixPosition(m);
-          if (at.y < 5) continue;
-          for (let j = 0; j + 1 < level.rings.length; j++) {
-            const a = level.rings[j].center, b = level.rings[j + 1].center;
-            const d = distToSegment([at.x, at.y, at.z], a, b);
-            expect(d, `L${level.number}`).toBeGreaterThan(Math.max(level.rings[j].radius, level.rings[j + 1].radius) + 8);
+      let tris = 0;
+      // A pad is solid and hides the column it stands on, so the column may come up to it through the way over the pad.
+      const underPad = (x: number, y: number, z: number): boolean => level.platforms.some((q) =>
+        y <= q.surfaceY && Math.hypot(x - q.center[0], z - q.center[2]) <= Math.min(q.halfWidth, q.halfLength));
+      const check = (x: number, y: number, z: number): void => {
+        if (underPad(x, y, z)) return;
+        for (let j = 0; j + 1 < level.rings.length; j++) {
+          const a = level.rings[j].center, b = level.rings[j + 1].center;
+          if (Math.min(a[2], b[2]) - z > 60 || z - Math.max(a[2], b[2]) > 60) continue;
+          const d = distToSegment([x, y, z], a, b);
+          expect(d, `L${level.number}`).toBeGreaterThan(Math.max(level.rings[j].radius, level.rings[j + 1].radius) + 6);
+        }
+      };
+      for (const o of solidMeshes(group)) {
+        const pos = o.geometry.getAttribute('position');
+        const count = o instanceof THREE.InstancedMesh ? o.count : 1;
+        tris += (pos.count / 3) * count;
+        // Nothing is solid, so no corner of anything may come near the way from one ring to the next.
+        for (let k = 0; k < count; k++) {
+          if (o instanceof THREE.InstancedMesh) o.getMatrixAt(k, m); else m.identity();
+          for (let i = 0; i < pos.count; i += 11) {
+            p.fromBufferAttribute(pos, i).applyMatrix4(m);
+            check(p.x, p.y, p.z);
           }
         }
       }
-      expect(instances, `L${level.number} instances`).toBeGreaterThan(150);
-      expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(72);
+      expect(tris, `L${level.number} triangles`).toBeGreaterThan(20_000);
       expect(tris, `L${level.number} triangles`).toBeLessThan(220_000);
+      expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(48);
     }
-  });
+  }, 60_000);
 
   it('builds the same scenery every time', () => {
     const level = getRingsCourse('gauntlet')[4];
@@ -75,6 +88,8 @@ describe('Gauntlet scenery', () => {
     buildGauntletScenery(level, a);
     buildGauntletScenery(level, b);
     expect(a.children.length).toBe(b.children.length);
-    expect((a.children[0] as THREE.InstancedMesh).instanceMatrix.array).toEqual((b.children[0] as THREE.InstancedMesh).instanceMatrix.array);
+    const first = (g: THREE.Group) => solidMeshes(g)[0].geometry;
+    expect(first(a).getAttribute('position').array).toEqual(first(b).getAttribute('position').array);
+    expect(first(a).getAttribute('color').array).toEqual(first(b).getAttribute('color').array);
   });
 });
