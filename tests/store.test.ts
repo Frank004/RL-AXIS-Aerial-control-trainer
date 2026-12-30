@@ -53,9 +53,10 @@ const validPrefs = () => ({
   rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, guidePos: 'left', ballSkin: 'pr',
   endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20, ringsBoostTank: true,
   camFov: 110, camDistance: 280, camHeight: 110, camAngle: -4, camStiffness: 0.45,
+  camSwivel: 10, camTransition: 1.2, camInvertSwivel: true, ringCamMode: 'hold',
 });
 const validProfile = () => ({
-  version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, axisX: 2, axisY: 3,
+  version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, steeringSensitivity: 1.5, freeLookDeadzone: 0.2, axisX: 2, axisY: 3,
   pad: {
     rollLeft: { kind: 'axis', index: 4, dir: -1 }, rollRight: { kind: 'axis', index: 5, dir: 1 }, airRoll: null, boost: { kind: 'button', index: 1 },
     gas: { kind: 'button', index: 7 }, brake: { kind: 'button', index: 6 }, jump: { kind: 'button', index: 0 }, handbrake: { kind: 'button', index: 10 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 17 },

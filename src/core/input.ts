@@ -27,6 +27,11 @@ export function applyDeadzone(v: number, dz: number): number {
   return Math.sign(v) * Math.min(1, (a - dz) / (1 - dz));
 }
 
+/** The ground steer value: the stick's X with its own sensitivity, apart from the aerial one. */
+export function steerValue(sx: number, deadzone: number, sensitivity: number): number {
+  return Math.max(-1, Math.min(1, applyDeadzone(sx, deadzone) * sensitivity));
+}
+
 /** Trigger travel ignored at rest, so a trigger that does not return to exactly 0 does not roll the car. */
 export const TRIGGER_DEADZONE = 0.05;
 

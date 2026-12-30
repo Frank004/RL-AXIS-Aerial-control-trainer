@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { RingsWorld } from '../src/app/rings/rings-scene.ts';
+import { RL_CAM_DEFAULT, RingsWorld } from '../src/app/rings/rings-scene.ts';
 import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
 import { angleBetweenDeg, qFromPYR } from '../src/core/math.ts';
 import {
@@ -182,6 +182,21 @@ describe('RingsWorld on the Endless route', () => {
     expect(scene.children).not.toContain(world.root);
     expect(world.loaded).toEqual({ levels: [], complete: 0, pads: 0 });
     expect(DT).toBeGreaterThan(0);
+  });
+});
+
+describe('RingsWorld free look', () => {
+  it('looking all the way up from a pad keeps the camera above the deck, at the longest distance too', () => {
+    for (const distance of [270, 400]) {
+      const { world } = makeWorld();
+      const sim = new RingsSim({ mapId: 'beach', mode: 'normal' });
+      const deck = sim.currentLevel.startPlatform.surfaceY;
+      const cam = { ...RL_CAM_DEFAULT, distance };
+      let shot = world.sync(sim, 1, 'chase', 0, 1 / 60, cam);
+      for (let f = 0; f < 60; f++) shot = world.sync(sim, 1, 'chase', f / 60, 1 / 60, cam, { x: 0, y: 1 });
+      expect(shot.camPos[1]).toBeGreaterThan(deck);
+      expect(shot.camLook[1]).toBeGreaterThan(shot.camPos[1]); // still looking up
+    }
   });
 });
 
