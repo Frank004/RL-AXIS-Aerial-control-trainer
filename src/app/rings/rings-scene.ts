@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OFF, cellSteps, cullCells, type Cell } from './rings-cells.ts';
 import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
@@ -74,6 +75,8 @@ interface Segment {
   beaconHalo: THREE.Mesh | null;
   /** Build steps still to run, in order; empty once the segment is complete. */
   steps: (() => void)[];
+  /** Its scenery in cells, each left out when it cannot be seen (rings-cells.ts). */
+  cells: Cell[];
   /** The Gauntlet's moving hazards in this level, if it has any pieces. */
   pieces: PiecesHandle | null;
 }
@@ -243,6 +246,7 @@ export class RingsWorld {
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
   private camPos = new THREE.Vector3(0, 26, -24);
+  private readonly ahead = new THREE.Vector3();
   private camLook = new THREE.Vector3(0, 22, 20);
   private smoothAim = new THREE.Vector3(0, 26, 60);
   private lastCarPos = new THREE.Vector3();
@@ -389,7 +393,11 @@ export class RingsWorld {
   private dress(group: THREE.Group): void {
     for (const o of group.children) {
       const trim = TRIM.has(o.name), land = o.userData[LANDSCAPE] === true;
-      if (trim || land) o.visible = !(trim && this.lowDetail) && !(land && !this.landscape);
+      if (!trim && !land) continue;
+      const off = (trim && this.lowDetail) || (land && !this.landscape);
+      // A cell is shown or hidden every frame by where the camera is: it is only told that it is off.
+      o.userData[OFF] = off;
+      o.visible = !off;
     }
   }
 
@@ -519,6 +527,7 @@ export class RingsWorld {
       beaconHalo: null,
       pieces: null,
       steps: [],
+      cells: [],
     };
     this.levelGroup.add(seg.group);
 
@@ -542,12 +551,19 @@ export class RingsWorld {
     seg.steps.push(() => this.buildGuideAndBeacon(seg, th));
 
     // 4. Themed hazard pillars & instanced world landmarks
+    let scenery = 0;
     seg.steps.push(() => {
+      scenery = seg.group.children.length;
       buildWorldObstacles(level, seg.group, seg.occluders, beside);
       this.refreshOccluders();
     });
     for (const step of worldScenerySteps(level, seg.group, beside)) seg.steps.push(step);
-    seg.steps.push(() => this.dress(seg.group));
+    // The scenery is put in cells, a batch a step, before anything else is built: the obstacles stay whole,
+    // the camera hides those one by one.
+    seg.steps.push(() => {
+      const keep = new Set(seg.occluders.map((o) => o.obj));
+      seg.steps.unshift(...cellSteps(seg.group, scenery, keep, seg.cells), () => this.dress(seg.group));
+    });
 
     // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)
     seg.steps.push(() => { seg.pieces = buildCoursePieces(level, seg.group); });
@@ -1240,6 +1256,11 @@ export class RingsWorld {
 
     // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
     this.updateCameraSightline(this.camPos.x, this.camPos.y, this.camPos.z, px, py, pz);
+
+    // Scenery wholly past the fog is not drawn.
+    const fog = this.scene.fog;
+    this.ahead.subVectors(this.camLook, this.camPos).normalize();
+    for (const seg of this.segments.values()) cullCells(seg.cells, this.camPos, this.ahead, fog instanceof THREE.Fog ? fog.far : Infinity);
 
     // The game gives its field of view across a 16:9 picture; the renderer wants it top to bottom.
     const fov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * (9 / 16)) * (180 / Math.PI);

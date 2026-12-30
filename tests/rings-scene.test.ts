@@ -126,24 +126,73 @@ describe('RingsWorld on the Endless route', () => {
     const sim = new RingsSim({ mapId: 'forest', mode: 'normal', route: 'endless', course, flightModel: carried });
     const { scene, world } = makeWorld();
     frame(world, sim, course[0].spawnPos);
-    const seen = (): { land: number; hidden: number; rows: number } => {
-      let land = 0, hidden = 0, rows = 0;
+    // Of the landscape's batches, those drawn: some of them are past the fog at any time, and left out for that.
+    const seen = (): { land: number; drawn: number; rows: number } => {
+      let land = 0, drawn = 0, rows = 0;
       scene.traverse((o) => {
-        if (o.userData[LANDSCAPE] === true) { land++; if (!o.visible) hidden++; }
+        if (o.userData[LANDSCAPE] === true) { land++; if (o.visible) drawn++; }
         if (o.name === HORIZON && o.visible) rows++;
       });
-      return { land, hidden, rows };
+      return { land, drawn, rows };
     };
     const on = seen();
     expect(on.land).toBeGreaterThan(1);
-    expect(on.hidden).toBe(0);
+    expect(on.drawn).toBeGreaterThan(0);
     expect(on.rows).toBe(1);
     world.setLandscape(false);
     frame(world, sim);
-    expect(seen()).toEqual({ land: on.land, hidden: on.land, rows: 0 });
+    expect(seen()).toEqual({ land: on.land, drawn: 0, rows: 0 });
     world.setLandscape(true);
     frame(world, sim);
     expect(seen()).toEqual(on);
+  });
+
+  it('leaves the scenery past the fog out of the picture, and brings it in as the car comes up to it', () => {
+    const course = getEndlessCourse('forest');
+    const sim = new RingsSim({ mapId: 'forest', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { scene, world } = makeWorld();
+    const far = 520;
+    scene.fog = new THREE.Fog(0x000000, 190, far);
+    const ball = new THREE.Sphere(), cam = new THREE.Vector3(), ahead = new THREE.Vector3();
+    /** The batches of scenery, each with how far past the fog its nearest point is along the view (under zero: this side of it). */
+    const look = (pos: readonly number[]): Map<THREE.InstancedMesh, number> => {
+      frame(world, sim, pos);
+      for (let i = 0; i < 400 && world.loaded.complete < world.loaded.levels.length; i++) frame(world, sim, pos);
+      expect(world.loaded.complete).toBe(world.loaded.levels.length);
+      const f = world.sync(sim, 0, 'chase', 0, 1 / 60);
+      cam.set(...f.camPos);
+      ahead.set(...f.camLook).sub(cam).normalize();
+      const out = new Map<THREE.InstancedMesh, number>();
+      scene.traverse((o) => {
+        if (!(o instanceof THREE.InstancedMesh) || o.userData.off === true) return;
+        o.updateWorldMatrix(true, false);
+        ball.copy(o.boundingSphere!).applyMatrix4(o.matrixWorld);
+        out.set(o, ball.center.clone().sub(cam).dot(ahead) - ball.radius - far);
+      });
+      return out;
+    };
+    const tris = (o: THREE.InstancedMesh): number => (o.count * o.geometry.getAttribute('position').count) / 3;
+
+    const start = look(course[0].spawnPos);
+    let all = 0, drawn = 0, hidden = 0;
+    for (const [o, past] of start) {
+      all += tris(o);
+      if (o.visible) drawn += tris(o); else { hidden++; expect(past).toBeGreaterThanOrEqual(0); }
+      // Nothing this side of the fog is ever left out.
+      if (past < 0) expect(o.visible, o.name).toBe(true);
+    }
+    expect(hidden).toBeGreaterThan(10);
+    expect(drawn).toBeLessThan(all * 0.9);
+
+    // Further along the course, what was in the fog ahead is now in the picture.
+    const r = course[0].rings[Math.floor(course[0].rings.length * 0.6)];
+    const later = look([r.center[0], r.center[1], r.center[2]]);
+    let came = 0;
+    for (const [o, past] of later) {
+      if (past < 0) expect(o.visible, o.name).toBe(true);
+      if (o.visible && (start.get(o) ?? -1) >= 0) came++;
+    }
+    expect(came).toBeGreaterThan(0);
   });
 
   it('builds the next level whole if the car reaches the pad before the background build is done', () => {
