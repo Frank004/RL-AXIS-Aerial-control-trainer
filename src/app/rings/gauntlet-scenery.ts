@@ -18,6 +18,9 @@ const REACH = 900;
 /** How far the land runs straight on past the last ring of a course that nothing is joined to, into the fog, and how far back behind its first (u). */
 const ONWARD = { ahead: 500, behind: 200 };
 
+/** How many of the next level's stretches of land a level on the Endless route builds with its own. */
+const AHEAD = 5;
+
 /** How far scenery keeps from the line and from every piece, on top of its own size (u). */
 const CLEAR = { line: 14, piece: 12 };
 /** How far the rim of a pad's column keeps from the ways through the rings, beyond their radius (u). */
@@ -226,11 +229,16 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
   const lead: Plan[] = before ? before.rings.map(plan) : [onward(rings[0].center, level.startPlatform.center, ONWARD.behind)];
   const tail: Plan[] = after ? after.rings.map(plan) : [onward(rings[n - 1].center, level.endPlatform.center, ONWARD.ahead)];
   const line: Plan[] = [...lead, ...rings.map(plan), ...tail];
-  // The stretch of this level a stretch of the line belongs to, or -1: the one that leads in to the first ring is this
-  // level's, the one that leads out of the last is the next level's when there is one.
+  // The stretch of this level a stretch of the line belongs to, or -1. A level builds the land on past its last ring
+  // and beside the first few of the next level's, so that land is there ahead long before that level is made ready;
+  // its own first few are left to the level before it in the same way.
+  const lent = (l: RingsLevel): number => Math.min(AHEAD, Math.floor((l.rings.length - 1) / 2));
+  const given = before ? lent(level) : 0, taken = after ? lent(after) : 0;
   const stretchOf = (j: number): number => {
     const k = j - lead.length;
-    return k === -1 ? 0 : k >= 0 && k < n - 1 ? k : k === n - 1 && !after ? n - 2 : -1;
+    if (k < 0) return k === -1 && !before ? 0 : -1;
+    if (k < n - 1) return k < given ? -1 : k;
+    return (after ? k - n < taken : k === n - 1) ? n - 2 : -1;
   };
   const blocks: { x: number; z: number; r: number }[] = [];
   for (const l of [level, ...joined]) {

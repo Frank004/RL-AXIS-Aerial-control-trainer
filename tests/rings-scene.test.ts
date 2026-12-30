@@ -103,6 +103,22 @@ describe('RingsWorld on the Endless route', () => {
     expect(world.loaded).toEqual({ levels: [2], complete: 1, pads: 2 });
   });
 
+  it('makes the Gauntlet\'s next level ready a piece a frame, scenery and all, before the car gets to it', () => {
+    const course = getEndlessCourse('gauntlet');
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { world } = makeWorld();
+    const lvl1 = course[0];
+    frame(world, sim, lvl1.spawnPos);
+    const n = lvl1.rings.length;
+    for (let i = 0; i < n - 3; i++) passRing(world, sim, i);
+    expect(world.loaded.levels).toEqual([1, 2]);
+    // Its scenery alone is some ten pieces of work: no one frame does it all.
+    let frames = 0;
+    for (; frames < 90 && world.loaded.complete < 2; frames++) frame(world, sim);
+    expect(world.loaded.complete).toBe(2);
+    expect(frames).toBeGreaterThan(12);
+  });
+
   it('builds the next level whole if the car reaches the pad before the background build is done', () => {
     const course = getEndlessCourse('fire');
     const sim = new RingsSim({ mapId: 'fire', mode: 'normal', route: 'endless', course, flightModel: carried });
