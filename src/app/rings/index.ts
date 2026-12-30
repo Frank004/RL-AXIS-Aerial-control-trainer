@@ -16,7 +16,7 @@ import { FLIGHT, RL_SCALE, RingsSim, forwardSpeed, sideSpeed, wheelSteerAngle, t
 import type { Effective } from '../../core/input.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
-import type { WheelState } from '../scene.ts';
+import type { SuspensionView, WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
@@ -28,7 +28,7 @@ export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
 /** A finished course, as the summary shows it. */
 export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; route: RingsRoute; ranked: boolean; isNewBest: boolean }
 /** Where the car and the camera are this frame. */
-export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number }
+export interface RingsFrame { playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number }
 /** What the driving controls read this frame. */
 export interface RingsControls { gas: number; brake: number; jump: boolean; boost: number; handbrake: number }
 

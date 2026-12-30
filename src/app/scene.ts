@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Quat, Vec3 } from '../core/math.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
+import { FLIGHT } from '../core/rings/constants.ts';
+import { SUSPENSION } from '../core/rings/suspension.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { TyreSmoke } from './tyre-smoke.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
@@ -48,6 +50,18 @@ export interface WheelState {
   smoke: number;
 }
 
+/** How the player's body and wheels sit on the suspension this frame (Rings). */
+export interface SuspensionView {
+  /** Body pitch (rad), nose down positive, and roll (rad), top toward the car's left positive. */
+  pitch: number;
+  roll: number;
+  /** How far the wheels hang below their place on the ground, along the car's own down (u). */
+  droop: number;
+  /** How far the wheels move up and the body moves down or up, both along the car's own up (u). */
+  lift: number;
+  heave: number;
+}
+
 /** Every piece of a wheel: the tyre and its `wheel_` details, which all turn about the wheel's centre. */
 const WHEEL_PART = /^wheel/;
 /** The calipers steer with the wheel but do not roll with it. */
@@ -58,8 +72,8 @@ const NO_ROLL = /^wheel_caliper/;
  */
 const MAX_ROLL_STEP = 0.4;
 /** A piece of a wheel on the player's model and the turn it was built with. */
-interface WheelPart { node: THREE.Object3D; base: THREE.Quaternion; front: boolean; rolls: boolean }
-const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
+interface WheelPart { node: THREE.Object3D; base: THREE.Quaternion; baseY: number; front: boolean; rolls: boolean }
+const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 export class Scene3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -95,6 +109,14 @@ export class Scene3D {
   private rearTyres = {} as Record<CarKind, THREE.Object3D[]>;
   private wheelRadius = {} as Record<CarKind, number>;
   private wheelsPosed = false;
+  /** Everything on the player's model but the wheels: what leans and dips on the suspension. */
+  private chassis = {} as Record<CarKind, THREE.Object3D>;
+  /** How far under the built model the tyres must hang to stand on the ground. */
+  private restDrop = {} as Record<CarKind, number>;
+  private sprung = false;
+  private readonly flameBase = new THREE.Vector3();
+  private readonly qPitch = new THREE.Quaternion();
+  private readonly vPivot = new THREE.Vector3();
   private wheelRoll = 0;
   private wheelRollRate = 0;
   private smoke = new TyreSmoke();
@@ -307,17 +329,26 @@ export class Scene3D {
   private rigWheels(kind: CarKind, m: THREE.Object3D) {
     const parts: WheelPart[] = [];
     const rear: THREE.Object3D[] = [];
-    let radius = 0;
+    let radius = 0, bottom = Infinity;
     m.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || !WHEEL_PART.test(o.name)) return;
       const front = o.position.z > 0;
-      parts.push({ node: o, base: o.quaternion.clone(), front, rolls: !NO_ROLL.test(o.name) });
+      parts.push({ node: o, base: o.quaternion.clone(), baseY: o.position.y, front, rolls: !NO_ROLL.test(o.name) });
       if (!TYRE.test(o.name)) return;
       if (!front) rear.push(o);
       o.geometry.computeBoundingBox();
       const bb = o.geometry.boundingBox!;
       radius = Math.max(radius, (bb.max.y - bb.min.y) / 2);
+      bottom = Math.min(bottom, o.position.y + bb.min.y);
     });
+    const root = parts[0]?.node.parent;
+    if (root) {
+      const chassis = new THREE.Group();
+      for (const child of root.children.filter((o) => !WHEEL_PART.test(o.name))) chassis.add(child);
+      root.add(chassis);
+      this.chassis[kind] = chassis;
+    }
+    this.restDrop[kind] = Number.isFinite(bottom) ? Math.max(0, FLIGHT.carRestHeight + MODEL_SHIFT[1] + bottom) : 0;
     this.wheelParts[kind] = parts;
     this.rearTyres[kind] = rear;
     this.wheelRadius[kind] = radius || 0.4;
@@ -351,6 +382,43 @@ export class Scene3D {
     this.wheelsPosed = true;
     this.smokeAmount = w.smoke;
     this.smokeDt = dt;
+  }
+
+  /**
+   * Pose the player's car on its suspension: the body leans and dips, the wheels stay with the
+   * ground or hang. Null puts the model back as it was built. With reduced motion there is no lean.
+   */
+  setSuspension(s: SuspensionView | null) {
+    if (!s) {
+      if (!this.sprung) return;
+      this.sprung = false;
+      for (const k of CAR_KINDS) {
+        for (const p of this.wheelParts[k] ?? []) p.node.position.y = p.baseY;
+        this.chassis[k]?.position.set(0, 0, 0);
+        this.chassis[k]?.quaternion.identity();
+      }
+      this.flame.position.copy(this.flameBase);
+      this.flame.quaternion.identity();
+      return;
+    }
+    this.sprung = true;
+    const lean = this.motion ? 1 : 0;
+    // The car's right is -X: nose down is a turn about +X, top to the left a turn about -Z.
+    this.qPitch.setFromAxisAngle(AXIS_X, s.pitch * lean);
+    const chassis = this.chassis[this.car];
+    if (chassis) {
+      chassis.quaternion.setFromAxisAngle(AXIS_Z, -s.roll * lean).multiply(this.qPitch);
+      // About the car's pivot, which the model sits `MODEL_SHIFT` away from.
+      this.vPivot.set(-MODEL_SHIFT[0], -MODEL_SHIFT[1], -MODEL_SHIFT[2]);
+      chassis.position.copy(this.vPivot).applyQuaternion(chassis.quaternion).negate().add(this.vPivot);
+      chassis.position.y += s.heave;
+      this.flame.quaternion.copy(chassis.quaternion);
+      this.flame.position.copy(this.flameBase).applyQuaternion(chassis.quaternion);
+      this.flame.position.y += s.heave;
+    }
+    // A wheel hangs no further than the travel below where the model was built.
+    const y = Math.max(-SUSPENSION.droop, -(this.restDrop[this.car] ?? 0) - s.droop) + s.lift;
+    for (const p of this.wheelParts[this.car] ?? []) p.node.position.y = p.baseY + y;
   }
 
   /** Move the smoke on and puff it out under the rear tyres, where the player's car is drawn now. */
@@ -432,6 +500,7 @@ export class Scene3D {
   setCar(kind: CarKind) {
     this.car = kind;
     if (this.halfExtents[kind]) this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
+    this.flameBase.copy(this.flame.position);
     for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
     for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
     for (const k of CAR_KINDS) {
