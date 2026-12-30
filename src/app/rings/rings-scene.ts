@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
@@ -112,9 +113,9 @@ const BOLT_GEOM = makeBoltGeometry();
 const DISC_GEOM = makeDiscGeometry();
 
 /** The player's camera, in Rocket League's settings and units: degrees across the screen, uu, uu, degrees, 0..1. */
-export interface RingsCamSettings { fov: number; distance: number; height: number; angle: number; stiffness: number }
+export interface RingsCamSettings { fov: number; distance: number; height: number; angle: number; stiffness: number; swivel: number; transition: number; invertSwivel: boolean }
 /** The game's factory camera. */
-export const RL_CAM_DEFAULT: RingsCamSettings = { fov: 90, distance: 270, height: 100, angle: -3, stiffness: 0 };
+export const RL_CAM_DEFAULT: RingsCamSettings = { fov: 90, distance: 270, height: 100, angle: -3, stiffness: 0, swivel: 2.5, transition: 1, invertSwivel: false };
 
 /** Rocket League Car Cam / Ring Cam parameters (rigidly anchored to the car, zero position lag). */
 const RL_CAM = {
@@ -125,6 +126,8 @@ const RL_CAM = {
   pitchFollowMax: 7,
   swivelRate: 7.5,
   beaconTurnRate: 8.0,
+  /** Seconds to move between the car camera and the ring camera at Transition Speed 1 (this game's choice). */
+  transitionSec: 0.6,
   pitchBiasRate: 5.5,
   airSwivelMinSpeed: 6,
   teleportSq: 225,
@@ -189,6 +192,12 @@ export class RingsWorld {
   private heading = new THREE.Vector3(0, 0, 1);
   private beaconDir = new THREE.Vector3(0, 0, 1);
   private pitchBias = 0;
+  /** 0 the car camera, 1 the ring camera, and in between while it moves. */
+  private camBlend = 0;
+  private camTurn: CamTurn = { orbit: 0, look: 0 };
+  private freeLook: FreeLook = { yaw: 0, pitch: 0 };
+  private readonly ringPos = new THREE.Vector3();
+  private readonly ringLook = new THREE.Vector3();
   /** The landing being played out over the sim's pose (landing.ts), and the landing it is from. */
   private readonly settle = makeSettle();
   private lastLandSeq = 0;
@@ -718,6 +727,7 @@ export class RingsWorld {
     timeSec: number,
     dtSec = 1 / 60,
     cam: RingsCamSettings = RL_CAM_DEFAULT,
+    stick: { x: number; y: number } = { x: 0, y: 0 },
   ): { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number } {
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
@@ -822,6 +832,7 @@ export class RingsWorld {
       if (this.beaconDir.lengthSq() > 1e-4) this.beaconDir.normalize();
       else this.beaconDir.copy(this.heading);
       this.pitchBias = 0;
+      this.freeLook = { yaw: 0, pitch: 0 };
       this.camInit = true;
     } else {
       this.smoothAim.lerp(rawAim, 1 - Math.exp(-7 * dt));
@@ -831,23 +842,28 @@ export class RingsWorld {
     const camHeight = cam.height * RL_SCALE;
     const camDistance = cam.distance * RL_SCALE * (1 + (1 - cam.stiffness) * RL_CAM.looseFallBack * Math.min(1, spd / FLIGHT.maxSpeed));
 
-    if (cameraMode === 'beacon') {
+    // Both cameras are worked out every frame, so a switch moves between two live ones.
+    // The ring camera: behind the car on the line to the next ring.
+    {
       const dir = this.tmpDir.subVectors(this.smoothAim, carVec);
       if (dir.lengthSq() > 0.25) {
         dir.normalize();
         this.beaconDir.lerp(dir, 1 - Math.exp(-RL_CAM.beaconTurnRate * dt)).normalize();
       }
-      this.camPos.set(
+      this.ringPos.set(
         carVec.x - this.beaconDir.x * camDistance,
         Math.max(RING_GEOM.waterY + 2.8, carVec.y - this.beaconDir.y * camDistance * 0.45 + camHeight),
         carVec.z - this.beaconDir.z * camDistance,
       );
-      this.camLook.set(
+      this.ringLook.set(
         carVec.x + this.beaconDir.x * 10,
         carVec.y + this.beaconDir.y * 10 + 1.8,
         carVec.z + this.beaconDir.z * 10,
       );
-    } else {
+    }
+
+    // The car camera.
+    {
       const hDir = this.tmpDir;
       let hasTargetHeading = false;
       if (sim.state.grounded) {
@@ -881,15 +897,40 @@ export class RingsWorld {
       // The game's car camera: a point `height` over the car, and the camera `distance` behind it
       // along the line of sight, which runs with the car's heading tilted by `angle`. The car sits
       // under the middle of the picture, not on it.
-      const tilt = (cam.angle + this.pitchBias) * (Math.PI / 180);
+      // Free look swings that line of sight round the point over the car.
+      this.freeLook = stepFreeLook(this.freeLook, stick.x, stick.y, cam.swivel, cam.invertSwivel, dt);
+      const tilt = (cam.angle + this.pitchBias - this.freeLook.pitch) * (Math.PI / 180);
       const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
-      const sx = this.heading.x * cosT, sy = sinT, sz = this.heading.z * cosT;
+      const turnY = this.freeLook.yaw * (Math.PI / 180), cosY = Math.cos(turnY), sinY = Math.sin(turnY);
+      const hx = this.heading.x * cosY - this.heading.z * sinY, hz = this.heading.z * cosY + this.heading.x * sinY;
+      const sx = hx * cosT, sy = sinT, sz = hz * cosT;
       this.camPos.set(
         carVec.x - sx * camDistance,
         Math.max(RING_GEOM.waterY + 2.8, carVec.y + camHeight - sy * camDistance),
         carVec.z - sz * camDistance,
       );
       this.camLook.set(this.camPos.x + sx * 10, this.camPos.y + sy * 10, this.camPos.z + sz * 10);
+    }
+
+    const ring = cameraMode === 'beacon';
+    this.camBlend = teleported ? (ring ? 1 : 0) : stepCamBlend(this.camBlend, ring, RL_CAM.transitionSec, cam.transition, dt);
+    if (this.camBlend <= 0 || this.camBlend >= 1) {
+      this.camTurn = { orbit: 0, look: 0 };
+      if (this.camBlend >= 1) {
+        this.camPos.copy(this.ringPos);
+        this.camLook.copy(this.ringLook);
+      }
+    } else {
+      const mid = blendCamera(
+        [px, py, pz],
+        { pos: [this.camPos.x, this.camPos.y, this.camPos.z], look: [this.camLook.x, this.camLook.y, this.camLook.z] },
+        { pos: [this.ringPos.x, this.ringPos.y, this.ringPos.z], look: [this.ringLook.x, this.ringLook.y, this.ringLook.z] },
+        this.camBlend,
+        this.camTurn,
+      );
+      this.camTurn = mid.turn;
+      this.camPos.set(...mid.pos);
+      this.camLook.set(mid.pos[0] + mid.dir[0] * 10, mid.pos[1] + mid.dir[1] * 10, mid.pos[2] + mid.dir[2] * 10);
     }
 
     // A slab the car is in front of keeps the camera on the car's side of it (a ceiling, a wall on a turn).

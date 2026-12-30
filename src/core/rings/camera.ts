@@ -1,0 +1,81 @@
+/** The Rings camera's sums, apart from Three.js: free look, the move between the two cameras and when the ring camera is on. */
+
+export type RingCamMode = 'toggle' | 'hold';
+export const RING_CAM_MODES: readonly RingCamMode[] = ['toggle', 'hold'];
+
+/**
+ * Whether the ring camera is on. Toggle: the stored choice. Hold: only while the button is held,
+ * or latched by the on-screen button, which cannot be held.
+ */
+export function ringCamOn(mode: RingCamMode, stored: boolean, held: boolean, latched: boolean): boolean {
+  return mode === 'hold' ? held || latched : stored;
+}
+
+/** How far the free look is turned from behind the car, degrees. `yaw`: the view turns right. `pitch`: the camera rises. */
+export interface FreeLook { yaw: number; pitch: number }
+export const FREE_LOOK = {
+  /** All the way round: a full push to either side looks from the front. */
+  yawMax: 180,
+  /** A full push up drops the camera this far to look up; a full push down raises it to look down. */
+  pitchMin: -30,
+  pitchMax: 60,
+  /** Degrees per second for each point of Swivel Speed (this game's choice). */
+  degPerSwivel: 72,
+} as const;
+
+const approach = (v: number, to: number, step: number): number => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
+
+/**
+ * One frame of free look. The stick (-1..1, up +, deadzone already applied) picks an angle and the
+ * camera swings to it at the swivel speed; let go, it swings back behind the car at the same speed.
+ */
+export function stepFreeLook(look: FreeLook, x: number, y: number, swivelSpeed: number, invert: boolean, dt: number): FreeLook {
+  const cx = Math.max(-1, Math.min(1, x));
+  const cy = Math.max(-1, Math.min(1, invert ? -y : y));
+  const yaw = cx * FREE_LOOK.yawMax;
+  const pitch = (cy > 0 ? cy * FREE_LOOK.pitchMin : -cy * FREE_LOOK.pitchMax) || 0; // never -0
+  const step = swivelSpeed * FREE_LOOK.degPerSwivel * dt;
+  return { yaw: approach(look.yaw, yaw, step), pitch: approach(look.pitch, pitch, step) };
+}
+
+/** How far the view has moved from the car camera (0) to the ring camera (1), one frame on. */
+export function stepCamBlend(blend: number, ring: boolean, baseSec: number, speed: number, dt: number): number {
+  return approach(blend, ring ? 1 : 0, (dt * speed) / baseSec);
+}
+
+type V3 = readonly [number, number, number];
+/** The angles the last frame of a move turned by, so it keeps going the same way round. */
+export interface CamTurn { orbit: number; look: number }
+
+/** `a` plus whole turns, as close to `ref` as it gets. */
+function near(a: number, ref: number): number {
+  return a - Math.PI * 2 * Math.round((a - ref) / (Math.PI * 2));
+}
+
+/**
+ * A camera between two others, `t` of the way from `a` to `b` (eased). The camera swings round the
+ * car and turns its view by angle, so two cameras facing opposite ways never pass through the car or
+ * end up with no direction to look in.
+ */
+export function blendCamera(
+  car: V3, a: { pos: V3; look: V3 }, b: { pos: V3; look: V3 }, t: number, turn: CamTurn,
+): { pos: [number, number, number]; dir: [number, number, number]; turn: CamTurn } {
+  const k = t * t * (3 - 2 * t);
+  const mix = (x: number, y: number) => x + (y - x) * k;
+  const azimuth = (x: number, z: number) => Math.atan2(x, z);
+  const pa = [a.pos[0] - car[0], a.pos[1] - car[1], a.pos[2] - car[2]], pb = [b.pos[0] - car[0], b.pos[1] - car[1], b.pos[2] - car[2]];
+  const orbitA = azimuth(pa[0], pa[2]);
+  const orbit = near(azimuth(pb[0], pb[2]) - orbitA, turn.orbit);
+  const r = mix(Math.hypot(pa[0], pa[2]), Math.hypot(pb[0], pb[2]));
+  const o = orbitA + orbit * k;
+  const da = [a.look[0] - a.pos[0], a.look[1] - a.pos[1], a.look[2] - a.pos[2]], db = [b.look[0] - b.pos[0], b.look[1] - b.pos[1], b.look[2] - b.pos[2]];
+  const yawA = azimuth(da[0], da[2]);
+  const look = near(azimuth(db[0], db[2]) - yawA, turn.look);
+  const yaw = yawA + look * k;
+  const pitch = mix(Math.atan2(da[1], Math.hypot(da[0], da[2])), Math.atan2(db[1], Math.hypot(db[0], db[2])));
+  return {
+    pos: [car[0] + Math.sin(o) * r, car[1] + mix(pa[1], pb[1]), car[2] + Math.cos(o) * r],
+    dir: [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)],
+    turn: { orbit, look },
+  };
+}

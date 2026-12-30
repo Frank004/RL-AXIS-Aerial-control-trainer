@@ -13,7 +13,8 @@
  */
 import type * as THREE from 'three';
 import { FLIGHT, RL_SCALE, RingsSim, forwardSpeed, sideSpeed, wheelSteerAngle, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
-import type { Effective } from '../../core/input.ts';
+import { applyDeadzone, type Effective } from '../../core/input.ts';
+import { ringCamOn } from '../../core/rings/camera.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
 import type { WheelState } from '../scene.ts';
@@ -36,7 +37,7 @@ export interface RingsControls { gas: number; brake: number; jump: boolean; boos
 export interface RingsWorldLike {
   setActive(on: boolean): void;
   setLowDetail(low: boolean): void;
-  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings): RingsFrame;
+  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings, look?: { x: number; y: number }): RingsFrame;
   dispose(): void;
 }
 
@@ -104,8 +105,14 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
   let ctx: RunCtx | null = null;
   let disposed = false;
 
-  const refreshHud = () => { if (ctx) updateRingsHud(ctx.sim, store.prefs.ringsCamera, ctx.banner); };
+  // What the camera reads from the controls, kept for the frames drawn between updates.
+  let camHeld = false, camLatched = false, look = { x: 0, y: 0 };
+  const releaseCamera = () => { camHeld = false; camLatched = false; look = { x: 0, y: 0 }; };
+  const cameraNow = (): RingsCamera => (ringCamOn(store.prefs.ringCamMode, store.prefs.ringsCamera === 'beacon', camHeld, camLatched) ? 'beacon' : 'chase');
+  const refreshHud = () => { if (ctx) updateRingsHud(ctx.sim, cameraNow(), ctx.banner); };
+  /** The on-screen button. In hold mode it cannot be held, so it latches, and nothing is stored. */
   const toggleCamera = () => {
+    if (store.prefs.ringCamMode === 'hold') { camLatched = !camLatched; return; }
     store.prefs.ringsCamera = store.prefs.ringsCamera === 'chase' ? 'beacon' : 'chase';
     store.savePrefs();
   };
@@ -115,6 +122,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     get lastRun() { return ctx?.lastRun ?? null; },
 
     start() {
+      releaseCamera();
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
@@ -140,7 +148,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         backButton: o.backButton,
       });
     },
-    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, store.prefs.ringsCamera, ctx.sim.route) : null; },
+    hudView() { return ctx ? renderRingsHud(ctx.sim.mapId, ctx.sim.mode, cameraNow(), ctx.sim.route) : null; },
     refreshHud,
     summaryView(navHint) {
       const r = ctx?.lastRun;
@@ -150,7 +158,11 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     update(dt, stick, controls) {
       if (!ctx) return null;
       const run = ctx;
-      if (controller.took('ringsCam')) toggleCamera();
+      // The press is read in both modes, so none is left over for later.
+      if (controller.took('ringsCam') && store.prefs.ringCamMode === 'toggle') toggleCamera();
+      camHeld = controller.held('ringsCam');
+      const stickLook = controller.freeLookStick(), lookDead = store.profile.freeLookDeadzone;
+      look = { x: applyDeadzone(stickLook.x, lookDead), y: applyDeadzone(stickLook.y, lookDead) };
       if (controller.took('ringsReset')) run.sim.triggerReset('manual');
       const dodgeDeadzone = store.profile.dodgeDeadzone;
       run.throttle = Math.max(controls.gas, controls.brake);
@@ -197,6 +209,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
             mapId: ev.mapId, elapsedSec: ev.elapsedSec, deaths: ev.deaths, ringsPassed: run.sim.ringsPassed,
             mode: ev.mode, route: ev.route, ranked: ev.ranked, isNewBest,
           };
+          releaseCamera();
           return run.lastRun;
         }
       }
@@ -211,7 +224,10 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       if (!ctx) return null;
       world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
       const p = store.prefs;
-      return world.sync(ctx.sim, ctx.alpha, p.ringsCamera, timeSec, dtSec, { fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness });
+      return world.sync(ctx.sim, ctx.alpha, cameraNow(), timeSec, dtSec, {
+        fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness,
+        swivel: p.camSwivel, transition: p.camTransition, invertSwivel: p.camInvertSwivel,
+      }, look);
     },
     boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
     driving() {

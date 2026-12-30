@@ -227,6 +227,23 @@ class Controller {
   took(a: Edge): boolean { return this.edges.delete(a); }
   flushEdges() { this.edges.clear(); }
 
+  /** Down right now: the ring camera button (Triangle / Y) or its key. `took` only gives the press. */
+  held(_a: 'ringsCam'): boolean {
+    return !!this.pad()?.buttons[3]?.pressed || this.keys.has('KeyC');
+  }
+
+  /**
+   * The stick free to look around with, raw and up +: the one that is not the flight stick. Right,
+   * unless pitch and yaw use it. Only a standard pad: elsewhere axes 2 and 3 may be triggers.
+   */
+  freeLookStick(): { x: number; y: number } {
+    const p = this.pad();
+    if (!p || p.mapping !== 'standard') return { x: 0, y: 0 };
+    const { axisX, axisY } = store.profile;
+    const first = [axisX, axisY].some((a) => a === 2 || a === 3) ? 0 : 2;
+    return { x: p.axes[first] ?? 0, y: -(p.axes[first + 1] ?? 0) };
+  }
+
   /**
    * Poll Rings-specific driving & flight bindings (`gas`, `brake`, `jump`, `boost`) directly
    * from the user's remappable profile in Settings -> Controls.
