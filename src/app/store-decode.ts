@@ -98,7 +98,28 @@ export interface Prefs {
   ringsStartLevel: number;
   /** The boost is spent and refilled at every ring. Off by default: infinite boost. */
   ringsBoostTank: boolean;
+  /** Rings camera, in Rocket League's own settings and units (see `CAM_LIMITS`). */
+  camFov: number;
+  camDistance: number;
+  camHeight: number;
+  camAngle: number;
+  camStiffness: number;
 }
+/** The Rings camera settings: Rocket League's ranges and its factory values. */
+export const CAM_KEYS = ['camFov', 'camDistance', 'camHeight', 'camAngle', 'camStiffness'] as const;
+export type CamKey = (typeof CAM_KEYS)[number];
+export const CAM_LIMITS: Record<CamKey, { min: number; max: number; step: number; def: number }> = {
+  /** Field of view, degrees across the screen. */
+  camFov: { min: 60, max: 110, step: 1, def: 90 },
+  /** How far behind the car, in the game's units (uu). */
+  camDistance: { min: 100, max: 400, step: 10, def: 270 },
+  /** How far above the car, uu. */
+  camHeight: { min: 40, max: 200, step: 10, def: 100 },
+  /** Tilt of the view, degrees: negative looks down on the car. */
+  camAngle: { min: -15, max: 0, step: 1, def: -3 },
+  /** 0 lets the camera fall back as the car speeds up, 1 holds it at its distance. */
+  camStiffness: { min: 0, max: 1, step: 0.05, def: 0 },
+};
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
 export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
 export type BallSkin = (typeof BALL_SKINS)[number];
@@ -113,6 +134,7 @@ export const defaultPrefs = (): Prefs => ({
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
+  camFov: CAM_LIMITS.camFov.def, camDistance: CAM_LIMITS.camDistance.def, camHeight: CAM_LIMITS.camHeight.def, camAngle: CAM_LIMITS.camAngle.def, camStiffness: CAM_LIMITS.camStiffness.def,
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
@@ -224,6 +246,11 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     ringsCamera: pick(RINGS_CAMERAS, get(raw, 'ringsCamera'), d.ringsCamera),
     ringsStartLevel: inRange(startLevel, LIMITS.ringsStartLevel.min, LIMITS.ringsStartLevel.max) && Number.isInteger(startLevel) ? startLevel : d.ringsStartLevel,
     ringsBoostTank: bool(get(raw, 'ringsBoostTank'), d.ringsBoostTank),
+    camFov: ranged(get(raw, 'camFov'), CAM_LIMITS.camFov, d.camFov),
+    camDistance: ranged(get(raw, 'camDistance'), CAM_LIMITS.camDistance, d.camDistance),
+    camHeight: ranged(get(raw, 'camHeight'), CAM_LIMITS.camHeight, d.camHeight),
+    camAngle: ranged(get(raw, 'camAngle'), CAM_LIMITS.camAngle, d.camAngle),
+    camStiffness: ranged(get(raw, 'camStiffness'), CAM_LIMITS.camStiffness, d.camStiffness),
   };
 }
 

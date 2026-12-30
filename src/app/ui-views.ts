@@ -9,7 +9,7 @@
 import pkg from '../../package.json';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
 import { html } from './dom.ts';
-import { store, ACTIONS, GUIDE_POS, type ActionId, type RunKind } from './store.ts';
+import { store, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, type ActionId, type RunKind } from './store.ts';
 import { t, fmt, getLang, type Key } from './i18n.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG } from '../core/scoring.ts';
 import { ENDLESS_LIVES_OPTIONS, RECENT_WINDOW, type BoardEntry } from '../core/endless.ts';
@@ -138,7 +138,11 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field"><label>${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
     <div class="field"><label>${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
     <div class="field"><label>${t('set.sound')}</label><div class="ctl">${check('sound', p.sound)}</div></div>
-    <div class="field"><label>${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>`;
+    <div class="field"><label>${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>
+    <h3>${t('set.cam')}</h3>
+    <p class="msg">${t('set.cam.d')}</p>
+    ${CAM_KEYS.map((k) => { const l = CAM_LIMITS[k]; return html`<div class="field"><label>${t(`set.${k}` as Key)}</label><div class="ctl"><input type="range" min="${l.min}" max="${l.max}" step="${l.step}" value="${p[k]}" data-in="cam" data-k="${k}" aria-label="${t(`set.${k}` as Key)}"><input type="number" min="${l.min}" max="${l.max}" step="${l.step}" value="${p[k]}" data-in="cam" data-k="${k}" aria-label="${t(`set.${k}` as Key)}"></div></div>`; })}
+    <div class="row mt-8"><button class="btn small" data-act="cam-reset">${t('set.cam.reset')}</button></div>`;
   // The controller's own name (`Gamepad.id`) is whatever the device reports: it is shown as text, cut to 60 characters.
   const deviceName = controller.deviceName();
   const controls = () => html`

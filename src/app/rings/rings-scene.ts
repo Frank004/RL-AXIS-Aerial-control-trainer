@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
+  FLIGHT,
   PLATFORM_GEOM,
   RING_GEOM,
+  RL_SCALE,
   makeSettle,
   platformUnder,
   presentedPose,
@@ -109,12 +111,18 @@ function makeDiscGeometry(): THREE.CircleGeometry {
 const BOLT_GEOM = makeBoltGeometry();
 const DISC_GEOM = makeDiscGeometry();
 
+/** The player's camera, in Rocket League's settings and units: degrees across the screen, uu, uu, degrees, 0..1. */
+export interface RingsCamSettings { fov: number; distance: number; height: number; angle: number; stiffness: number }
+/** The game's factory camera. */
+export const RL_CAM_DEFAULT: RingsCamSettings = { fov: 90, distance: 270, height: 100, angle: -3, stiffness: 0 };
+
 /** Rocket League Car Cam / Ring Cam parameters (rigidly anchored to the car, zero position lag). */
 const RL_CAM = {
-  distance: 14.8,
-  height: 4.5,
-  lookHeight: 2.8,
-  lookForward: 3.6,
+  /** How much further back a camera with no stiffness sits at top speed, as a share of its distance. */
+  looseFallBack: 0.2,
+  /** How far the view follows a climb or a dive, degrees per u/s of vertical speed, and its limits. */
+  pitchFollow: 0.14,
+  pitchFollowMax: 7,
   swivelRate: 7.5,
   beaconTurnRate: 8.0,
   pitchBiasRate: 5.5,
@@ -709,6 +717,7 @@ export class RingsWorld {
     cameraMode: RingsCamera,
     timeSec: number,
     dtSec = 1 / 60,
+    cam: RingsCamSettings = RL_CAM_DEFAULT,
   ): { playerPos: Vec3; playerQuat: Quat; camPos: Vec3; camLook: Vec3; fov: number } {
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
@@ -818,6 +827,10 @@ export class RingsWorld {
       this.smoothAim.lerp(rawAim, 1 - Math.exp(-7 * dt));
     }
 
+    // The game's units to the world's; a camera with no stiffness falls back as the car speeds up.
+    const camHeight = cam.height * RL_SCALE;
+    const camDistance = cam.distance * RL_SCALE * (1 + (1 - cam.stiffness) * RL_CAM.looseFallBack * Math.min(1, spd / FLIGHT.maxSpeed));
+
     if (cameraMode === 'beacon') {
       const dir = this.tmpDir.subVectors(this.smoothAim, carVec);
       if (dir.lengthSq() > 0.25) {
@@ -825,9 +838,9 @@ export class RingsWorld {
         this.beaconDir.lerp(dir, 1 - Math.exp(-RL_CAM.beaconTurnRate * dt)).normalize();
       }
       this.camPos.set(
-        carVec.x - this.beaconDir.x * RL_CAM.distance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y - this.beaconDir.y * RL_CAM.distance * 0.45 + RL_CAM.height),
-        carVec.z - this.beaconDir.z * RL_CAM.distance,
+        carVec.x - this.beaconDir.x * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y - this.beaconDir.y * camDistance * 0.45 + camHeight),
+        carVec.z - this.beaconDir.z * camDistance,
       );
       this.camLook.set(
         carVec.x + this.beaconDir.x * 10,
@@ -861,19 +874,22 @@ export class RingsWorld {
         if (this.heading.lengthSq() > 1e-6) this.heading.normalize();
       }
 
-      const wantPitchBias = sim.state.grounded ? 0 : Math.max(-2.0, Math.min(2.2, vel[1] * 0.045));
+      // `pitchBias` is in degrees here: how far the view leans with a climb or a dive.
+      const wantPitchBias = sim.state.grounded ? 0 : Math.max(-RL_CAM.pitchFollowMax, Math.min(RL_CAM.pitchFollowMax, vel[1] * RL_CAM.pitchFollow));
       this.pitchBias += (wantPitchBias - this.pitchBias) * (1 - Math.exp(-RL_CAM.pitchBiasRate * dt));
 
+      // The game's car camera: a point `height` over the car, and the camera `distance` behind it
+      // along the line of sight, which runs with the car's heading tilted by `angle`. The car sits
+      // under the middle of the picture, not on it.
+      const tilt = (cam.angle + this.pitchBias) * (Math.PI / 180);
+      const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+      const sx = this.heading.x * cosT, sy = sinT, sz = this.heading.z * cosT;
       this.camPos.set(
-        carVec.x - this.heading.x * RL_CAM.distance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y + RL_CAM.height - this.pitchBias * 0.55),
-        carVec.z - this.heading.z * RL_CAM.distance,
+        carVec.x - sx * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + camHeight - sy * camDistance),
+        carVec.z - sz * camDistance,
       );
-      this.camLook.set(
-        carVec.x + this.heading.x * RL_CAM.lookForward,
-        carVec.y + RL_CAM.lookHeight + this.pitchBias,
-        carVec.z + this.heading.z * RL_CAM.lookForward,
-      );
+      this.camLook.set(this.camPos.x + sx * 10, this.camPos.y + sy * 10, this.camPos.z + sz * 10);
     }
 
     // A slab the car is in front of keeps the camera on the car's side of it (a ceiling, a wall on a turn).
@@ -891,7 +907,8 @@ export class RingsWorld {
     // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
     this.updateCameraSightline(this.camPos.x, this.camPos.y, this.camPos.z, px, py, pz);
 
-    const fov = 60 + Math.min(10, spd * 0.11);
+    // The game gives its field of view across a 16:9 picture; the renderer wants it top to bottom.
+    const fov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * (9 / 16)) * (180 / Math.PI);
     return {
       playerPos: shown.pos,
       playerQuat: shown.quat,

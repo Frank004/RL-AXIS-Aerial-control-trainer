@@ -20,7 +20,7 @@ import type { WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
-import { RingsWorld } from './rings-scene.ts';
+import { RingsWorld, type RingsCamSettings } from './rings-scene.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
 /** Sky and fog of a Rings map, for the scene that draws it. */
@@ -36,7 +36,7 @@ export interface RingsControls { gas: number; brake: number; jump: boolean; boos
 export interface RingsWorldLike {
   setActive(on: boolean): void;
   setLowDetail(low: boolean): void;
-  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number): RingsFrame;
+  sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings): RingsFrame;
   dispose(): void;
 }
 
@@ -210,7 +210,8 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     frame(timeSec, dtSec, lowDetail) {
       if (!ctx) return null;
       world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
-      return world.sync(ctx.sim, ctx.alpha, store.prefs.ringsCamera, timeSec, dtSec);
+      const p = store.prefs;
+      return world.sync(ctx.sim, ctx.alpha, p.ringsCamera, timeSec, dtSec, { fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness });
     },
     boosting() { return !!ctx && ctx.sim.phase !== 'resetting' && ctx.sim.state.boosting; },
     driving() {

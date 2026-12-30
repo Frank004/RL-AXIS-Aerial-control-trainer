@@ -13,7 +13,7 @@ import { openReview, branchFromHere, closeReview, stepReview } from './modes/rev
 import { openRingsSetup, startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { S } from './state.ts';
-import { store, BALL_SKINS, ACTIONS, GUIDE_POS } from './store.ts';
+import { store, BALL_SKINS, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS } from './store.ts';
 import { rollsNote, SETTINGS_TABS } from './ui-views.ts';
 import { $, markNav, applyLanguage } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
@@ -46,6 +46,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },
+  'cam-reset': () => { for (const k of CAM_KEYS) store.prefs[k] = CAM_LIMITS[k].def; store.savePrefs(); renderOverlay(); },
   'rings-boost': () => { store.prefs.ringsBoostTank = !store.prefs.ringsBoostTank; store.savePrefs(); renderOverlay(); },
   'rings-route': (el) => { const v = choice(el, RINGS_ROUTES); if (!v) return; store.prefs.ringsRoute = v; S.ringsLevelOpen = false; store.savePrefs(); renderOverlay(); },
   'rings-lvl-toggle': () => {
@@ -152,6 +153,15 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     if (k !== 'sensitivity' && k !== 'deadzone') return;
     const v = Math.min(+el.max, Math.max(+el.min, +el.value || 0));
     store.profile.tuning[k] = v; store.saveProfile();
+    el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
+  },
+  cam: (el) => {
+    const k = CAM_KEYS.find((c) => c === el.dataset.k);
+    if (!k) return;
+    const l = CAM_LIMITS[k];
+    const n = Number(el.value);
+    const v = Math.min(l.max, Math.max(l.min, Number.isFinite(n) ? n : l.def));
+    store.prefs[k] = v; store.savePrefs();
     el.parentElement!.querySelectorAll<HTMLInputElement>('input').forEach((o) => { if (o !== el) o.value = String(v); });
   },
   'dodge-dead': (el) => {
