@@ -4,7 +4,8 @@ import { AIR_ACCEL, AIR_DAMP, DT, MAX_ANG_SPEED, makeState, stateQuat, stepRotat
 import { BOOST_TANK, FLIGHT, curveAt } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 import { SURFACE, addScaled3, cross3, curvatureRadius, dot3, qFromUpForward, sampleSurface, tangentOf, type Surface } from './surfaces.ts';
-import { TOUCHDOWN, hitFace, pullToFace, pushSprings, turnToward, wheelsHold, wheelsInReach } from './touchdown.ts';
+import { UNDER_WHEELS_COS, hitSolids } from './solid.ts';
+import { TOUCHDOWN, hitFace, pullToFace, pushSprings, turnToward, wheelsHold, wheelsInReach, wheelsOff } from './touchdown.ts';
 import { CONTACT_POINTS, LANDING } from './landing.ts';
 import { driveTick, type PlaneMotion } from './tyres.ts';
 
@@ -31,6 +32,8 @@ export interface FlightState {
   contactDist: number;
   /** The face the car last ran off the end of: its lip does not hit the car on the way out. */
   leftFace: Surface | null;
+  /** The body was against something last tick: a hit is heard when it starts, not for as long as it lasts. */
+  touching: boolean;
   /** Speed (u/s) at which the car is falling away from `contact`'s face. */
   contactVn: number;
   /** True if the current airborne phase began with a 1st jump (false if drove off ledge = unlimited flip). */
@@ -129,6 +132,7 @@ export function makeFlightState(
     contact: null,
     contactDist: FLIGHT.carRestHeight,
     leftFace: null,
+    touching: false,
     contactVn: 0,
     jumped: false,
     jumpHolding: false,
@@ -164,6 +168,7 @@ export function cloneFlightState(s: FlightState): FlightState {
     contact: s.contact,
     contactDist: s.contactDist,
     leftFace: s.leftFace,
+    touching: s.touching,
     contactVn: s.contactVn,
     jumped: s.jumped,
     jumpHolding: s.jumpHolding,
@@ -196,8 +201,8 @@ const WORLD_UP: Vec3 = [0, 1, 0];
 /** Further out than this no point of the car reaches a face: from the pivot to the hitbox's furthest corner, and the wheels' reach. */
 const CAR_REACH = Math.max(...CONTACT_POINTS.map((p) => Math.hypot(p[0], p[1], p[2]))) + TOUCHDOWN.reach;
 const NO_SURFACES: readonly Surface[] = [];
-/** Running off one face onto the next, the wheels carry on if the two are within this of each other (cos 37°). */
-const CARRY_ON_COS = 0.8;
+/** A body hit slower than this (u/s) is the car leaning on something, not a bounce to be heard. */
+const BOUNCE_SPEED = 2;
 const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 
 /**
@@ -334,6 +339,7 @@ export class RocketFlightModel implements FlightModel {
 
     const prevY = state.pos[1];
     const prevPos: Vec3 = [state.pos[0], state.pos[1], state.pos[2]];
+    const prevQ = stateQuat(state.rot);
 
     // 1. Handle 1st Jump from grounded state
     if (state.grounded && jumpPressed) {
@@ -356,6 +362,15 @@ export class RocketFlightModel implements FlightModel {
       this.stepAir(state, input, boost, gas - brake, jumpPressed, dodgeDz, platforms, prevY, dt);
       if (!state.grounded && surfaces.length) this.touchSurfaces(state, prevPos, surfaces, boost > 0 ? 1 : gas - brake, dt);
     }
+
+    // A face or pad that has come up under the car it is driving takes the wheels: a ramp standing on a pad.
+    if (state.grounded) this.carryOn(state, state.contact, platforms, surfaces, FLIGHT.carRestHeight - 1e-3);
+
+    // Whatever the wheels are doing, the body goes through nothing. What they are driving on is under it.
+    const deck = state.grounded && !state.contact ? platformUnder(state.pos[0], state.pos[2], platforms) : null;
+    const hit = hitSolids(state, prevPos, prevQ, [...surfaces, ...platforms].filter((p) => p !== state.contact && p !== deck));
+    if (hit > BOUNCE_SPEED && !state.touching) state.lastAction ??= 'bounce';
+    state.touching = hit > 0;
   }
 
   /**
@@ -412,23 +427,16 @@ export class RocketFlightModel implements FlightModel {
     const moved = addScaled3(state.pos, vT, dt);
     const at = sampleSurface(surface, moved);
     if (at.edge > 0 || state.contactDist > FLIGHT.carRestHeight + SURFACE.travel) {
-      // Off the end of the face, or fallen away from it: in the air with the flip kept, as off a ledge.
+      // Off the end of the face, or fallen away from it.
       state.pos = addScaled3(moved, n, state.contactDist - dist0);
       state.vel = addScaled3(vT, n, state.contactVn);
       const q = qFromUpForward(n, f);
       state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
       state.rot[4] = -n[0] * motion.yaw; state.rot[5] = -n[1] * motion.yaw; state.rot[6] = -n[2] * motion.yaw;
-      state.grounded = false;
-      state.contact = null;
-      state.contactVn = 0;
-      state.contactDist = FLIGHT.carRestHeight;
-      state.jumped = false;
-      state.jumpHolding = false;
-      state.hasFlip = true;
-      state.flipTimer = Infinity;
+      wheelsOff(state);
       state.leftFace = at.edge > 0 ? surface : null;
       // A face that carries straight on (a ramp after its run-in, a pad after a ramp) takes the wheels at once.
-      if (at.edge > 0) this.carryOn(state, surface, platforms, surfaces);
+      if (at.edge > 0) this.carryOn(state, surface, platforms, surfaces, SURFACE.touchDist);
       return;
     }
 
@@ -446,26 +454,32 @@ export class RocketFlightModel implements FlightModel {
     state.rot[4] = -n2[0] * motion.yaw; state.rot[5] = -n2[1] * motion.yaw; state.rot[6] = -n2[2] * motion.yaw;
   }
 
-  /** Having run off the end of `from`, the wheels go straight onto a face or pad that continues it. */
-  private carryOn(state: FlightState, from: Surface, platforms: readonly RingPlatform[], surfaces: readonly Surface[]): void {
+  /**
+   * The wheels go from `from` (null on a pad) straight onto a face or pad that continues it, the pivot
+   * within `reach` of it: having run off the end, or still on it when the next one rises through it.
+   */
+  private carryOn(state: FlightState, from: Surface | null, platforms: readonly RingPlatform[], surfaces: readonly Surface[], reach: number): void {
     const q = stateQuat(state.rot);
     const up = qRotate(q, [0, 1, 0]);
     for (const s of surfaces) {
       if (s === from || !s.drivable) continue;
       const sm = sampleSurface(s, state.pos);
-      if (sm.edge > 0 || sm.d < 0 || sm.d > SURFACE.touchDist || dot3(up, sm.n) < CARRY_ON_COS) continue;
+      if (sm.edge > 0 || sm.d < 0 || sm.d > reach || (state.grounded && dot3(state.vel, sm.n) >= 0) || dot3(up, sm.n) < UNDER_WHEELS_COS) continue;
       this.takeSurface(state, s, sm.n, sm.d);
       return;
     }
-    if (up[1] < CARRY_ON_COS) return;
+    if (!from || up[1] < UNDER_WHEELS_COS || (state.grounded && state.vel[1] >= 0)) return;
     const deck = platformUnder(state.pos[0], state.pos[2], platforms);
     if (!deck) return;
     const restY = deck.surfaceY + FLIGHT.carRestHeight;
-    if (Math.abs(state.pos[1] - restY) > SURFACE.touchDist - FLIGHT.carRestHeight) return;
+    if (state.pos[1] > deck.surfaceY + reach || state.pos[1] < restY + FLIGHT.carRestHeight - SURFACE.touchDist) return;
     const flatQ = qFromPYR(0, pyrFromQ(q).yaw, 0);
     state.pos[1] = restY;
     state.vel[1] = 0;
     state.rot[0] = flatQ[0]; state.rot[1] = flatQ[1]; state.rot[2] = flatQ[2]; state.rot[3] = flatQ[3];
+    state.contact = null;
+    state.contactDist = FLIGHT.carRestHeight;
+    state.contactVn = 0;
     state.grounded = true;
   }
 
@@ -487,46 +501,25 @@ export class RocketFlightModel implements FlightModel {
   }
 
   /**
-   * A car in the air against the course's surfaces. Coming at a drivable face on its wheels, the
-   * face catches them within their reach, moving toward it or not (`touchDown`); any other touch
-   * (roof or side first, a blocker, the back of a slab) bounces.
+   * A car in the air coming at a drivable face on its wheels: the face catches them within their
+   * reach, moving toward it or not (`touchDown`). Any other touch (roof or side first, a blocker, the
+   * back or the rim of a slab) is the body's (solid.ts).
    */
   private touchSurfaces(state: FlightState, prevPos: Vec3, surfaces: readonly Surface[], throttle: number, dt: number): void {
-    const back = SURFACE.thickness + SURFACE.touchDist;
     for (const s of surfaces) {
       const sm = sampleSurface(s, state.pos);
-      if (sm.edge > SURFACE.touchDist || sm.d >= CAR_REACH || sm.d <= -back) {
-        if (s === state.leftFace) state.leftFace = null;
-        continue;
-      }
-      // Just off the end of the face it was driving on, the car is flying on from it, not hitting it.
-      if (s === state.leftFace && sm.edge > 0) continue;
-      const vn = dot3(state.vel, sm.n);
+      // Clear of the face it drove off, tail and all.
+      if (s === state.leftFace && (sm.edge > CAR_REACH || Math.abs(sm.d) > CAR_REACH)) state.leftFace = null;
+      if (!s.drivable || sm.edge > 0 || sm.d >= CAR_REACH) continue;
       // Which face the car came at: where it was a tick ago.
-      const front = sampleSurface(s, prevPos).d > -SURFACE.thickness / 2;
-      if (front && s.drivable && sm.edge === 0 && dot3(qRotate(stateQuat(state.rot), [0, 1, 0]), sm.n) >= TOUCHDOWN.catchCos) {
-        if (this.touchDown(state, sm.n, sm.d, throttle, dt)) {
-          this.takeSurface(state, s, sm.n, Math.max(sm.d, FLIGHT.carRestHeight));
-          state.lastAction = 'land';
-          return;
-        }
-        hitFace(state, sm.n, sm.d, dt);
-        continue;
+      if (sampleSurface(s, prevPos).d <= -SURFACE.thickness / 2) continue;
+      if (dot3(qRotate(stateQuat(state.rot), [0, 1, 0]), sm.n) < TOUCHDOWN.catchCos) continue;
+      if (this.touchDown(state, sm.n, sm.d, throttle, dt)) {
+        this.takeSurface(state, s, sm.n, Math.max(sm.d, FLIGHT.carRestHeight));
+        state.lastAction = 'land';
+        return;
       }
-      if (sm.d >= SURFACE.touchDist) continue;
-      if (front) {
-        if (vn >= 0) continue;
-        state.pos = addScaled3(state.pos, sm.n, SURFACE.touchDist - sm.d);
-      } else {
-        if (vn <= 0) continue;
-        state.pos = addScaled3(state.pos, sm.n, -back - sm.d);
-      }
-      // The hit takes sliding speed in proportion to how hard it is (Coulomb friction on the bounce's impulse).
-      const vT = addScaled3(state.vel, sm.n, -vn);
-      const slide = Math.hypot(vT[0], vT[1], vT[2]);
-      const keep = slide > 1e-6 ? Math.max(0, 1 - (SURFACE.friction * (1 + SURFACE.restitution) * Math.abs(vn)) / slide) : 0;
-      state.vel = addScaled3([vT[0] * keep, vT[1] * keep, vT[2] * keep], sm.n, -vn * SURFACE.restitution);
-      state.lastAction = 'bounce';
+      hitFace(state, sm.n, sm.d, dt);
     }
   }
 
@@ -589,11 +582,7 @@ export class RocketFlightModel implements FlightModel {
     if (deck) {
       state.pos[1] = deck.surfaceY + FLIGHT.carRestHeight;
     } else {
-      state.grounded = false;
-      state.jumped = false;
-      state.jumpHolding = false;
-      state.hasFlip = true;
-      state.flipTimer = Infinity; // drove off ledge without jumping -> unlimited flip window!
+      wheelsOff(state); // drove off ledge without jumping -> unlimited flip window!
     }
   }
 
