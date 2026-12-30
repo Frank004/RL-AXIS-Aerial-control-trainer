@@ -82,31 +82,44 @@ function buildSurface(s: Surface, slabMat: THREE.Material, panelMat: THREE.Mater
     orient(g, s.u, s.v, s.n);
     return g;
   }
-  // An arc: a strip of a cylinder, its inside the driven face. Local Y is the axis, angle 0 on local X.
+  // An arc: a strip of a cylinder, its inside the driven face. Local Y is the axis, angle 0 on local Z turning toward local X.
   const whole = s.sweep >= Math.PI * 2 - 1e-6;
   const segs = Math.max(8, Math.ceil((s.sweep / (Math.PI * 2)) * 48));
-  // CylinderGeometry measures its angle from +Z toward +X; the patch starts on +X and turns toward +Z'.
-  const inner = new THREE.CylinderGeometry(s.radius, s.radius, s.halfLen * 2, segs, 1, true, 0, s.sweep);
-  const outer = new THREE.CylinderGeometry(s.radius + SURFACE.thickness, s.radius + SURFACE.thickness, s.halfLen * 2, segs, 1, true, 0, s.sweep);
-  const tube = s.role === 'tube';
-  const face = new THREE.Mesh(inner, tube
-    ? new THREE.MeshStandardMaterial({ color: COLOR.slab, roughness: 0.6, metalness: 0.15, side: THREE.BackSide, transparent: true, opacity: 0.35, depthWrite: false })
-    : new THREE.MeshStandardMaterial({ color: COLOR.slab, roughness: 0.6, metalness: 0.15, side: THREE.BackSide }));
-  const back = new THREE.Mesh(outer, tube
-    ? new THREE.MeshStandardMaterial({ color: COLOR.slabBack, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.18, depthWrite: false })
-    : new THREE.MeshStandardMaterial({ color: COLOR.slabBack, roughness: 0.8, side: THREE.FrontSide }));
-  g.add(face, back);
   if (whole) {
-    // A tube shows its hoops, so its length reads at speed.
+    // A tube is seen through, so what is inside it can be read from outside: two thin shells and hoops along its length.
+    const inner = new THREE.CylinderGeometry(s.radius, s.radius, s.halfLen * 2, segs, 1, true, 0, s.sweep);
+    const outer = new THREE.CylinderGeometry(s.radius + SURFACE.thickness, s.radius + SURFACE.thickness, s.halfLen * 2, segs, 1, true, 0, s.sweep);
+    g.add(
+      new THREE.Mesh(inner, new THREE.MeshStandardMaterial({ color: COLOR.slab, roughness: 0.6, metalness: 0.15, side: THREE.BackSide, transparent: true, opacity: 0.35, depthWrite: false })),
+      new THREE.Mesh(outer, new THREE.MeshStandardMaterial({ color: COLOR.slabBack, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.18, depthWrite: false })),
+    );
     const hoops = 6;
-    for (let i = 0; i <= hoops; i++) {
+    for (let k = 0; k <= hoops; k++) {
       const hoop = new THREE.Mesh(new THREE.TorusGeometry(s.radius, 0.18, 6, 40), new THREE.MeshBasicMaterial({ color: COLOR.rim }));
       hoop.rotation.x = Math.PI / 2;
-      hoop.position.y = -s.halfLen + (i / hoops) * s.halfLen * 2;
+      hoop.position.y = -s.halfLen + (k / hoops) * s.halfLen * 2;
       g.add(hoop);
     }
   } else {
-    g.add(edgesOf(inner, COLOR.rim));
+    // A curved slab, closed on every side like the flat ones: the ring sector between the driven
+    // face and the back of the slab, drawn in the plane across the axis and pushed along it.
+    const sector = new THREE.Shape();
+    const rIn = s.radius, rOut = s.radius + SURFACE.thickness;
+    for (let k = 0; k <= segs; k++) {
+      const a = (s.sweep * k) / segs;
+      if (k === 0) sector.moveTo(Math.sin(a) * rIn, Math.cos(a) * rIn);
+      else sector.lineTo(Math.sin(a) * rIn, Math.cos(a) * rIn);
+    }
+    for (let k = segs; k >= 0; k--) {
+      const a = (s.sweep * k) / segs;
+      sector.lineTo(Math.sin(a) * rOut, Math.cos(a) * rOut);
+    }
+    sector.closePath();
+    const solid = new THREE.ExtrudeGeometry(sector, { depth: s.halfLen * 2, bevelEnabled: false, curveSegments: 1 });
+    // The shape's plane becomes local X-Z and its depth runs along local Y, centred on the origin.
+    solid.rotateX(Math.PI / 2);
+    solid.translate(0, s.halfLen, 0);
+    g.add(new THREE.Mesh(solid, slabMat), edgesOf(solid, COLOR.rim));
   }
   g.position.set(s.origin[0], s.origin[1], s.origin[2]);
   // CylinderGeometry's angle 0 is local +Z and grows toward local +X: local Z = e0, local X = axis × e0, local Y = axis.
