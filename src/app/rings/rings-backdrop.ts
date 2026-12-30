@@ -1,20 +1,32 @@
 import * as THREE from 'three';
-import { rgb } from './rings-props.ts';
+import { rgb, type RGB } from './rings-props.ts';
 import type { GauntletWorldId } from './gauntlet-worlds.ts';
+import type { RingsMapId } from '../../core/rings/index.ts';
 
 /**
- * The far scenery of a Gauntlet world: rows of flat shapes right round the horizon, the nearest
- * the darkest, each fading into the sky at its foot. It is not touched by light or fog and it
- * travels with the camera, so however far the car flies there is still a forest, a range of hills or
- * a line of palms in the distance.
+ * The far scenery of a world: rows of flat shapes right round the horizon, each fading into the
+ * sky at its foot. It is not touched by light or fog and it travels with the camera, so however far
+ * the car flies there is still a forest, a range of hills or a line of palms in the distance.
+ *
+ * Under a bright sky the nearest row is the darkest. Under the dark skies of the generated maps the
+ * far rows are the paler ones, as hills are by night, and only the nearest is darker than the sky.
  */
 
-type Shape = 'peak' | 'pine' | 'round' | 'palm' | 'mesa';
-interface Row { r: number; dark: number; count: number; shapes: Shape[]; w: [number, number]; h: [number, number]; ridge: number }
+/** A world with a horizon of its own: each of the Gauntlet's four, and each generated map. */
+export type HorizonId = GauntletWorldId | `map-${Exclude<RingsMapId, 'gauntlet'>}`;
+
+type Shape = 'peak' | 'pine' | 'round' | 'palm' | 'mesa' | 'spire' | 'cone' | 'stack';
+interface Row {
+  r: number; dark: number; count: number; shapes: Shape[]; w: [number, number]; h: [number, number]; ridge: number;
+  /** This row's own colour, where the world's one shade will not do. */
+  shade?: number;
+  /** A row that hangs from this height instead of standing on the floor: a cavern's roof. */
+  roof?: number;
+}
 
 // The rows stand taller than the land beside the course and are clear at their foot, so they rise out of the haze
 // over it: ranges and great trees. What the land hides was never drawn dark, so nothing is left cut in pieces.
-const ROWS: Record<GauntletWorldId, { shade: number; rows: Row[] }> = {
+const ROWS: Record<HorizonId, { shade: number; glow?: number; low?: boolean; rows: Row[] }> = {
   meadow: { shade: 0x2f8a4a, rows: [
     { r: 1560, dark: 0.3, count: 22, shapes: ['peak', 'round'], w: [190, 340], h: [450, 850], ridge: 330 },
     { r: 1330, dark: 0.5, count: 40, shapes: ['round'], w: [110, 200], h: [380, 620], ridge: 300 },
@@ -35,6 +47,38 @@ const ROWS: Record<GauntletWorldId, { shade: number; rows: Row[] }> = {
     { r: 1330, dark: 0.42, count: 40, shapes: ['round'], w: [120, 210], h: [380, 620], ridge: 300 },
     { r: 1120, dark: 0.6, count: 60, shapes: ['round'], w: [50, 100], h: [300, 480], ridge: 250 },
   ] },
+  // The generated maps: night skies, so far ranges a little paler than the sky and a near row darker than it.
+  'map-beach': { shade: 0x0a2f48, low: true, rows: [
+    { r: 1560, dark: 0.5, count: 12, shapes: ['peak', 'round'], w: [260, 460], h: [420, 760], ridge: 250, shade: 0x2f7ea3 },
+    { r: 1330, dark: 0.7, count: 30, shapes: ['stack', 'round', 'palm'], w: [80, 150], h: [330, 560], ridge: 240, shade: 0x1b5778 },
+    { r: 1120, dark: 0.9, count: 70, shapes: ['palm', 'palm', 'round'], w: [48, 84], h: [290, 470], ridge: 230 },
+  ] },
+  'map-ice': { shade: 0x060f1c, low: true, rows: [
+    { r: 1560, dark: 0.55, count: 20, shapes: ['peak'], w: [210, 400], h: [520, 980], ridge: 330, shade: 0x4c7fb4 },
+    { r: 1330, dark: 0.75, count: 30, shapes: ['peak', 'peak', 'spire'], w: [120, 240], h: [380, 700], ridge: 290, shade: 0x234a78 },
+    { r: 1120, dark: 0.92, count: 70, shapes: ['pine', 'spire', 'pine'], w: [34, 64], h: [280, 470], ridge: 240 },
+  ] },
+  'map-forest': { shade: 0x040f0a, low: true, rows: [
+    { r: 1560, dark: 0.5, count: 18, shapes: ['peak'], w: [230, 420], h: [480, 900], ridge: 330, shade: 0x2c6650 },
+    { r: 1330, dark: 0.75, count: 84, shapes: ['pine', 'pine', 'round'], w: [50, 90], h: [380, 640], ridge: 300, shade: 0x164634 },
+    { r: 1120, dark: 0.93, count: 116, shapes: ['pine', 'pine', 'pine', 'round'], w: [34, 62], h: [300, 500], ridge: 250 },
+  ] },
+  'map-fire': { shade: 0x080303, glow: 0xff6a1e, low: true, rows: [
+    { r: 1560, dark: 0.6, count: 11, shapes: ['cone', 'cone', 'peak'], w: [280, 480], h: [460, 880], ridge: 300, shade: 0x6a2418 },
+    { r: 1330, dark: 0.78, count: 30, shapes: ['peak', 'spire', 'mesa'], w: [110, 220], h: [360, 640], ridge: 280, shade: 0x40140f },
+    { r: 1120, dark: 0.93, count: 76, shapes: ['spire', 'spire', 'stack'], w: [30, 64], h: [270, 500], ridge: 230 },
+  ] },
+  'map-caves': { shade: 0x06040c, low: true, rows: [
+    { r: 1560, dark: 0.6, count: 18, shapes: ['peak', 'mesa'], w: [260, 460], h: [560, 1000], ridge: 420, shade: 0x3a2e60 },
+    { r: 1330, dark: 0.8, count: 40, shapes: ['spire', 'stack'], w: [70, 150], h: [380, 720], ridge: 300, shade: 0x231b3e },
+    { r: 1120, dark: 0.94, count: 80, shapes: ['spire'], w: [30, 60], h: [260, 480], ridge: 230 },
+    { r: 1240, dark: 0.85, count: 90, shapes: ['spire'], w: [36, 80], h: [300, 620], ridge: 330, shade: 0x1a1430, roof: 1500 },
+  ] },
+  'map-jungle': { shade: 0x06140a, low: true, rows: [
+    { r: 1560, dark: 0.5, count: 13, shapes: ['mesa', 'peak'], w: [240, 420], h: [480, 900], ridge: 340, shade: 0x356a3a },
+    { r: 1330, dark: 0.75, count: 56, shapes: ['round', 'palm'], w: [84, 150], h: [380, 640], ridge: 310, shade: 0x1c4a26 },
+    { r: 1120, dark: 0.93, count: 90, shapes: ['palm', 'palm', 'round'], w: [48, 86], h: [300, 500], ridge: 260 },
+  ] },
 };
 
 const hash = (n: number): number => { const v = Math.sin(n * 91.7 + 13.3) * 43758.5453; return v - Math.floor(v); };
@@ -47,24 +91,33 @@ const NEAREST = 1120;
  * nearer shows in front of it, mist and all; what is farther is lost in the fog anyway and is
  * hidden behind it, so no pale shape of a far thing is cut out of the dark rows.
  */
-export function placeBackdrop(backdrop: THREE.Object3D, x: number, z: number, fogNear: number, fogFar: number): void {
+export function placeBackdrop(backdrop: THREE.Object3D, x: number, z: number, fogNear: number, fogFar: number, eye = 0): void {
   const k = (fogNear + (fogFar - fogNear) * 0.86) / NEAREST;
-  backdrop.position.set(x, 0, z);
+  // A horizon stays at the height of the eye: a car that has climbed far above the floor still has ranges round it,
+  // rising out of the haze below, and is not left looking down on their tops.
+  backdrop.position.set(x, Math.max(0, eye - LEVEL_EYE) * 0.85, z);
   backdrop.scale.setScalar(k);
 }
 
+/** The height of the eye up to which the far rows stand on the floor (u). */
+const LEVEL_EYE = 120;
+
 /** The far scenery of `world`, see-through at its foot and in its farther rows, so it sits on whatever sky is behind it. Its middle belongs where the camera is. */
-export function buildBackdrop(world: GauntletWorldId): THREE.Mesh {
+export function buildBackdrop(world: HorizonId): THREE.Mesh {
   const def = ROWS[world];
-  const shade = rgb(def.shade);
+  const glow: RGB | null = def.glow === undefined ? null : rgb(def.glow);
   const pos: number[] = [], col: number[] = [];
   def.rows.forEach((row, ri) => {
-    // A flat triangle on the row's circle: `u` is along the horizon, `v` is height; it thins out low down, where the floor's haze is.
-    const tri = (u0: number, v0: number, u1: number, v1: number, u2: number, v2: number, k: number): void => {
+    const shade = rgb(row.shade ?? def.shade);
+    // Where a row's foot begins to show and how far up it is whole: lower where the land beside the course is lower.
+    const foot = def.low ? 40 : 110, rise = def.low ? 150 : 240, tall = def.low ? 0.72 : 1;
+    // A flat triangle on the row's circle: `u` is along the horizon, `v` is height; it thins out low down, where the
+    // floor's haze is. A row that hangs from a roof is the same turned over, thinning out towards the roof.
+    const tri = (u0: number, v0: number, u1: number, v1: number, u2: number, v2: number, k: number, lit: RGB | null = null): void => {
       for (const [u, v] of [[u0, v0], [u1, v1], [u2, v2]]) {
-        const a = u / row.r;
-        pos.push(Math.cos(a) * row.r, v, Math.sin(a) * row.r);
-        col.push(shade[0] * k, shade[1] * k, shade[2] * k, row.dark * Math.max(0, Math.min(1, (v - 110) / 240)));
+        const a = u / row.r, c = lit ?? shade;
+        pos.push(Math.cos(a) * row.r, row.roof === undefined ? v : row.roof - v, Math.sin(a) * row.r);
+        col.push(c[0] * k, c[1] * k, c[2] * k, (lit ? 0.9 : row.dark) * Math.max(0, Math.min(1, (v - foot) / rise)));
       }
     };
     const around = Math.PI * 2 * row.r;
@@ -72,13 +125,13 @@ export function buildBackdrop(world: GauntletWorldId): THREE.Mesh {
     const steps = Math.round(around / 40);
     for (let i = 0; i < steps; i++) {
       const u0 = (i / steps) * around, u1 = ((i + 1) / steps) * around;
-      const h0 = row.ridge * (0.6 + hash(ri * 100 + i) * 0.6), h1 = row.ridge * (0.6 + hash(ri * 100 + ((i + 1) % steps)) * 0.6);
+      const h0 = row.ridge * tall * (0.6 + hash(ri * 100 + i) * 0.6), h1 = row.ridge * tall * (0.6 + hash(ri * 100 + ((i + 1) % steps)) * 0.6);
       tri(u0, -4, u1, -4, u1, h1, 1); tri(u0, -4, u1, h1, u0, h0, 1);
     }
     for (let i = 0; i < row.count; i++) {
       const n = ri * 1000 + i;
       const u = ((i + hash(n) * 0.8) / row.count) * around;
-      const w = row.w[0] + hash(n + 1) * (row.w[1] - row.w[0]), h = row.h[0] + hash(n + 2) * (row.h[1] - row.h[0]);
+      const w = row.w[0] + hash(n + 1) * (row.w[1] - row.w[0]), h = (row.h[0] + hash(n + 2) * (row.h[1] - row.h[0])) * tall;
       const shape = row.shapes[Math.floor(hash(n + 3) * row.shapes.length)];
       if (shape === 'peak') {
         const top = u + (hash(n + 4) - 0.5) * w * 0.5;
@@ -90,6 +143,17 @@ export function buildBackdrop(world: GauntletWorldId): THREE.Mesh {
         tri(u - w * 0.14, 0, u + w * 0.14, 0, u, h * 0.3, 0.8);
       } else if (shape === 'round') {
         for (let s = 0; s < 6; s++) { const a0 = (s / 6) * Math.PI, a1 = ((s + 1) / 6) * Math.PI; tri(u, 0, u + Math.cos(a0) * w, Math.sin(a0) * h, u + Math.cos(a1) * w, Math.sin(a1) * h, s < 3 ? 0.92 : 1.06); }
+      } else if (shape === 'spire') {
+        const top = u + (hash(n + 4) - 0.5) * w * 0.8;
+        tri(u - w * 0.55, 0, u + w * 0.1, 0, top, h, 1.12); tri(u + w * 0.1, 0, u + w * 0.55, 0, top, h, 0.88);
+      } else if (shape === 'cone') {
+        // A mountain with its top off, and what is in it shining up out of the hollow.
+        const c = w * 0.2, dip = h - w * 0.16;
+        tri(u - w, 0, u + w * 0.1, 0, u - c, h, 1.1); tri(u + w * 0.1, 0, u + w, 0, u + c, h * 0.97, 0.9); tri(u + w * 0.1, 0, u + c, h * 0.97, u - c, h, 1);
+        if (glow) { tri(u - c, h, u + c, h * 0.97, u, dip, 1, glow); tri(u - c * 0.5, h, u + c * 0.5, h, u, h + w * 0.5, 0.5, glow); }
+      } else if (shape === 'stack') {
+        const lean = (hash(n + 4) - 0.5) * w * 0.4, top = h * (0.84 + hash(n + 5) * 0.16);
+        tri(u - w * 0.7, 0, u + w * 0.7, 0, u + w * 0.5 + lean, top, 0.92); tri(u - w * 0.7, 0, u + w * 0.5 + lean, top, u - w * 0.5 + lean, h, 1.1);
       } else if (shape === 'mesa') {
         tri(u - w, 0, u + w, 0, u + w * 0.8, h, 0.95); tri(u - w, 0, u + w * 0.8, h, u - w * 0.78, h, 1.08);
       } else {

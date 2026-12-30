@@ -3,6 +3,7 @@ import { mix, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, vary, type ChunkLook } from './gauntlet-meadow.ts';
 import type { WoodsLook } from './gauntlet-grove.ts';
+import type { RingsLevel } from '../../core/rings/index.ts';
 
 /**
  * The land beside the course: some way from the line turf rises out of the simulator's floor and
@@ -30,8 +31,63 @@ export interface LandLook {
 /** A point of the course seen from above. */
 export type Plan = readonly [number, number];
 
+/** The levels a level is joined to on the Endless route: the one that ends on its first pad and the one that starts on its last. */
+export interface Beside { before?: RingsLevel; after?: RingsLevel }
+
+/** How many of the next level's stretches of land a level on the Endless route builds with its own. */
+const AHEAD = 5;
+/** How far the land runs straight on past the last ring of a course that nothing is joined to, into the fog, and how far back behind its first (u). */
+const ONWARD = { ahead: 500, behind: 200 };
+
+/** The line a level's land follows, and which of that line's stretches are the level's own to build. */
+export interface Way {
+  line: Plan[];
+  /** The stretch of the level a stretch of the line belongs to, or -1 when another level builds it. */
+  stretchOf: (j: number) => number;
+  /** The joined levels the line runs through. */
+  before: RingsLevel | null; after: RingsLevel | null;
+}
+
+/**
+ * The whole way the land beside `level` has to follow: through the levels joined to it, so that
+ * theirs and its own meet as one country and neither closes over the other's rings, and where no
+ * level is joined, straight on past the pad, so that the land runs out of sight and does not close
+ * round the end of the course.
+ *
+ * A level builds the land on past its last ring and beside the first few stretches of the next
+ * level, so that land is there ahead long before that level is made ready; its own first few are
+ * left to the level before it in the same way.
+ */
+export function wayOf(level: RingsLevel, beside: Beside | null): Way {
+  const rings = level.rings, n = rings.length;
+  const usable = (l: RingsLevel | undefined): RingsLevel | null => (l && l.rings.length > 1 ? l : null);
+  const before = usable(beside?.before), after = usable(beside?.after);
+  const plan = (r: RingsLevel['rings'][number]): Plan => [r.center[0], r.center[2]];
+  const onward = (from: V3, to: V3, far: number): Plan => {
+    const dx = to[0] - from[0], dz = to[2] - from[2], d = Math.hypot(dx, dz);
+    const ux = d > 1 ? dx / d : 0, uz = d > 1 ? dz / d : 1;
+    return [from[0] + ux * far, from[2] + uz * far];
+  };
+  const lead: Plan[] = before ? before.rings.map(plan) : [onward(rings[0].center, level.startPlatform.center, ONWARD.behind)];
+  const tail: Plan[] = after ? after.rings.map(plan) : [onward(rings[n - 1].center, level.endPlatform.center, ONWARD.ahead)];
+  const lent = (l: RingsLevel): number => Math.min(AHEAD, Math.floor((l.rings.length - 1) / 2));
+  const given = before ? lent(level) : 0, taken = after ? lent(after) : 0;
+  return {
+    line: [...lead, ...rings.map(plan), ...tail],
+    stretchOf: (j) => {
+      const k = j - lead.length;
+      if (k < 0) return k === -1 && !before ? 0 : -1;
+      if (k < n - 1) return k < given ? -1 : k;
+      return (after ? k - n < taken : k === n - 1) ? n - 2 : -1;
+    },
+    before, after,
+  };
+}
+
 /** The size of a cell of land. */
 const S = 60;
+/** The fewest cells a piece of land may have: anything smaller is a scrap and is left out. */
+const SCRAP = 12;
 /** The sun's direction on the ground, for the shade under what grows. */
 const SHADE: readonly [number, number] = [-0.55, 0.83];
 
@@ -100,6 +156,28 @@ export function land(
     const lo = Math.min(past[k], past[k + 1], past[k + W], past[k + W + 1]);
     return lo < 0 ? -1 : lo < L.width ? 1 : 0;
   };
+  // A scrap of land cut off from the rest, between two hollows or in the crook of a course, is left out: a few
+  // triangles lying alone on the floor look like a mistake.
+  const keep = new Uint8Array(W * H);
+  {
+    const seen = new Uint8Array(W * H), stack: number[] = [];
+    for (let b = 0; b + 1 < H; b++) for (let a = 0; a + 1 < W; a++) {
+      const first = b * W + a;
+      if (seen[first] || cell(a, b) !== 1) continue;
+      const group: number[] = [];
+      stack.push(first); seen[first] = 1;
+      while (stack.length) {
+        const k = stack.pop()!, ca = k % W, cb = (k - ca) / W;
+        group.push(k);
+        for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const na = ca + da, nb = cb + db, nk = nb * W + na;
+          if (na < 0 || nb < 0 || na + 1 >= W || nb + 1 >= H || seen[nk] || cell(na, nb) !== 1) continue;
+          seen[nk] = 1; stack.push(nk);
+        }
+      }
+      if (group.length >= SCRAP) for (const k of group) keep[k] = 1;
+    }
+  }
   // A corner beside a cell the land's edge runs through is brought back onto that edge and laid on the floor: the land
   // grows out of the floor there, with no step for a shadow to get under.
   const edge = new Uint8Array(W * H);
@@ -120,7 +198,7 @@ export function land(
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
   for (let b = 0; b + 1 < H; b++) for (let a = 0; a + 1 < W; a++) {
     const k = b * W + a;
-    if (cell(a, b) !== 1 || !own(nearest[k])) continue;
+    if (cell(a, b) !== 1 || !keep[k] || !own(nearest[k])) continue;
     const n = (ix0 + a) * 53.1 + (iz0 + b) * 11.3 + seed * 29;
     const k00 = k, k10 = k + 1, k01 = k + W, k11 = k + W + 1;
     const hem = edge[k00] + edge[k10] + edge[k01] + edge[k11] > 0;

@@ -31,8 +31,8 @@ import { DT } from '../../core/physics.ts';
 import { sampleSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { SuspensionView } from '../scene.ts';
 import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
-import { atmosphereAt, worldMixAt, type GauntletWorldId } from './gauntlet-worlds.ts';
-import { buildBackdrop, placeBackdrop } from './gauntlet-backdrop.ts';
+import { atmosphereAt, worldMixAt } from './gauntlet-worlds.ts';
+import { buildBackdrop, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
   GROUND_CLUTTER,
@@ -225,7 +225,7 @@ export class RingsWorld {
   private activeTheme: RingsWorldTheme = RINGS_THEMES.ice;
   /** The Gauntlet's blended sky, fog and ground this frame. */
   /** The far rows on the horizon of each Gauntlet world met so far. */
-  private readonly backdrops = new Map<GauntletWorldId, THREE.Mesh>();
+  private readonly backdrops = new Map<HorizonId, THREE.Mesh>();
   private readonly atmo = { sky: new THREE.Color(), floor: new THREE.Color(), floorEmissive: new THREE.Color(), particle: new THREE.Color(), fogNear: 0, fogFar: 0 };
   /** The run spends boost: the rings show their boost walls. Read from the sim each frame. */
   private boostWalls = false;
@@ -433,14 +433,16 @@ export class RingsWorld {
   }
 
   /**
-   * The Gauntlet's far rows round the car at (`x`, `z`): the world's own, and across the end of a
-   * world's last level the next world's coming up through them. Other maps have none.
+   * The far rows round the car at (`x`, `z`), at the height of an eye at `y`: the map's own, and in
+   * the Gauntlet the world's, with the next world's coming up through them across the end of a
+   * world's last level.
    */
-  private paintHorizon(level: RingsLevel, ringIndex: number, x: number, z: number): void {
-    const mix = level.mapId === 'gauntlet' ? worldMixAt(level.number, ringIndex / Math.max(1, level.rings.length)) : null;
+  private paintHorizon(level: RingsLevel, ringIndex: number, x: number, y: number, z: number): void {
     for (const m of this.backdrops.values()) m.visible = false;
-    if (!mix) return;
-    const show = (id: GauntletWorldId, opacity: number): void => {
+    // The Gauntlet's fog changes along a level; a generated map's is its theme's.
+    const th = themeOf(level);
+    const fogNear = level.mapId === 'gauntlet' ? this.atmo.fogNear : th.fogNear, fogFar = level.mapId === 'gauntlet' ? this.atmo.fogFar : th.fogFar;
+    const show = (id: HorizonId, opacity: number): void => {
       if (opacity < 0.01) return;
       let m = this.backdrops.get(id);
       if (!m) {
@@ -450,8 +452,10 @@ export class RingsWorld {
       }
       m.visible = true;
       (m.material as THREE.MeshBasicMaterial).opacity = opacity;
-      placeBackdrop(m, x, z, this.atmo.fogNear, this.atmo.fogFar);
+      placeBackdrop(m, x, z, fogNear, fogFar, y);
     };
+    if (level.mapId !== 'gauntlet') { show(`map-${level.mapId}`, 1); return; }
+    const mix = worldMixAt(level.number, ringIndex / Math.max(1, level.rings.length));
     show(mix.from.id, mix.to === mix.from ? 1 : 1 - mix.k);
     if (mix.to !== mix.from) show(mix.to.id, mix.k);
   }
@@ -957,7 +961,7 @@ export class RingsWorld {
     const px = sim.prev.pos[0] + (sim.state.pos[0] - sim.prev.pos[0]) * a;
     const py = sim.prev.pos[1] + (sim.state.pos[1] - sim.prev.pos[1]) * a;
     const pz = sim.prev.pos[2] + (sim.state.pos[2] - sim.prev.pos[2]) * a;
-    this.paintHorizon(lvl, sim.ringIndex, px, pz);
+    this.paintHorizon(lvl, sim.ringIndex, px, py, pz);
     const playerPos: Vec3 = [px, py, pz];
 
     // With its wheels in reach of the deck the sim puts the car flat on it; the settle plays the

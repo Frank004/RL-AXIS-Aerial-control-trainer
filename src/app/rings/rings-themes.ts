@@ -3,6 +3,7 @@ import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../
 import { REDWOOD_TOP, worldKit, type PropModel } from './rings-props.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
+import { buildCountry } from './rings-country.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -313,7 +314,7 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside
 
 /** `buildWorldScenery` a piece at a time, for a level made ready over several frames: the Gauntlet's is too much work for one. */
 export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
-  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [() => generatedScenery(level, target)];
+  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [() => generatedScenery(level, target), () => buildCountry(level, target, beside)];
 }
 
 function generatedScenery(level: RingsLevel, target: THREE.Group): void {

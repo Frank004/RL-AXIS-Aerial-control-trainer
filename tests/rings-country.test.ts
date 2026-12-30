@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
+import { buildWorldObstacles, buildWorldScenery } from '../src/app/rings/rings-themes.ts';
+import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
+import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
+
+const MAPS: Exclude<RingsMapId, 'gauntlet'>[] = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'];
+
+/** How near the land and what grows on it may come to the way from ring to ring, seen from above (u). */
+const CLEAR = 90;
+
+function distPlan(x: number, z: number, a: readonly number[], b: readonly number[]): number {
+  const ux = b[0] - a[0], uz = b[2] - a[2];
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[2]) * uz) / (ux * ux + uz * uz || 1)));
+  return Math.hypot(x - a[0] - ux * t, z - a[2] - uz * t);
+}
+
+/** Builds a level's scenery and checks its country: clear of every ring of `levels`, and cheap. */
+function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: RingsLevel; after?: RingsLevel } | null): void {
+  const group = new THREE.Group();
+  buildWorldScenery(level, group, beside);
+  buildWorldObstacles(level, group, []);
+  const land = formMaterial();
+  const rings = levels.flatMap((l) => l.rings);
+  const p = new THREE.Vector3(), m = new THREE.Matrix4();
+  let tris = 0, ground = 0;
+  for (const o of group.children as THREE.Mesh[]) {
+    const geo = o.geometry, pos = geo.getAttribute('position');
+    const count = o instanceof THREE.InstancedMesh ? o.count : 1;
+    tris += ((geo.index ? geo.index.count : pos.count) / 3) * count;
+    if (o.material !== land) continue;
+    if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;
+    for (let k = 0; k < count; k++) {
+      if (o instanceof THREE.InstancedMesh) o.getMatrixAt(k, m); else m.identity();
+      // Of a thing that grows, where it stands; of the ground, a corner in seven.
+      for (let i = 0; i < (o instanceof THREE.InstancedMesh ? 1 : pos.count); i += 7) {
+        if (o instanceof THREE.InstancedMesh) p.setFromMatrixPosition(m); else p.fromBufferAttribute(pos, i);
+        for (let j = 0; j + 1 < rings.length; j++) {
+          expect(distPlan(p.x, p.z, rings[j].center, rings[j + 1].center), `${level.mapId} L${level.number}`).toBeGreaterThan(CLEAR);
+        }
+      }
+    }
+  }
+  expect(ground, `${level.mapId} L${level.number} ground`).toBeGreaterThan(40);
+  expect(tris, `${level.mapId} L${level.number} triangles`).toBeLessThan(90_000);
+  expect(group.children.length, `${level.mapId} L${level.number} draws`).toBeLessThanOrEqual(48);
+}
+
+describe('The country round the generated maps', () => {
+  it('lies round every level, clear of its rings, for little', () => {
+    for (const map of MAPS) for (const level of getRingsCourse(map)) check(level, [level], null);
+  }, 60_000);
+
+  it('follows the levels a level is joined to on Endless and keeps clear of their rings too', () => {
+    for (const map of MAPS) {
+      const course = getEndlessCourse(map);
+      for (const at of [0, 7, 19]) {
+        const joined = [course[at - 1], course[at], course[at + 1]].filter((l) => !!l);
+        check(course[at], joined, { before: course[at - 1], after: course[at + 1] });
+      }
+    }
+  }, 60_000);
+
+  it('has a horizon for every map, which rises with the eye', () => {
+    for (const map of MAPS) {
+      const rows = buildBackdrop(`map-${map}`);
+      expect(rows.geometry.getAttribute('position').count).toBeGreaterThan(600);
+      placeBackdrop(rows, 10, 20, 85, 480, 0);
+      expect(rows.position.toArray()).toEqual([10, 0, 20]);
+      placeBackdrop(rows, 10, 20, 85, 480, 600);
+      expect(rows.position.y).toBeGreaterThan(300);
+    }
+  });
+});

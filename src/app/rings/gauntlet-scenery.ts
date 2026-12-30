@@ -4,23 +4,16 @@ import { sampleSurface } from '../../core/rings/surfaces.ts';
 import type { Vec3 } from '../../core/math.ts';
 import { Form, formMaterial, shadowMesh } from './gauntlet-forms.ts';
 import { gauntletLand, gauntletSet, type Site } from './gauntlet-kit.ts';
-import { land, type Plan } from './gauntlet-land.ts';
+import { land, wayOf, type Beside } from './gauntlet-land.ts';
+
+export type { Beside };
 import { worldAt, type GauntletWorldId } from './gauntlet-worlds.ts';
 
 /** Name of the meshes that are dressing only (far clouds, islets): the first dropped when a machine struggles. */
 export const GAUNTLET_DRESSING = 'ground-clutter';
 
-/** The levels a level is joined to on the Endless route: the one that ends on its first pad and the one that starts on its last. */
-export interface Beside { before?: RingsLevel; after?: RingsLevel }
-
 /** How far from a level's rings its scenery can stand (u): what a joined level has nearer than this is kept clear of. */
 const REACH = 900;
-/** How far the land runs straight on past the last ring of a course that nothing is joined to, into the fog, and how far back behind its first (u). */
-const ONWARD = { ahead: 500, behind: 200 };
-
-/** How many of the next level's stretches of land a level on the Endless route builds with its own. */
-const AHEAD = 5;
-
 /** How far scenery keeps from the line and from every piece, on top of its own size (u). */
 const CLEAR = { line: 14, piece: 12 };
 /** How far the rim of a pad's column keeps from the ways through the rings, beyond their radius (u). */
@@ -69,7 +62,8 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
   const n = rings.length;
   if (n < 2) return [];
   const steps: (() => void)[] = [];
-  const joined = [beside?.before, beside?.after].filter((l): l is RingsLevel => !!l && l.rings.length > 1);
+  const way0 = wayOf(level, beside);
+  const joined = [way0.before, way0.after].filter((l): l is RingsLevel => !!l);
 
   // What scenery must stay away from: each piece and pad as a ball round its middle, and every way from ring to ring.
   // The levels joined to this one count as much as its own, as far out as its scenery reaches.
@@ -90,8 +84,8 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
     for (const p of l.platforms) if (own || within(p.center)) solids.push({ c: [p.center[0], p.surfaceY, p.center[2]], r: Math.hypot(p.halfWidth, p.halfLength) });
     for (let j = 0; j + 1 < l.rings.length; j++) if (own || within(l.rings[j].center) || within(l.rings[j + 1].center)) way(l.rings[j], l.rings[j + 1]);
   }
-  if (beside?.before && joined.includes(beside.before)) way(beside.before.rings[beside.before.rings.length - 1], rings[0]);
-  if (beside?.after && joined.includes(beside.after)) way(rings[n - 1], beside.after.rings[0]);
+  if (way0.before) way(way0.before.rings[way0.before.rings.length - 1], rings[0]);
+  if (way0.after) way(rings[n - 1], way0.after.rings[0]);
 
   const clear = (p: Vec3, radius: number, flat: boolean): boolean => {
     const q: Vec3 = flat ? [p[0], 0, p[2]] : p;
@@ -214,32 +208,7 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
 
   // The land beside the course, a stretch of rings at a time, each stretch in the world it lies in. It is left out of
   // the painted light and throws no shadow on the floor: it grows out of the floor, and what grows on it is placed.
-  //
-  // The land follows the whole way: through the levels joined to this one, so that theirs and this one's meet as one
-  // country and neither closes over the other's rings, and where no level is joined, straight on past the pad, so
-  // that the land runs out of sight and does not close round the end of the course.
-  const plan = (r: RingsLevel['rings'][number]): Plan => [r.center[0], r.center[2]];
-  const onward = (from: Vec3, to: Vec3, far: number): Plan => {
-    const dx = to[0] - from[0], dz = to[2] - from[2], d = Math.hypot(dx, dz);
-    const ux = d > 1 ? dx / d : 0, uz = d > 1 ? dz / d : 1;
-    return [from[0] + ux * far, from[2] + uz * far];
-  };
-  const before = beside?.before && joined.includes(beside.before) ? beside.before : null;
-  const after = beside?.after && joined.includes(beside.after) ? beside.after : null;
-  const lead: Plan[] = before ? before.rings.map(plan) : [onward(rings[0].center, level.startPlatform.center, ONWARD.behind)];
-  const tail: Plan[] = after ? after.rings.map(plan) : [onward(rings[n - 1].center, level.endPlatform.center, ONWARD.ahead)];
-  const line: Plan[] = [...lead, ...rings.map(plan), ...tail];
-  // The stretch of this level a stretch of the line belongs to, or -1. A level builds the land on past its last ring
-  // and beside the first few of the next level's, so that land is there ahead long before that level is made ready;
-  // its own first few are left to the level before it in the same way.
-  const lent = (l: RingsLevel): number => Math.min(AHEAD, Math.floor((l.rings.length - 1) / 2));
-  const given = before ? lent(level) : 0, taken = after ? lent(after) : 0;
-  const stretchOf = (j: number): number => {
-    const k = j - lead.length;
-    if (k < 0) return k === -1 && !before ? 0 : -1;
-    if (k < n - 1) return k < given ? -1 : k;
-    return (after ? k - n < taken : k === n - 1) ? n - 2 : -1;
-  };
+  const { line, stretchOf } = way0;
   const blocks: { x: number; z: number; r: number }[] = [];
   for (const l of [level, ...joined]) {
     for (const p of l.platforms) if (l === level || within(p.center)) blocks.push({ x: p.center[0], z: p.center[2], r: Math.hypot(p.halfWidth, p.halfLength) + 60 });
