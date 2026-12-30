@@ -503,7 +503,8 @@ export class RocketFlightModel implements FlightModel {
     const vT = addScaled3(state.vel, n, -vn);
     const q = qFromUpForward(n, tangentOf(nose, n, vT));
     // As on a pad: the wheels take the face at once, and the pose it was reached in plays out on the springs.
-    recordLanding(state, cameIn, q, Math.max(0, -vn), state.flipActiveTime > 0);
+    // On a face the sticky force pulls the wheels on at once: the tilt closes at the car's top spin, as in a wavedash.
+    recordLanding(state, cameIn, q, Math.max(0, -vn), true);
     state.pos = addScaled3(state.pos, n, FLIGHT.carRestHeight - d);
     state.vel = vT;
     state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];

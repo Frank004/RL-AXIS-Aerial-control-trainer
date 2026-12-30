@@ -24,11 +24,11 @@ const REST = FLIGHT.carRestHeight;
 /** Sizes shared by the pieces, in AXIS units (a car is 4.26 long). */
 const PIECE = {
   /** Distance from the flight line to a wall ridden beside it. */
-  wallOffset: 8,
+  wallOffset: 11,
   wallHeight: 24,
   slabHalfWidth: 13,
   /** How far inside a turning wall's start the flight line enters: the car meets the wall a little further on. */
-  curveMargin: 3,
+  curveMargin: 8,
   curveRadius: 28,
   /** Degrees of wall before the point where the line comes alongside it. */
   curveLead: 20,
@@ -141,7 +141,7 @@ class LevelBuilder {
   /** A slab over the line, to touch with the wheels up. The cursor stays. */
   ceiling(len: number, o: { start?: number; height?: number; halfWidth?: number } = {}): this {
     const start = o.start ?? 0;
-    const height = o.height ?? 7;
+    const height = o.height ?? 12;
     this.surfaces.push({
       kind: 'quad', role: 'ceiling', drivable: true,
       center: this.at(start + len / 2, 0, height),
@@ -318,10 +318,11 @@ function firstContact() {
   b.go(44, -6).ramp(38);
   b.go(40, 18).ring(0.56, 0.3);
   b.go(48, 2).gate(0.6, 'v');
-  b.go(26, -4).floor(34, 14);
-  b.go(16).wall('right', 46).go(46);
-  b.go(36).ring(0.52);
-  b.go(38).curve(80);
+  b.go(34, -4).floor(40, 14);
+  b.go(38, 2);
+  b.wall('right', 42).go(42);
+  b.go(40).ring(0.52);
+  b.go(40).curve(80);
   b.go(52, -5).gate(0.6, 'h');
   b.go(40, -4).ring(0.5);
   return b.build(1, 'g01', 'First Contact', 'Primer Contacto');
@@ -332,22 +333,22 @@ function crossover() {
   const b = new LevelBuilder(46);
   b.go(46, 2).ring(0.54);
   b.go(40);
-  b.wall('left', 70).panel('left', 42);
-  b.wall('right', 76, { start: 70 }).panel('right', 112);
-  b.go(150).shift(6, -2);
-  b.go(48, -2).ring(0.54);
-  b.go(48, 0, 14).ring(0.52);
-  b.go(44, 2, 14).ring(0.52);
-  b.go(30, -2).floor(36, 14);
-  b.go(24, 4);
-  b.ceiling(40).panel('down', 62, 3);
-  b.go(62, -2);
+  b.panel('left', 14, 2).wall('left', 40, { start: 26 });
+  b.panel('right', 68, 7).wall('right', 42, { start: 78 });
+  b.go(124);
+  b.go(44, -2).ring(0.54);
+  b.go(30, 0, 14).ring(0.52);
+  b.go(30, 2, 14).ring(0.52);
+  b.go(30, -2).floor(40, 14);
+  b.go(36, 4);
+  b.ceiling(36, { start: 30 }).panel('down', 80, 3);
+  b.go(80, -2);
   b.go(30, -8).ring(0.5, -0.3);
   b.go(34, -12).ring(0.5, -0.4);
   b.go(34, -10).ramp(34, { radius: 30 });
   b.go(40, 14).ring(0.52, 0.25);
-  b.go(38, -2).curve(-80);
-  b.go(42).gate(0.6, 'v');
+  b.go(40, -2).curve(-80);
+  b.go(44).gate(0.6, 'v');
   b.go(40, -4).ring(0.5);
   return b.build(2, 'g02', 'Crossover', 'Cruce de Muros');
 }

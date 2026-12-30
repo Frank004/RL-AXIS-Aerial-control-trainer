@@ -56,8 +56,8 @@ export const SURFACE = {
    * is square to it, the body when it is not.
    */
   touchDist: 0.9,
-  /** Wheels take the face when the car's up is within this of the face's normal (cos 53°). */
-  attachCos: 0.6,
+  /** Wheels take the face when the car's up is within this of the face's normal (cos 63°). */
+  attachCos: 0.45,
   /** A touch that is not on the wheels bounces: RocketSim `CARWORLD_COLLISION_RESTITUTION`. */
   restitution: 0.3,
   /** Friction of the car's body on the world through a bounce: RocketSim `CARWORLD_COLLISION_FRICTION`. */
