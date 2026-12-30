@@ -48,6 +48,28 @@ export function roughnessMap(): THREE.DataTexture {
   return t;
 }
 
+let flat: THREE.DataTexture | null = null;
+
+/** A single white texel: it leaves a material's roughness as it is. Swapped in for `roughnessMap()`, it needs no other shader. */
+export function flatMap(): THREE.DataTexture {
+  if (flat) return flat;
+  flat = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  flat.needsUpdate = true;
+  return flat;
+}
+
+/**
+ * Give a lit mesh the same shader as the cars' paint: a roughness map, flat unless it has one, and
+ * vertex colours, white unless it has some. Each different set of features is one more shader to
+ * compile, and without a graphics card each of those holds the picture for a quarter of a second.
+ */
+export function sharePaintShader(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>): void {
+  const { geometry: g, material: m } = mesh;
+  if (!g.hasAttribute('color')) g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(g.getAttribute('position').count * 3).fill(255), 3, true));
+  m.vertexColors = true;
+  m.roughnessMap ??= flatMap();
+}
+
 /** A soft dark patch, opaque in the middle and clear at the rim, for the occlusion under the car. */
 export function contactMap(): THREE.DataTexture {
   const n = 64, data = new Uint8Array(n * n * 4);

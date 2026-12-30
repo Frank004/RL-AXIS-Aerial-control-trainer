@@ -17,7 +17,7 @@ import {
   type RingsRoute,
   type RingsSim,
 } from '../../core/rings/index.ts';
-import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
+import { contactMap, flatMap, repeatUv, roughnessMap, sharePaintShader } from '../surface-maps.ts';
 import {
   GROUND_CLUTTER,
   RINGS_THEMES,
@@ -277,6 +277,7 @@ export class RingsWorld {
       plane.rotation.x = -Math.PI / 2;
       plane.position.y = RING_GEOM.waterY;
       plane.renderOrder = FLOOR_ORDER;
+      sharePaintShader(plane);
       this.floorGroup.add(plane);
     } else {
       this.floorMat.color.setHex(th.floorColor);
@@ -306,7 +307,7 @@ export class RingsWorld {
   }
 
   /**
-   * Sheds what is purely decorative: ground clutter, the roughness map on the big surfaces and the
+   * Sheds what is purely decorative: ground clutter, the contact patch, the roughness map on the big surfaces and the
    * extra detail of the near rings. (Scene3D stops the cast shadow at the same point.) Called when dynamic resolution has already
    * fallen to its lowest steps, so a struggling machine spends what it has on the course.
    */
@@ -322,8 +323,7 @@ export class RingsWorld {
   }
 
   private setRoughnessMap(m: THREE.MeshStandardMaterial): void {
-    m.roughnessMap = this.lowDetail ? null : roughnessMap();
-    m.needsUpdate = true;
+    m.roughnessMap = this.lowDetail ? flatMap() : roughnessMap(); // same shader: nothing recompiles in the middle of a run
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
@@ -448,6 +448,7 @@ export class RingsWorld {
       metalness: 0.22,
     });
     const outer = new THREE.Mesh(makeRingGeometry(r.radius, tube, 16, 2), outerMat);
+    sharePaintShader(outer);
 
     const innerMat = new THREE.MeshBasicMaterial({
       color: r.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow,
@@ -483,6 +484,7 @@ export class RingsWorld {
       if (bottomY > RING_GEOM.waterY + 1) {
         const h = bottomY - RING_GEOM.waterY;
         const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, h, 14), pillarMat);
+        sharePaintShader(p);
         p.position.set(r.center[0], RING_GEOM.waterY + h / 2, r.center[2]);
         seg.group.add(p);
         seg.occluders.push({ obj: p, x: r.center[0], z: r.center[2], minY: RING_GEOM.waterY, maxY: bottomY, radius: 1.2 });
@@ -530,7 +532,7 @@ export class RingsWorld {
     guideLine.computeLineDistances();
     seg.group.add(guideLine);
 
-    seg.beaconMesh = new THREE.Mesh(
+    const beacon = new THREE.Mesh(
       new THREE.IcosahedronGeometry(3.8, 2),
       new THREE.MeshStandardMaterial({
         color: th.beacon,
@@ -539,6 +541,8 @@ export class RingsWorld {
         roughness: 0.2,
       }),
     );
+    sharePaintShader(beacon);
+    seg.beaconMesh = beacon;
     seg.beaconMesh.position.set(...level.beaconPos);
 
     seg.beaconHalo = new THREE.Mesh(
@@ -567,13 +571,14 @@ export class RingsWorld {
     const deckMat = new THREE.MeshStandardMaterial({
       color: deckHex,
       roughness: 0.6,
-      roughnessMap: this.lowDetail ? null : roughnessMap(),
+      roughnessMap: this.lowDetail ? flatMap() : roughnessMap(),
       metalness: 0.22,
     });
     const deck = new THREE.Mesh(repeatUv(new THREE.BoxGeometry(w, h, l), w / 12, l / 12), deckMat);
     deck.position.y = -h / 2;
     deck.receiveShadow = true;
     deck.renderOrder = DECK_ORDER;
+    sharePaintShader(deck);
 
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.15, h + 0.06, l + 0.15)),
@@ -614,6 +619,7 @@ export class RingsWorld {
         new THREE.CylinderGeometry(Math.min(w, l) * 0.22, colR, colH, 12),
         new THREE.MeshStandardMaterial({ color: th.padCol, roughness: 0.7, metalness: 0.1 }),
       );
+      sharePaintShader(col);
       col.position.y = -h - colH / 2;
       occluder = { obj: col, x: plat.center[0], z: plat.center[2], minY: RING_GEOM.waterY, maxY: plat.surfaceY - h, radius: colR };
       g.add(col);
@@ -752,7 +758,7 @@ export class RingsWorld {
   private placeContact(q: Quat, x: number, y: number, z: number, deckY: number | null): void {
     const gap = deckY === null ? Infinity : y - deckY;
     const k = 1 - (gap - FLIGHT.carRestHeight) / CONTACT_FADE;
-    this.contact.visible = gap > 0 && k > 0;
+    this.contact.visible = !this.lowDetail && gap > 0 && k > 0;
     if (!this.contact.visible || deckY === null) return;
     const nose = qRotate(q, [0, 0, 1]);
     this.contact.position.set(x, deckY + 0.07, z);

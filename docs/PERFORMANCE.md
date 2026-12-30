@@ -374,3 +374,30 @@ Coste de un frame completo, con `readPixels` para esperar a la GPU, resolución 
 | Jungle | 25,5 | 25,3 |
 
 Con todos los efectos forzados en software, Rings cuesta entre un 8 y un 18 % más que `main`; por eso se apagan ahí. No se ha medido en una gráfica integrada ni en un móvil.
+
+### Arranque sin tarjeta gráfica (rama `fix/graphics-startup`)
+
+La primera versión dibujaba bien en régimen, pero sin GPU se atascaba al abrir el menú y al entrar a Rings. Con WebGL por software cada shader distinto se compila al dibujarse por primera vez y detiene la imagen entre 50 y 270 ms, y los efectos habían añadido variantes. Suma de los primeros dibujos, en ms (una corrida por versión):
+
+| | `main` (`bfbe97b`) | Mejora gráfica | Con el arreglo |
+| --- | --- | --- | --- |
+| Menú | 382–412 | 917 | 353 |
+| Entrar a Rings (Forest) | 383–388 | 817 | 281 |
+
+Qué se cambió:
+
+- **Un solo shader para lo que usa `MeshStandardMaterial`** en coches, suelo, plataformas y aros: todos llevan colores de vértice y mapa de rugosidad, blancos si no tienen (`sharePaintShader`). Al añadir un material iluminado, usa esa función; `tests/graphics.test.ts` lo comprueba en Rings.
+- **Bajar el detalle no recompila:** la rugosidad se cambia por una textura de un píxel en lugar de quitarse.
+- **La sombra entra en los shaders la primera vez que se dibuja,** no antes. Con «Efectos gráficos» apagado desde el inicio no entra.
+- **Con WebGL por software se dibuja en bajo detalle desde el primer frame** (se reconoce por el nombre del renderizador). Ahí el interruptor «Efectos gráficos» no cambia nada: la resolución dinámica ya acababa en ese modo.
+
+Primeros segundos sin tocar la resolución dinámica, versiones intercaladas; mediana de 7 corridas por software y de 5 con GPU (Apple M5 Pro):
+
+| | `main`, software | Arreglo, software | `main`, GPU | Arreglo, GPU |
+| --- | --- | --- | --- | --- |
+| Hasta ver el menú | 675 ms | 732 ms | 154 ms | 196 ms |
+| Peor frame del menú (1,5 s) | 350 ms | 350 ms | 17 ms | 17 ms |
+| Peor frame al entrar a Rings (2,5 s) | 317 ms | 300 ms | 33 ms | 33 ms |
+| Frames de Rings en 2,5 s | 45 | 47 | 149 | 149 |
+
+El menú sigue apareciendo unos 40–60 ms más tarde: es el montaje de los coches, más detallados, una sola vez por carga.
