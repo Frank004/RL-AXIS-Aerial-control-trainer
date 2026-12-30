@@ -89,3 +89,33 @@ export function blendCamera(
     turn: { orbit, look },
   };
 }
+
+/**
+ * The ring camera's pull toward the next ring: a share of the angle to it, capped, at a slow rate.
+ * This game's choice, kept small so the view stays with the car's own direction.
+ */
+export const RING_NUDGE = { share: 0.3, maxYaw: 10, maxPitch: 6, rate: 3 } as const;
+
+const DEG = 180 / Math.PI;
+const clampTo = (v: number, m: number): number => Math.max(-m, Math.min(m, v));
+
+/** How far (degrees) the view should turn from `sight` toward `toRing`. A ring behind the view pulls nothing. */
+export function ringNudgeWanted(sight: readonly [number, number, number], toRing: readonly [number, number, number]): { yaw: number; pitch: number } {
+  const len = Math.hypot(toRing[0], toRing[1], toRing[2]);
+  if (len < 0.5) return { yaw: 0, pitch: 0 };
+  let yawErr = Math.atan2(toRing[0], toRing[2]) - Math.atan2(sight[0], sight[2]);
+  yawErr = Math.atan2(Math.sin(yawErr), Math.cos(yawErr));
+  const ahead = Math.max(0, Math.cos(yawErr));
+  const pitchErr = Math.asin(clampTo(toRing[1] / len, 1)) - Math.asin(clampTo(sight[1], 1));
+  return {
+    yaw: clampTo(yawErr * DEG * RING_NUDGE.share, RING_NUDGE.maxYaw) * ahead,
+    pitch: clampTo(pitchErr * DEG * RING_NUDGE.share, RING_NUDGE.maxPitch) * ahead,
+  };
+}
+
+/** A unit line of sight turned by `yawDeg` (toward +X from +Z) and raised by `pitchDeg`. */
+export function turnSight(sight: readonly [number, number, number], yawDeg: number, pitchDeg: number): [number, number, number] {
+  const yaw = Math.atan2(sight[0], sight[2]) + yawDeg / DEG;
+  const pitch = clampTo(Math.asin(clampTo(sight[1], 1)) + pitchDeg / DEG, Math.PI / 2 - 0.01);
+  return [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+}

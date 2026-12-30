@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook } from '../src/core/rings/camera.ts';
+import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook, RING_NUDGE, ringNudgeWanted, turnSight } from '../src/core/rings/camera.ts';
 import { DEFAULT_TUNING, NEUTRAL_RAW, processInput, steerValue } from '../src/core/input.ts';
 import { decodePrefs, decodeProfile, defaultCamPrefs, defaultPrefs, defaultProfile, isDefaultCam } from '../src/app/store-decode.ts';
 
@@ -111,5 +111,29 @@ describe('the move between the two cameras', () => {
     const first = blendCamera(car, behind, side(0.1), 0.5, { orbit: 0, look: 0 });
     const next = blendCamera(car, behind, side(-0.1), 0.5, first.turn);
     next.pos.forEach((v, i) => expect(v).toBeCloseTo(first.pos[i], 0));
+  });
+});
+
+describe('ring camera pull', () => {
+  it('turns only a little toward a ring off to the side, and never past its cap', () => {
+    const near = ringNudgeWanted([0, 0, 1], [Math.sin(0.2), 0, Math.cos(0.2)]);
+    expect(near.yaw).toBeGreaterThan(0);
+    expect(near.yaw).toBeLessThan(0.2 * (180 / Math.PI) * 0.5);
+    const far = ringNudgeWanted([0, 0, 1], [1, 0, 0.6]);
+    expect(far.yaw).toBeLessThanOrEqual(RING_NUDGE.maxYaw);
+    const up = ringNudgeWanted([0, 0, 1], [0, 5, 1]);
+    expect(up.pitch).toBeGreaterThan(0);
+    expect(up.pitch).toBeLessThanOrEqual(RING_NUDGE.maxPitch);
+  });
+  it('is not pulled by a ring behind the view', () => {
+    const back = ringNudgeWanted([0, 0, 1], [0.3, 0, -1]);
+    expect(back.yaw).toBeCloseTo(0, 6);
+    expect(back.pitch).toBeCloseTo(0, 6);
+  });
+  it('turns a line of sight toward the side it is asked to', () => {
+    const s = turnSight([0, 0, 1], 10, 5);
+    expect(s[0]).toBeGreaterThan(0);
+    expect(s[1]).toBeGreaterThan(0);
+    expect(Math.hypot(s[0], s[1], s[2])).toBeCloseTo(1, 6);
   });
 });

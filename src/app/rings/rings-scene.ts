@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook } from '../../core/rings/camera.ts';
+import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
@@ -132,7 +132,6 @@ const RL_CAM = {
   pitchFollow: 0.14,
   pitchFollowMax: 7,
   swivelRate: 7.5,
-  beaconTurnRate: 8.0,
   /** Seconds to move between the car camera and the ring camera at Transition Speed 1 (this game's choice). */
   transitionSec: 0.6,
   pitchBiasRate: 5.5,
@@ -197,7 +196,8 @@ export class RingsWorld {
   private lastCarPos = new THREE.Vector3();
   private camInit = false;
   private heading = new THREE.Vector3(0, 0, 1);
-  private beaconDir = new THREE.Vector3(0, 0, 1);
+  /** How far the ring camera's view is turned toward the next ring, degrees. */
+  private ringNudge = { yaw: 0, pitch: 0 };
   private pitchBias = 0;
   /** 0 the car camera, 1 the ring camera, and in between while it moves. */
   private camBlend = 0;
@@ -911,9 +911,7 @@ export class RingsWorld {
       const nLen = Math.hypot(nose[0], nose[2]);
       if (nLen > 1e-3) this.heading.set(nose[0] / nLen, 0, nose[2] / nLen);
       else this.heading.set(0, 0, 1);
-      this.beaconDir.subVectors(curRing, carVec);
-      if (this.beaconDir.lengthSq() > 1e-4) this.beaconDir.normalize();
-      else this.beaconDir.copy(this.heading);
+      this.ringNudge = { yaw: 0, pitch: 0 };
       this.pitchBias = 0;
       this.freeLook = { yaw: 0, pitch: 0 };
       this.camInit = true;
@@ -926,25 +924,6 @@ export class RingsWorld {
     const camDistance = cam.distance * RL_SCALE * (1 + (1 - cam.stiffness) * RL_CAM.looseFallBack * Math.min(1, spd / FLIGHT.maxSpeed));
 
     // Both cameras are worked out every frame, so a switch moves between two live ones.
-    // The ring camera: behind the car on the line to the next ring.
-    {
-      const dir = this.tmpDir.subVectors(this.smoothAim, carVec);
-      if (dir.lengthSq() > 0.25) {
-        dir.normalize();
-        this.beaconDir.lerp(dir, 1 - Math.exp(-RL_CAM.beaconTurnRate * dt)).normalize();
-      }
-      this.ringPos.set(
-        carVec.x - this.beaconDir.x * camDistance,
-        Math.max(RING_GEOM.waterY + 2.8, carVec.y - this.beaconDir.y * camDistance * 0.45 + camHeight),
-        carVec.z - this.beaconDir.z * camDistance,
-      );
-      this.ringLook.set(
-        carVec.x + this.beaconDir.x * 10,
-        carVec.y + this.beaconDir.y * 10 + 1.8,
-        carVec.z + this.beaconDir.z * 10,
-      );
-    }
-
     // The car camera.
     {
       const hDir = this.tmpDir;
@@ -1001,6 +980,27 @@ export class RingsWorld {
           if (lift > 0) { this.camPos.y += lift; this.camLook.y += lift; }
         }
       }
+      this.tmpDir.set(sx, sy, sz);
+    }
+
+    // The ring camera: the car camera with its view turned a little toward the next ring. It hints
+    // at where the ring is and never takes the view off where the car is going.
+    {
+      const sight = this.tmpDir;
+      const want = ringNudgeWanted(
+        [sight.x, sight.y, sight.z],
+        [this.smoothAim.x - carVec.x, this.smoothAim.y - carVec.y, this.smoothAim.z - carVec.z],
+      );
+      const k = 1 - Math.exp(-RING_NUDGE.rate * dt);
+      this.ringNudge.yaw += (want.yaw - this.ringNudge.yaw) * k;
+      this.ringNudge.pitch += (want.pitch - this.ringNudge.pitch) * k;
+      const s = turnSight([sight.x, sight.y, sight.z], this.ringNudge.yaw, this.ringNudge.pitch);
+      this.ringPos.set(
+        carVec.x - s[0] * camDistance,
+        Math.max(RING_GEOM.waterY + 2.8, carVec.y + camHeight - s[1] * camDistance),
+        carVec.z - s[2] * camDistance,
+      );
+      this.ringLook.set(this.ringPos.x + s[0] * 10, this.ringPos.y + s[1] * 10, this.ringPos.z + s[2] * 10);
     }
 
     const ring = cameraMode === 'beacon';
