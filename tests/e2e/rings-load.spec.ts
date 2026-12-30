@@ -47,7 +47,7 @@ test.describe('Rings is fetched after the menu', () => {
     for (const route of held) await route.continue();
     await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
     await expect(card).toHaveCount(0);
-    await expect(page.locator('#overlay [data-act="rings-map"]')).toHaveCount(4);
+    await expect(page.locator('#overlay [data-act="rings-map"]')).toHaveCount(7);
     await act(page, 'overlay', 'rings-go').click();
     await expect(page.locator('#hud .rings-hud-top')).toBeVisible();
     await expect(page.locator('#r-level')).toHaveText('1/20');
@@ -105,7 +105,7 @@ test.describe('Rings is fetched after the menu', () => {
     await page.unroute(CHUNK);
     await retry.click();
     await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
-    await expect(page.locator('#overlay [data-act="rings-map"]')).toHaveCount(4);
+    await expect(page.locator('#overlay [data-act="rings-map"]')).toHaveCount(7);
   });
 
   test('a stop while the chunk is on its way: the next start has its own Rings', async ({ page }) => {

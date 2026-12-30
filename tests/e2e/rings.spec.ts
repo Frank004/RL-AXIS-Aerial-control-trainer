@@ -4,7 +4,9 @@ import { frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 import type { Key } from '../helpers/i18n.ts';
 
-const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
+const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'] as const;
+/** The Gauntlet is hand-built and short; the other maps have 20 generated levels. */
+const levelsOf = (map: string) => (map === 'gauntlet' ? 3 : 20);
 
 test.describe('rings', () => {
   test.beforeEach(async ({ page }) => { await openApp(page); });
@@ -13,7 +15,7 @@ test.describe('rings', () => {
     await act(page, 'menu', 'rings').click();
     const overlay = page.locator('#overlay');
     await expect(overlay.locator('h2')).toHaveText(en('rings.title'));
-    await expect(overlay.locator('[data-act="rings-map"]')).toHaveCount(6);
+    await expect(overlay.locator('[data-act="rings-map"]')).toHaveCount(7);
     await expect(act(page, 'overlay', 'rings-map', 'beach')).toHaveAttribute('aria-pressed', 'true');
     await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
 
@@ -97,7 +99,7 @@ test.describe('rings', () => {
     for (const map of MAPS) {
       await startRings(page, map);
       await expect(page.locator('#hud .rings-clock label')).toHaveText(`${en(`rings.map.${map}` as Key)} · ${en('rings.mode.normal')}`);
-      await expect(page.locator('#r-level')).toHaveText('1/20');
+      await expect(page.locator('#r-level')).toHaveText(`1/${levelsOf(map)}`);
       await expect(page.locator('#r-ring')).toHaveText(/^1\/\d+$/);
       await expect(page.locator('#r-deaths')).toHaveText('0');
       await expect(page.locator('#r-time')).toHaveText('00:00.0');

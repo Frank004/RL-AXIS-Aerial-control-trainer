@@ -11,7 +11,9 @@ import type { Key } from '../helpers/i18n.ts';
  * also checks that the resource the flow needs really arrived: a blocked font, image or style
  * does not always raise an error the page can see.
  */
-const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'] as const;
+const MAPS = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'] as const;
+/** The Gauntlet is hand-built and short; the other maps have 20 generated levels. */
+const levelsOf = (map: string) => (map === 'gauntlet' ? 3 : 20);
 const FAMILIES = ['Saira Condensed', 'IBM Plex Sans', 'IBM Plex Mono'];
 
 test.describe('flows under the production headers', () => {
@@ -160,14 +162,14 @@ test.describe('flows under the production headers', () => {
     await expect(page.locator('#h-balltag')).toBeVisible();
   });
 
-  test('rings: the six map pictures load and a run starts on every map', async ({ page }) => {
-    test.setTimeout(240_000); // six worlds built one after another, in software WebGL
+  test('rings: the seven map pictures load and a run starts on every map', async ({ page }) => {
+    test.setTimeout(240_000); // seven worlds built one after another, in software WebGL
     await openApp(page);
     await act(page, 'menu', 'rings').click();
     const shots = page.locator('#overlay [data-act="rings-map"] img');
-    await expect(shots).toHaveCount(6);
+    await expect(shots).toHaveCount(7);
     await expect(async () => {
-      expect(await shots.evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0))).toEqual([true, true, true, true, true, true]);
+      expect(await shots.evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0))).toEqual([true, true, true, true, true, true, true]);
     }).toPass();
     // The accent colour is set from code (style.setProperty), which no style directive restricts.
     expect(await act(page, 'overlay', 'rings-map', 'beach').evaluate((el) => el.style.getPropertyValue('--map-accent'))).not.toBe('');
@@ -177,7 +179,7 @@ test.describe('flows under the production headers', () => {
     for (const map of MAPS) {
       await startRings(page, map);
       await expect(page.locator('#hud .rings-clock label')).toHaveText(`${en(`rings.map.${map}` as Key)} · ${en('rings.mode.normal')}`);
-      await expect(page.locator('#r-level')).toHaveText('1/20');
+      await expect(page.locator('#r-level')).toHaveText(`1/${levelsOf(map)}`);
       await expect(page.locator('#r-banner')).toHaveAttribute('data-kind', 'ready');
       await page.keyboard.press('Escape');
       await expect(page.locator('#overlay h2')).toHaveText(en('pause.title'));

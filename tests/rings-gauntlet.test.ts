@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import { DT } from '../src/core/physics.ts';
+import {
+  FLIGHT,
+  GAUNTLET_LEVELS,
+  RING_GEOM,
+  RingsSim,
+  RocketFlightModel,
+  distToSegment,
+  getEndlessCourse,
+  getRingsCourse,
+  makeFlightState,
+  ringsLevelCount,
+  type FlightInput,
+  type FlightState,
+} from '../src/core/rings/index.ts';
+import type { Vec3 } from '../src/core/math.ts';
+import { gauntletLine } from '../src/core/rings/gauntlet.ts';
+import { hazardHits, hazardPose, hazardReach, type Hazard } from '../src/core/rings/hazards.ts';
+import { dot3, qFromUpForward, sampleSurface, type QuadSurface, type Surface } from '../src/core/rings/surfaces.ts';
+
+const NEUTRAL: FlightInput = { pitch: 0, yaw: 0, roll: 0, steer: 0, stickY: 0, gas: 0, brake: 0, jump: false, boost: 0 };
+const GAS: FlightInput = { ...NEUTRAL, gas: 1 };
+const DEG = 180 / Math.PI;
+
+/** A slab big enough that the car never reaches its edge in a test. */
+function slab(role: QuadSurface['role'], center: Vec3, u: Vec3, v: Vec3, n: Vec3): QuadSurface {
+  return { kind: 'quad', role, center, u, v, n, halfU: 400, halfV: 400, drivable: true };
+}
+
+/** Steps the car alone against `surfaces`; returns the first tick `until` holds, or -1. */
+function run(state: FlightState, input: FlightInput, surfaces: readonly Surface[], ticks: number, until?: (s: FlightState) => boolean): number {
+  const model = new RocketFlightModel();
+  for (let i = 0; i < ticks; i++) {
+    model.step(state, input, [], DT, surfaces);
+    if (until?.(state)) return i;
+  }
+  return -1;
+}
+
+describe('Surfaces: what the car does when it reaches a wall, a ceiling or a ramp', () => {
+  // The wall's driven face looks along +X; the car comes at it from that side.
+  const wall = slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
+
+  it('takes a wall wheels first and keeps driving along it', () => {
+    const car = makeFlightState([3, 100, 0], [-6, 0, 40], qFromUpForward([1, 0, 0], [0, 0, 1]));
+    expect(run(car, GAS, [wall], 120, (s) => s.contact === wall)).toBeGreaterThan(0);
+    expect(car.grounded).toBe(true);
+    run(car, GAS, [wall], 240);
+    // Two seconds later it is still on the wall, at wheel height from it, not sinking into it.
+    expect(car.contact).toBe(wall);
+    expect(car.pos[0]).toBeCloseTo(FLIGHT.carRestHeight, 2);
+    expect(Math.abs(car.vel[0])).toBeLessThan(0.01);
+    expect(car.vel[2]).toBeGreaterThan(40);
+  });
+
+  it('bounces off the same wall when it arrives roof first', () => {
+    const car = makeFlightState([3, 100, 0], [-6, 0, 40], qFromUpForward([-1, 0, 0], [0, 0, 1]));
+    expect(run(car, NEUTRAL, [wall], 120, (s) => s.lastAction === 'bounce')).toBeGreaterThan(0);
+    expect(car.contact).toBeNull();
+    expect(car.grounded).toBe(false);
+    // Thrown back at 0.3 of the speed it came in with, and most of its speed along the wall kept.
+    expect(car.vel[0]).toBeGreaterThan(0);
+    expect(car.vel[0]).toBeLessThan(6 * 0.3 + 0.3);
+    expect(car.vel[2]).toBeGreaterThan(35);
+    // It never ends up behind the face.
+    run(car, NEUTRAL, [wall], 60);
+    expect(car.pos[0]).toBeGreaterThan(0);
+  });
+
+  it('never passes through a slab from behind', () => {
+    const car = makeFlightState([-6, 100, 0], [20, 0, 0], qFromUpForward([0, 1, 0], [1, 0, 0]));
+    run(car, NEUTRAL, [wall], 90);
+    expect(car.contact).toBeNull();
+    expect(car.pos[0]).toBeLessThan(0);
+  });
+
+  it('holds a ceiling for about a quarter of a second, then lets the car drop', () => {
+    const ceiling = slab('ceiling', [0, 100, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0]);
+    const car = makeFlightState([0, 97, 0], [0, 16, 40], qFromUpForward([0, -1, 0], [0, 0, 1]));
+    const on = run(car, GAS, [ceiling], 120, (s) => s.contact === ceiling);
+    expect(on).toBeGreaterThan(0);
+    const off = run(car, GAS, [ceiling], 240, (s) => s.contact === null);
+    // RocketSim: 0.5 g of sticky force against 1 g of weight over 12 UU of suspension travel, 0.27 s.
+    expect((off + 1) * DT).toBeGreaterThan(0.2);
+    expect((off + 1) * DT).toBeLessThan(0.35);
+    run(car, GAS, [ceiling], 60);
+    expect(car.grounded).toBe(false);
+    expect(car.vel[1]).toBeLessThan(0);
+  });
+
+  it('carries the car from the run-in onto the ramp and launches it along the lip', () => {
+    const lvl = getRingsCourse('gauntlet')[0];
+    const ramp = lvl.surfaces.find((s) => s.role === 'ramp')!;
+    const runIn = lvl.surfaces.find((s): s is QuadSurface => s.kind === 'quad' && s.role === 'floor')!;
+    expect(ramp.kind).toBe('arc');
+    const back = -(runIn.halfU - 2);
+    const start: Vec3 = [0, 1, 2].map((i) => runIn.center[i] + runIn.u[i] * back + runIn.n[i] * FLIGHT.carRestHeight) as Vec3;
+    const car = makeFlightState(start, [runIn.u[0] * 50, runIn.u[1] * 50, runIn.u[2] * 50], qFromUpForward(runIn.n, runIn.u), true);
+    car.contact = runIn;
+    const model = new RocketFlightModel();
+    const seen: string[] = ['floor'];
+    for (let i = 0; i < 360 && seen[seen.length - 1] !== 'air'; i++) {
+      model.step(car, GAS, lvl.platforms, DT, lvl.surfaces);
+      const on = car.contact ? car.contact.role : car.grounded ? 'pad' : 'air';
+      if (seen[seen.length - 1] !== on) seen.push(on);
+    }
+    expect(seen).toEqual(['floor', 'ramp', 'air']);
+    const speed = Math.hypot(car.vel[0], car.vel[1], car.vel[2]);
+    const climb = Math.asin(car.vel[1] / speed) * DEG;
+    const lip = (ramp.kind === 'arc' ? ramp.sweep : 0) * DEG;
+    expect(Math.abs(climb - lip)).toBeLessThan(2);
+    expect(speed).toBeGreaterThan(45);
+  });
+});
+
+describe('Hazards: where they are is a function of the clock alone', () => {
+  const course = getRingsCourse('gauntlet');
+  const moving = course.flatMap((l) => l.hazards).filter((h) => h.motion);
+  const still = course.flatMap((l) => l.hazards).filter((h) => !h.motion);
+
+  it('has both kinds in the course', () => {
+    expect(moving.length).toBeGreaterThan(0);
+    expect(still.length).toBeGreaterThan(0);
+    expect(moving.some((h) => h.motion!.kind === 'spin')).toBe(true);
+    expect(moving.some((h) => h.motion!.kind === 'swing')).toBe(true);
+  });
+
+  it('gives the same pose for the same time and stays inside its reach', () => {
+    for (const h of moving) {
+      const reach = hazardReach(h);
+      for (let t = 0; t < 6; t += 0.37) {
+        const a = hazardPose(h, t), b = hazardPose(h, t);
+        expect(a).toEqual(b);
+        expect(Math.hypot(a.center[0] - reach.center[0], a.center[1] - reach.center[1], a.center[2] - reach.center[2])).toBeLessThanOrEqual(reach.radius + 1e-6);
+        expect(Math.hypot(a.u[0], a.u[1], a.u[2])).toBeCloseTo(1, 6);
+        expect(hazardHits(h, t, a.center, RING_GEOM.carRadius)).toBe(true);
+      }
+    }
+  });
+
+  it('brings a swinging saw back to where it was one period later', () => {
+    const saw = moving.find((h) => h.motion!.kind === 'swing')!;
+    const p = saw.motion!.periodSec!;
+    const a = hazardPose(saw, 0.4), b = hazardPose(saw, 0.4 + p);
+    for (let i = 0; i < 3; i++) expect(b.center[i]).toBeCloseTo(a.center[i], 6);
+    // and it does move in between
+    const mid = hazardPose(saw, 0.4 + p / 4);
+    expect(Math.hypot(mid.center[0] - a.center[0], mid.center[1] - a.center[1], mid.center[2] - a.center[2])).toBeGreaterThan(1);
+  });
+
+  it('sends the car back to the pad when it touches one, and restarts the hazard clock', () => {
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
+    const beam: Hazard = sim.currentLevel.hazards[0];
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.phase).toBe('flying');
+    for (let i = 0; i < 30; i++) sim.stepTick({ ...NEUTRAL, gas: 1 });
+    expect(sim.hazardTicks).toBeGreaterThan(0);
+    sim.state.pos = [beam.center[0], beam.center[1], beam.center[2]];
+    sim.state.grounded = false;
+    sim.stepTick(NEUTRAL);
+    expect(sim.lastResetReason).toBe('obstacle');
+    for (let i = 0; i < 600 && sim.phase !== 'ready'; i++) sim.stepTick(NEUTRAL);
+    expect(sim.phase).toBe('ready');
+    expect(sim.hazardTicks).toBe(0);
+  });
+});
+
+describe('Gauntlet: the three hand-built levels', () => {
+  const course = getRingsCourse('gauntlet');
+
+  it('has three levels, each with rings, faces to drive on and hazards', () => {
+    expect(course).toHaveLength(GAUNTLET_LEVELS);
+    expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
+    expect(ringsLevelCount('beach')).toBe(20);
+    course.forEach((lvl, i) => {
+      expect(lvl.number).toBe(i + 1);
+      expect(lvl.mapId).toBe('gauntlet');
+      expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
+      expect(lvl.surfaces.length).toBeGreaterThanOrEqual(4);
+      expect(lvl.hazards.length).toBeGreaterThan(0);
+    });
+    expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
+  });
+
+  it('uses every piece of the vocabulary somewhere in the course', () => {
+    const roles = new Set(course.flatMap((l) => l.surfaces.map((s) => s.role)));
+    for (const role of ['floor', 'wall', 'ceiling', 'panel', 'ramp', 'curve', 'tube']) expect(roles.has(role as Surface['role']), role).toBe(true);
+    const hazards = new Set(course.flatMap((l) => l.hazards.map((h) => h.role)));
+    for (const role of ['beam', 'saw', 'rotor']) expect(hazards.has(role as Hazard['role']), role).toBe(true);
+  });
+
+  it('builds the same course every time', () => {
+    expect(JSON.stringify(getRingsCourse('gauntlet'))).toBe(JSON.stringify(course));
+  });
+
+  it('keeps surfaces as unit, square frames', () => {
+    for (const lvl of course) {
+      for (const s of lvl.surfaces) {
+        if (s.kind === 'quad') {
+          expect(Math.hypot(...s.u)).toBeCloseTo(1, 6);
+          expect(Math.hypot(...s.n)).toBeCloseTo(1, 6);
+          expect(dot3(s.u, s.v)).toBeCloseTo(0, 6);
+          expect(dot3(s.u, s.n)).toBeCloseTo(0, 6);
+        } else {
+          expect(Math.hypot(...s.axis)).toBeCloseTo(1, 6);
+          expect(dot3(s.axis, s.e0)).toBeCloseTo(0, 6);
+          expect(s.radius).toBeGreaterThan(10);
+        }
+      }
+    }
+  });
+
+  it('keeps the written line inside the off-course leash and clear of every slab', () => {
+    for (const lvl of course) {
+      const line = gauntletLine(lvl.number);
+      let ring = 0;
+      let anchor: Vec3 = lvl.spawnPos;
+      for (let i = 1; i < line.length; i++) {
+        // Walk each stretch in steps of about a car length.
+        const a = line[i - 1], b = line[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 4));
+        for (let k = 1; k <= steps; k++) {
+          const p: Vec3 = [a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps, a[2] + (b[2] - a[2]) * k / steps];
+          const tag = `L${lvl.number} at ${p.map((x) => x.toFixed(0)).join(',')}`;
+          if (ring < lvl.rings.length) {
+            const target = lvl.rings[ring].center;
+            expect(distToSegment(p, anchor, target), tag).toBeLessThan(RING_GEOM.offCourseDist - 25);
+            if (Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]) < 1) { anchor = target; ring++; }
+          }
+          // The line never runs inside a slab's thickness, nor crosses one between two steps.
+          const q: Vec3 = [a[0] + (b[0] - a[0]) * (k - 1) / steps, a[1] + (b[1] - a[1]) * (k - 1) / steps, a[2] + (b[2] - a[2]) * (k - 1) / steps];
+          for (const s of lvl.surfaces) {
+            const at = sampleSurface(s, p);
+            if (at.edge !== 0) continue;
+            expect(at.d > 0 || at.d < -1.2, `${tag} inside a ${s.role}`).toBe(true);
+            const before = sampleSurface(s, q);
+            if (before.edge === 0) expect(before.d > 0, `${tag} through a ${s.role}`).toBe(at.d > 0);
+          }
+        }
+      }
+      expect(ring, `L${lvl.number} rings on the line`).toBe(lvl.rings.length);
+    }
+  });
+
+  it('leaves every ring that is not a gate clear of hazards and off the faces', () => {
+    for (const lvl of course) {
+      for (const r of lvl.rings) {
+        const gate = lvl.hazards.some((h) => h.role === 'beam' && Math.hypot(h.center[0] - r.center[0], h.center[1] - r.center[1], h.center[2] - r.center[2]) < 12);
+        for (const h of lvl.hazards) {
+          if (gate && h.role === 'beam') continue;
+          const reach = hazardReach(h);
+          const gap = Math.hypot(r.center[0] - reach.center[0], r.center[1] - reach.center[1], r.center[2] - reach.center[2]) - reach.radius;
+          expect(gap, `L${lvl.number} ring near a ${h.role}`).toBeGreaterThan(8);
+        }
+        for (const s of lvl.surfaces) {
+          const at = sampleSurface(s, r.center);
+          if (at.edge === 0 && s.role !== 'tube') expect(Math.abs(at.d), `L${lvl.number} ring near a ${s.role}`).toBeGreaterThan(8);
+        }
+      }
+    }
+  });
+
+  it('moves surfaces and hazards with their level in Endless', () => {
+    const endless = getEndlessCourse('gauntlet');
+    expect(endless).toHaveLength(course.length);
+    for (let i = 0; i < course.length; i++) {
+      const from = course[i], to = endless[i];
+      expect(to.surfaces).toHaveLength(from.surfaces.length);
+      expect(to.hazards).toHaveLength(from.hazards.length);
+      // A rigid move: every piece keeps its distance to the level's first ring.
+      const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const anchor = (s: Surface) => (s.kind === 'quad' ? s.center : s.origin);
+      from.surfaces.forEach((s, k) => expect(dist(anchor(to.surfaces[k]), to.rings[0].center)).toBeCloseTo(dist(anchor(s), from.rings[0].center), 6));
+      from.hazards.forEach((h, k) => {
+        expect(dist(to.hazards[k].center, to.rings[0].center)).toBeCloseTo(dist(h.center, from.rings[0].center), 6);
+        expect(dist(hazardPose(to.hazards[k], 1.3).center, to.rings[0].center)).toBeCloseTo(dist(hazardPose(h, 1.3).center, from.rings[0].center), 6);
+      });
+    }
+  });
+});
