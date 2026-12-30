@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
-import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, ropePoint, worldKit, type PropModel, type RopeSpan } from './rings-props.ts';
+import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, TRUNK_HEAD, ropePoint, worldKit, type PropModel, type RopeSpan } from './rings-props.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 import { buildCountry } from './rings-country.ts';
@@ -345,7 +345,7 @@ function addHangers(all: readonly { top: readonly number[]; radius: number; yaw:
  * from the rim of the rings' way, how far off the floor, and how near the course in plan the middle of a rope
  * is for it to count as one that crosses over it: those are strung first, they are the ones a player flies under.
  */
-export const ROPE = { near: 60, far: 240, step: 90, each: 3, most: 44, clear: 8, floor: 40, over: 70 };
+export const ROPE = { near: 60, far: 240, step: 90, each: 3, most: 38, clear: 8, floor: 40, over: 70 };
 export const ROPES = 'ropes';
 
 function dist3Segment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
@@ -512,7 +512,7 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
       x: ob.base[0],
       z: ob.base[2],
       minY: ob.hanging ? ob.base[1] - ob.height * 1.05 : ob.base[1],
-      maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
+      maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : level.mapId === 'jungle' ? TRUNK_HEAD.top : 1.04),
       radius: ob.baseRadius * (forest || ob.hanging ? 1.45 : level.mapId === 'jungle' ? TRUNK_CROWN : 1.15),
     });
   });

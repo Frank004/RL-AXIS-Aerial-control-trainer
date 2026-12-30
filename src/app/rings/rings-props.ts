@@ -1068,25 +1068,42 @@ function tropicalLeaf(s: Soup, x: number, y: number, z: number, ang: number, len
   s.sheet(midC, tip, midR, dark);
 }
 
-/** Flat-crowned low-poly umbrella jungle tree (inspired by stylized low-poly jungle cliffs). */
-function umbrellaTree(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, seed: number): void {
-  const leanX = (r() - 0.5) * rad * 0.45, leanZ = (r() - 0.5) * rad * 0.45;
-  const mid: V3 = [x + leanX * 0.5, y + h * 0.48, z + leanZ * 0.5];
-  const top: V3 = [x + leanX, y + h * 0.84, z + leanZ];
-  frustum(s, [x, y - 0.02, z], mid, rad * 0.18, rad * 0.12, 6, JUNGLE.barkDark);
-  frustum(s, mid, top, rad * 0.12, rad * 0.08, 5, JUNGLE.bark);
-  // Broad flat-faceted layered canopy pads
-  for (let i = 0; i < 3; i++) {
-    const ang = (i / 3) * 6.28 + r() * 1.1;
-    const out = i === 0 ? 0 : rad * (0.38 + r() * 0.18);
-    const cr = rad * (i === 0 ? 0.72 : 0.48 + r() * 0.12);
-    const cy = top[1] + (i === 0 ? 0.04 : -0.02 + r() * 0.06);
-    const cx = top[0] + Math.cos(ang) * out, cz = top[2] + Math.sin(ang) * out;
-    if (i > 0) frustum(s, mid, [cx, cy - 0.04, cz], rad * 0.06, rad * 0.035, 4, JUNGLE.bark);
-    const tone = mix(JUNGLE.leafMid, JUNGLE.leafSun, r() * 0.8);
-    blob(s, [cx, cy, cz], [cr, cr * 0.34, cr], i === 0 ? 1 : 0, seed + i * 11, 0.16,
-      (ny) => mix(JUNGLE.leafDeep, mix(tone, JUNGLE.leafGold, 0.35), ny * 0.5 + 0.5));
+/**
+ * A broad jungle tree: a leaning trunk that forks into limbs, a clump of leaves on the end of each
+ * and one over the middle, so the crown is a heap of foliage with its branches showing under it.
+ * `rich` is the tree seen alone: more limbs, a finer top, and lianas let down from the crown.
+ */
+function canopyTree(s: Soup, r: () => number, x: number, y: number, z: number, h: number, rad: number, seed: number, rich: boolean): void {
+  const leanX = (r() - 0.5) * rad * 0.35, leanZ = (r() - 0.5) * rad * 0.35;
+  const knee: V3 = [x + leanX * 0.7, y + h * 0.26, z + leanZ * 0.7];
+  const fork: V3 = [x + leanX, y + h * 0.5, z + leanZ];
+  const half = mix(JUNGLE.barkDark, JUNGLE.bark, 0.5);
+  frustum(s, [x, y - 0.02, z], knee, rad * 0.2, rad * 0.14, 6, (k) => (k % 2 ? JUNGLE.barkDark : half));
+  frustum(s, knee, fork, rad * 0.14, rad * 0.11, 6, (k) => (k % 2 ? JUNGLE.bark : half));
+  const clump = (c: V3, cr: number, detail: 0 | 1, n: number): void => {
+    const tone = mix(mix(JUNGLE.leafMid, JUNGLE.leafSun, r() * 0.9), JUNGLE.leafGold, 0.22);
+    blob(s, c, [cr, cr * 0.52, cr], detail, seed + n * 11, 0.2, (ny) => (ny < -0.25 ? JUNGLE.leafDeep : mix(JUNGLE.leafDeep, tone, ny * 0.5 + 0.5)));
+  };
+  const limbs = rich ? 5 : 3;
+  for (let i = 0; i < limbs; i++) {
+    const ang = (i / limbs) * 6.28 + r() * 0.7;
+    const out = rad * (0.5 + r() * 0.16), up = h * (0.16 + r() * 0.08);
+    const tip: V3 = [fork[0] + Math.cos(ang) * out, fork[1] + up, fork[2] + Math.sin(ang) * out];
+    frustum(s, fork, tip, rad * 0.075, rad * 0.04, 4, i % 2 ? JUNGLE.bark : JUNGLE.barkDark);
+    const cr = rad * (0.36 + r() * 0.1);
+    clump([tip[0], tip[1] + cr * 0.3, tip[2]], cr, 0, i + 1);
+    if (rich && i % 2 === 0) {
+      // A liana let down from under the clump, with a leaf where it ends.
+      const lx = tip[0] + Math.cos(ang + 1.2) * cr * 0.4, lz = tip[2] + Math.sin(ang + 1.2) * cr * 0.4;
+      const midY = tip[1] - h * (0.16 + r() * 0.06), endY = midY - h * (0.12 + r() * 0.1);
+      const bend: V3 = [lx + (r() - 0.5) * rad * 0.08, midY, lz + (r() - 0.5) * rad * 0.08];
+      frustum(s, [lx, tip[1], lz], bend, rad * 0.02, rad * 0.016, 3, JUNGLE.vineDark);
+      frustum(s, bend, [lx, endY, lz], rad * 0.016, rad * 0.01, 3, JUNGLE.vine);
+      tropicalLeaf(s, lx, endY + 0.01, lz, ang, rad * 0.17, rad * 0.06, 0.06, JUNGLE.leafSun);
+      tropicalLeaf(s, bend[0], bend[1], bend[2], ang + 2.4, rad * 0.15, rad * 0.055, 0.05, JUNGLE.leafMid);
+    }
   }
+  clump([fork[0], fork[1] + h * 0.3, fork[2]], rad * (rich ? 0.56 : 0.5), rich ? 1 : 0, 0);
 }
 
 /** Hanging vine curtain descending from y = 0 down to y = -1 (overhead jungle canopy + leafy creepers). */
@@ -1205,20 +1222,34 @@ function jungleCliffBluff(seed: number): THREE.BufferGeometry {
     seed, radii: ringRadii(5, 0.72), segs: 10, peaks, lobe: 0.25, rough: 0.18,
     color: (y, ny, _rad, _ang, rnd) => (ny > 0.72 && y > 0.14 ? mix(JUNGLE.leafDeep, JUNGLE.leafMid, rnd) : mix(JUNGLE.rockDark, JUNGLE.rock, ny * 0.7 + rnd * 0.3)),
   });
-  umbrellaTree(s, r, -0.1, surface(-0.1, 0.04) * 0.86, 0.04, 0.44, 0.36, seed + 5);
-  umbrellaTree(s, r, 0.38, surface(0.38, -0.22) * 0.86, -0.22, 0.36, 0.28, seed + 17);
+  canopyTree(s, r, -0.1, surface(-0.1, 0.04) * 0.86, 0.04, 0.44, 0.36, seed + 5, false);
+  canopyTree(s, r, 0.38, surface(0.38, -0.22) * 0.86, -0.22, 0.36, 0.28, seed + 17, false);
   return s.build();
 }
 
+/**
+ * The jungle's big tree, standing on its own: a low mound of moss, the thin tall fins of root a
+ * rainforest tree stands on, the broad crown with its lianas, and ferns at its foot.
+ */
 function buttressTree(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
-  frustum(s, [0, 0, 0], [0, 0.02, 0], 0.92, 0.86, 9, JUNGLE.leafDeep, { capTop: JUNGLE.leafMid, radii: outline(r, 9, 0.14) });
-  // Sprawling buttress roots radiating from the trunk base (inspired by Image 9)
+  const moss = mix(JUNGLE.leafDeep, JUNGLE.barkDark, 0.35);
+  frustum(s, [0, 0, 0], [0, 0.07, 0], 0.86, 0.42, 9, (k) => mix(moss, JUNGLE.leafDeep, (k % 3) * 0.4), { capTop: mix(JUNGLE.leafDeep, JUNGLE.leafMid, 0.3), radii: outline(r, 9, 0.16) });
   for (let i = 0; i < 5; i++) {
-    const ang = (i / 5) * 6.28 + r() * 0.4;
-    frustum(s, [Math.cos(ang) * 0.08, 0.28, Math.sin(ang) * 0.08], [Math.cos(ang) * 0.56, 0.01, Math.sin(ang) * 0.56], 0.09, 0.045, 4, JUNGLE.barkDark);
+    const ang = (i / 5) * 6.28 + r() * 0.5, c = Math.cos(ang), n = Math.sin(ang), reach = 0.44 + r() * 0.12;
+    const top: V3 = [c * 0.09, 0.3 + r() * 0.08, n * 0.09], foot: V3 = [c * reach, 0.04, n * reach];
+    const left: V3 = [c * 0.1 - n * 0.1, 0.05, n * 0.1 + c * 0.1], right: V3 = [c * 0.1 + n * 0.1, 0.05, n * 0.1 - c * 0.1];
+    const under: V3 = [c * 0.2, -0.1, n * 0.2];
+    s.tri(top, left, foot, JUNGLE.bark, under);
+    s.tri(top, foot, right, JUNGLE.barkDark, under);
   }
-  umbrellaTree(s, r, 0, 0.02, 0, 0.96, 0.64, seed);
+  canopyTree(s, r, 0, 0.04, 0, 0.94, 0.66, seed, true);
+  for (let f = 0; f < 2; f++) {
+    const at = 1.3 + f * 2.7 + r(), fx = Math.cos(at) * 0.58, fz = Math.sin(at) * 0.58;
+    for (let i = 0; i < 5; i++) {
+      tropicalLeaf(s, fx, 0.05, fz, (i / 5) * 6.28 + r() * 0.5, 0.2 + r() * 0.08, 0.06, -(0.07 + r() * 0.06), i % 2 ? JUNGLE.leafSun : JUNGLE.leafMid);
+    }
+  }
   return s.build();
 }
 
@@ -1246,8 +1277,8 @@ function jungleScatter(seed: number): THREE.BufferGeometry {
 }
 
 /**
- * A stem that hangs: a tube whose rings lie flat at each height. These models are stretched many
- * times taller than wide, so a ring set square to the stem's own run would come out sheared.
+ * A stem that hangs or climbs: a tube whose rings lie flat at each height. These models are stretched
+ * many times taller than wide, so a ring set square to the stem's own run would come out sheared.
  */
 function hangingStem(s: Soup, at: (y: number) => [number, number], girth: (y: number) => number, levels: readonly number[], n: number, color: (k: number, lvl: number) => RGB): void {
   const rows: V3[][] = levels.map((y, i) => {
@@ -1271,8 +1302,8 @@ function hangingStem(s: Soup, at: (y: number) => [number, number], girth: (y: nu
       else { s.tri(down[k], down[k1], up[k], color(k * 2, i), ref); s.tri(up[k], down[k1], up[k1], color(k * 2 + 1, i), ref); }
     }
   }
-  const end = levels[levels.length - 1], last = rows[rows.length - 1], [ex, ez] = at(end);
-  for (let k = 0; k < n; k++) s.tri(last[k], last[(k + 1) % n], [ex, end - 0.012, ez], color(k, levels.length), [ex, end + 0.05, ez]);
+  const end = levels[levels.length - 1], last = rows[rows.length - 1], [ex, ez] = at(end), on = end > levels[0] ? 1 : -1;
+  for (let k = 0; k < n; k++) s.tri(last[k], last[(k + 1) % n], [ex, end + on * 0.012, ez], color(k, levels.length), [ex, end - on * 0.05, ez]);
 }
 
 /**
@@ -1397,26 +1428,70 @@ function jungleRopes(spans: readonly RopeSpan[]): THREE.BufferGeometry {
 }
 
 /** Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone. */
-/** How far from its axis the jungle trunk's crown reaches, in trunk radii: the redwood's reach. */
+/** How far from the axis what grows on the jungle trunk beside its solid part may reach, in trunk radii: the redwood's reach. */
 export const TRUNK_CROWN = 1.45;
+/**
+ * The head of the trunk, over its solid top: how high it goes (in trunk heights), how far out at its
+ * widest (in trunk radii), and how fast it may widen with height from TRUNK_CROWN at the trunk's top.
+ * It opens upwards like a vase, so what is wide is also high above where the course passes.
+ */
+export const TRUNK_HEAD = { top: 1.32, reach: 2.8, widen: 13.5 };
+/** How far from the axis the trunk's head may reach at height `y` (trunk heights). */
+export function trunkReach(y: number): number {
+  return y <= 1 ? TRUNK_CROWN : Math.min(TRUNK_HEAD.reach, TRUNK_CROWN + (y - 1) * TRUNK_HEAD.widen);
+}
 
+/**
+ * Floor-anchored jungle trunk hazard (y = 0..1) matching the collision cone: one of the tall trees
+ * of a rainforest. A straight trunk on root fins, a short branch or two on the way up, then limbs
+ * that fan upwards from its top and hold a round crown of leaf clumps. Only the trunk is solid.
+ */
 function jungleTrunkSpire(seed: number): THREE.BufferGeometry {
   const s = new Soup(), r = rng(seed);
   const top = lathe(s, r, [0, 0.18, 0.38, 0.6, 0.82, 1], 7, 0.08, (y, k) =>
     mix(JUNGLE.barkDark, JUNGLE.bark, y * 0.45 + (k % 2) * 0.25));
   closeTop(s, top, [0, 1.02, 0], JUNGLE.bark);
-  // A crown on the broken top: fronds that arch out and droop, and shorter ones that stand over them, so the trunk
-  // is a tree and not a post. Only the trunk is solid, so the crown keeps within TRUNK_CROWN of the axis.
-  blob(s, [0, 1.02, 0], [0.5, 0.035, 0.5], 0, seed + 5, 0.2, (ny) => mix(JUNGLE.leafDeep, JUNGLE.leafMid, ny * 0.5 + 0.5));
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * 6.28 + r() * 0.4;
-    const from = 0.16, len = TRUNK_CROWN - from - r() * 0.2;
-    tropicalLeaf(s, Math.cos(ang) * from, 1.02, Math.sin(ang) * from, ang, len, 0.4, 0.035 + r() * 0.025, i % 3 === 0 ? JUNGLE.leafSun : i % 3 === 1 ? JUNGLE.leafMid : JUNGLE.leafDeep);
+  let clumps = 0;
+  /** A round clump of leaves: sunlit and yellowing on top, deep green underneath. */
+  const clump = (x: number, y: number, z: number, wide: number, tall: number, detail: 0 | 1): void => {
+    const tone = mix(mix(JUNGLE.leafMid, JUNGLE.leafSun, 0.4 + r() * 0.6), JUNGLE.leafGold, 0.15 + r() * 0.3);
+    blob(s, [x, y, z], [wide, tall, wide], detail, seed + ++clumps * 7, 0.18, (ny) => (ny < -0.2 ? JUNGLE.leafDeep : mix(JUNGLE.leafDeep, tone, ny * 0.5 + 0.5)));
+  };
+  const bark = (k: number, lvl: number): RGB => mix(JUNGLE.barkDark, JUNGLE.bark, ((k + lvl) % 3) * 0.3);
+  // Root fins the trunk stands on.
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * 6.28 + r() * 0.5, c = Math.cos(ang), n = Math.sin(ang), reach = TRUNK_CROWN - 0.05 - r() * 0.2;
+    const up: V3 = [c * 0.8, 0.07 + r() * 0.04, n * 0.8], foot: V3 = [c * reach, 0.002, n * reach];
+    const left: V3 = [c * 0.92 - n * 0.24, 0.002, n * 0.92 + c * 0.24], right: V3 = [c * 0.92 + n * 0.24, 0.002, n * 0.92 - c * 0.24];
+    s.tri(up, left, foot, JUNGLE.bark, [c * 0.9, -0.05, n * 0.9]);
+    s.tri(up, foot, right, JUNGLE.barkDark, [c * 0.9, -0.05, n * 0.9]);
   }
-  for (let i = 0; i < 5; i++) {
-    const ang = (i / 5) * 6.28 + 0.6 + r() * 0.5;
-    tropicalLeaf(s, 0, 1.025, 0, ang, 0.8 + r() * 0.2, 0.3, -0.012, i % 2 ? JUNGLE.leafSun : JUNGLE.leafMid);
+  // A short branch or two off the side of the trunk, a small clump on each.
+  for (let i = 0; i < 2; i++) {
+    const y0 = 0.52 + i * 0.2 + r() * 0.05, ang = seed + i * 2.6 + r() * 0.6, rise = 0.04;
+    const from = (1 - 0.85 * y0) * 0.8, to = 0.98;
+    const at = (y: number): [number, number] => {
+      const d = from + (to - from) * ((y - y0) / rise) ** 0.8;
+      return [Math.cos(ang) * d, Math.sin(ang) * d];
+    };
+    hangingStem(s, at, (y) => 0.13 - 0.07 * ((y - y0) / rise), [0, 0.35, 0.7, 1].map((f) => y0 + f * rise), 4, bark);
+    clump(Math.cos(ang) * to, y0 + rise + 0.008, Math.sin(ang) * to, 0.38, 0.016, 0);
   }
+  // The head: limbs that fan up and out from the top of the trunk, a clump on the end of each,
+  // smaller ones between them and one over the middle, heaped into one round crown.
+  const LIMBS = 6;
+  for (let i = 0; i < LIMBS; i++) {
+    const y0 = 0.86, y1 = 1.12 + r() * 0.06, ang = 0.4 + (i / LIMBS) * 6.28 + r() * 0.4, out = 1.2 + r() * 0.35;
+    const at = (y: number): [number, number] => {
+      const d = out * ((y - y0) / (y1 - y0)) ** 1.15;
+      return [Math.cos(ang) * d, Math.sin(ang) * d];
+    };
+    hangingStem(s, at, (y) => 0.16 - 0.1 * ((y - y0) / (y1 - y0)), [0, 0.3, 0.62, 1].map((f) => y0 + f * (y1 - y0)), 4, bark);
+    clump(Math.cos(ang) * out, y1 + 0.026, Math.sin(ang) * out, 0.8, 0.05, 0);
+    if (i % 2 === 0) clump(Math.cos(ang + 0.52) * out * 0.55, y1 + 0.05, Math.sin(ang + 0.52) * out * 0.55, 0.7, 0.045, 0);
+  }
+  hangingStem(s, (y) => [(y - 0.9) * 0.4, 0], (y) => 0.15 - 0.3 * (y - 0.9), [0.9, 1.02, 1.12, 1.2], 4, bark);
+  clump(0.1, 1.235, 0, 1.15, 0.062, 1);
   return s.build();
 }
 

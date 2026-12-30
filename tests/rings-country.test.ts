@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
 import { HANGER, ROPES, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
-import { TRUNK_CROWN, worldKit } from '../src/app/rings/rings-props.ts';
+import { TRUNK_CROWN, TRUNK_HEAD, trunkReach, worldKit } from '../src/app/rings/rings-props.ts';
 import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
 
@@ -94,16 +94,27 @@ describe('The country round the generated maps', () => {
   }, 60_000);
 
   it('keeps what is not solid on a solid model within reach of its shape', () => {
-    // The jungle's trunk is solid and its crown is not; the hanging braid is solid as a cone and its leaves are not.
+    // The jungle's trunk is solid and its branches are not: short beside the solid part, wider only over its top.
+    // The hanging braid is solid as a cone and its leaves are not.
     const kit = worldKit('jungle');
-    for (const [models, reach] of [[kit.obstacles, TRUNK_CROWN], [kit.hangingObstacles ?? [], TRUNK_CROWN]] as const) {
-      for (const geo of models) {
-        const pos = geo.getAttribute('position');
-        let far = 0;
-        for (let i = 0; i < pos.count; i++) far = Math.max(far, Math.hypot(pos.getX(i), pos.getZ(i)));
-        expect(far).toBeLessThanOrEqual(reach + 0.02);
-        expect(far).toBeGreaterThan(0.9);
+    const reach = (geo: THREE.BufferGeometry, part: (y: number) => boolean): number => {
+      const pos = geo.getAttribute('position');
+      let far = 0;
+      for (let i = 0; i < pos.count; i++) if (part(pos.getY(i))) far = Math.max(far, Math.hypot(pos.getX(i), pos.getZ(i)));
+      return far;
+    };
+    for (const geo of kit.obstacles) {
+      const pos = geo.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        expect(Math.hypot(pos.getX(i), pos.getZ(i)), `at height ${pos.getY(i)}`).toBeLessThanOrEqual(trunkReach(pos.getY(i)) + 0.02);
       }
+      expect(reach(geo, (y) => y > 1)).toBeGreaterThan(2);
+      geo.computeBoundingBox();
+      expect(geo.boundingBox!.max.y).toBeLessThanOrEqual(TRUNK_HEAD.top);
+    }
+    for (const geo of kit.hangingObstacles ?? []) {
+      expect(reach(geo, () => true)).toBeLessThanOrEqual(TRUNK_CROWN + 0.02);
+      expect(reach(geo, () => true)).toBeGreaterThan(0.9);
     }
   });
 
