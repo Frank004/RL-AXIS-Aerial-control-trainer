@@ -242,6 +242,27 @@ describe('Coming down tilted: the car tips onto its wheels before it is on the g
     expect(down.action).toBe('jump');
   });
 
+  it('a front flip started too close to the ground hits its nose and throws the car up; closer still it is a wavedash', () => {
+    const flip = (gap: number, pitch: number) => {
+      const model = new RocketFlightModel();
+      const s = makeFlightState([0, REST_Y + gap * RL_SCALE, 0], [0, -300 * RL_SCALE, 500 * RL_SCALE], qFromPYR(pitch, 0, 0), false);
+      s.jumped = true; s.flipTimer = 1;
+      let t = 0, top = 0;
+      while (!s.grounded && t < 400) {
+        model.step(s, { ...NEUTRAL, pitch: -1, jump: t === 0 }, [WIDE], DT);
+        t++;
+        if (t > 12) top = Math.max(top, (s.pos[1] - REST_Y) / RL_SCALE);
+      }
+      return { sec: t * DT, top };
+    };
+    // RocketSim, 50 UU up and level: thrown 110 UU over rest and down after 1.39 s. The reference
+    // footage does it twice (at 6.7 and 33.4 s). Before, the car landed flat after 0.15 s.
+    const tumble = flip(50, 0);
+    expect(tumble.top).toBeGreaterThan(70);
+    expect(Math.abs(tumble.sec - 1.39)).toBeLessThan(0.25);
+    expect(flip(22, 20).sec).toBeLessThan(0.2);
+  });
+
   it('a wheel on the deck takes the air control away, as `_UpdateAirTorque` does', () => {
     const roll = (input: FlightInput) => {
       const model = new RocketFlightModel();
