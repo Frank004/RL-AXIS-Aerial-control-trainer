@@ -314,12 +314,12 @@ class LevelBuilder {
    * A flat slab on a slope, `len` long over the ground and `rise` higher (or lower) at its far end:
    * a straight ramp to launch from, or one to land on and roll down. The cursor moves to its far end.
    */
-  slope(len: number, rise: number, halfWidth: number = PIECE.slabHalfWidth): this {
+  slope(len: number, rise: number, halfWidth = 14): this {
     const run = Math.hypot(len, rise);
     const f = this.f;
     const u = norm3(addScaled3([f[0] * len, 0, f[2] * len], UP, rise));
     const n = norm3(addScaled3([-f[0] * rise, 0, -f[2] * rise], UP, len));
-    const lead = 6;
+    const lead = 10;
     this.surfaces.push({
       kind: 'quad', role: 'floor', drivable: true,
       center: addScaled3(addScaled3(this.p, u, run / 2 - lead / 2), n, -REST),
@@ -456,15 +456,21 @@ class LevelBuilder {
  * behaves the same wherever it is used; a level picks five of them. A run that begins with a ramp
  * starts from the pad the run before it ends on, so it is never a level's first.
  */
-type Run = (b: LevelBuilder, s: number) => void;
+type Run = ((b: LevelBuilder, s: number) => void) & { /** Share of the level's sweep this run takes: less where there is something to thread. */ sweep?: number };
+const gentle = (run: Run, sweep: number): Run => Object.assign(run, { sweep });
 const G = SPACE.ring;
 /** A ring larger than the level's, to catch the car after a piece or a launch. */
 const big = (s: number, k = 1.5): number => Math.min(0.86, s * k);
 
 /** `dy.length` rings in a chain, each `G` on from the last: the height steps and the turns given. */
 function chainOf(b: LevelBuilder, s: number, dy: readonly number[], turns: readonly number[] = []): void {
-  dy.forEach((d, i) => b.go(G, d, turns[i] ?? 0).ring(s));
+  // A ring on a climb or a dive tips to face it.
+  dy.forEach((d, i) => b.go(G, d, turns[i] ?? 0).ring(s, (d / G) * 0.7));
 }
+
+/** How much higher and deeper a chain goes as the course goes on: 1 on level 1, 1.6 on level 20. */
+const lift = (s: number): number => 1 + ((0.58 - s) / 0.22) * 0.6;
+const times = (v: readonly number[], k: number): number[] => v.map((x) => x * k);
 
 const RUN = {
   /** A chain that weaves a little. */
@@ -474,17 +480,26 @@ const RUN = {
   zigzag: (hand: 1 | -1 = 1): Run => (b, s) => chainOf(b, s, [2, 2, 1, 1, 0, 0, -1, -1], [11, -22, 22, -22, 22, -22, 22, -11].map((t) => t * hand)),
 
   /** A chain that climbs all the way. */
-  climb: (): Run => (b, s) => chainOf(b, s, [6, 9, 11, 11, 9, 6, 2, 0]),
+  climb: (): Run => (b, s) => chainOf(b, s, times([6, 9, 11, 11, 9, 6, 2, 0], lift(s))),
+
+  /** Up high turning one way, over the top and down in a dive turning the other. */
+  peak: (hand: 1 | -1 = 1): Run => (b, s) => chainOf(b, s, times([12, 16, 14, 6, -8, -16, -16, -8], lift(s)), times([14, 14, 14, 0, -14, -14, -14, 0], hand)),
+
+  /** An S that climbs through its first bend and dives through its second. */
+  bank: (hand: 1 | -1 = 1): Run => (b, s) => chainOf(b, s, times([8, 11, 11, 5, -5, -11, -11, -8], lift(s)), times([16, 16, 16, 16, -16, -16, -16, -16], hand)),
+
+  /** A short climb and then a long steep dive that pulls out at the end. */
+  plunge: (): Run => (b, s) => chainOf(b, s, times([10, 12, 8, -16, -22, -22, -8, 6], lift(s)), [0, -12, 12, 0, 12, -12, 0, 0]),
 
   /** A chain that dives all the way. */
-  dive: (): Run => (b, s) => chainOf(b, s, [-2, -8, -11, -11, -9, -6, -2, 0]),
+  dive: (): Run => (b, s) => chainOf(b, s, times([-2, -8, -11, -11, -9, -6, -2, 0], lift(s))),
 
   /** A chain that rises and falls twice. */
-  wave: (): Run => (b, s) => chainOf(b, s, [9, 9, -9, -9, 9, 9, -9, -9]),
+  wave: (): Run => (b, s) => chainOf(b, s, times([10, 10, -10, -10, 10, 10, -10, -10], lift(s)), [12, 0, -12, 0, -12, 0, 12, 0]),
 
   /** A chain whose rings start large and get smaller one by one. */
   shrink: (): Run => (b, s) => {
-    for (let i = 0; i < 8; i++) b.go(G, i < 4 ? 2 : -2, i % 2 ? 8 : -8).ring(Math.min(0.86, s * (1.35 - i * 0.08)));
+    for (let i = 0; i < 8; i++) b.go(G, i < 4 ? 2 : -2, i % 2 ? 8 : -8).ring(Math.min(0.86, s * (1.4 - i * 0.07)));
   },
 
   /** Off a curved ramp: a large ring far out where the car flies with no input, then a chain. */
@@ -586,13 +601,60 @@ const RUN = {
     chainOf(b, s, [-2, -6, -6, -4, -2, 0]);
   },
 
-  /** An arched ceiling, long enough to ride. */
-  ceiling: (): Run => (b, s) => {
-    chainOf(b, s, [1, 2]);
-    b.go(SPACE.before, 3);
-    b.arch(110).go(110, 0, 0, false);
-    b.go(SPACE.after, -4).ring(big(s, 1.2));
-    chainOf(b, s, [-2, -2, -1, 0, 0]);
+  /** A ramp that throws the car up to an arched ceiling, and a slope to come down onto after it. */
+  archRide: (): Run => (b, s) => {
+    b.ramp(40, { runIn: 30 });
+    b.fly(44).ringArc(big(s));
+    // High enough over the launch that a car coming off the ramp flies up to it instead of into its edge.
+    b.arch(120, { clear: 16, radius: 150 }).go(120, 0, 0, false);
+    b.go(SPACE.before + 24, -17);
+    b.slope(56, -16);
+    b.go(SPACE.before + 20, -6).ring(s, -0.15);
+    chainOf(b, s, [0, 2, 2, 0, -1, -1]);
+  },
+
+  /** A ramp, a wall that curves over into a ceiling, and a slope to land on. */
+  rampCove: (side: Side): Run => (b, s) => {
+    b.ramp(30);
+    b.fly(56).ringArc(big(s));
+    b.go(G * 0.7, -4).ring(s);
+    b.go(SPACE.before);
+    b.cove(side, 100).go(100, 0, 0, false);
+    b.go(SPACE.before + 24, -17);
+    b.slope(56, -16);
+    b.go(SPACE.before + 20, -6).ring(s, -0.15);
+    chainOf(b, s, [0, 2, 1, 0, -1]);
+  },
+
+  /** Four pieces in a row: a ramp, a leaning wall on each side, and a slope to land on. */
+  wallRun: (first: Side): Run => (b, s) => {
+    const other: Side = first === 'right' ? 'left' : 'right';
+    b.ramp(30);
+    b.fly(56).ringArc(big(s));
+    b.go(60, -4);
+    b.wall(first, 80, { lean: 20 }).go(80, 0, 0, false);
+    b.go(70).ring(big(s, 1.3));
+    b.go(SPACE.before);
+    b.wall(other, 80, { lean: 20 }).go(80, 0, 0, false);
+    b.go(SPACE.before + 30, -19);
+    b.slope(56, -16);
+    b.go(SPACE.before + 20, -6).ring(s, -0.15);
+    chainOf(b, s, [0, 2, 1, 0, -1]);
+  },
+
+  /** Three straight ramps one after another, each landed on from the one before: a staircase. */
+  steps: (): Run => (b, s) => {
+    b.go(G, 1).ring(s);
+    b.go(SPACE.before + 10, -4);
+    b.slope(40, 10);
+    for (let i = 0; i < 2; i++) {
+      b.fly(50).ringArc(big(s, 1.3));
+      b.fly(26);
+      b.go(SPACE.before, -3);
+      b.slope(40, i ? 14 : 10);
+    }
+    b.fly(56).ringArc(big(s));
+    chainOf(b, s, [-6, -4, -2, 0]);
   },
 
   /** A flat ceiling tipped to one side: a touch, not a ride. */
@@ -622,15 +684,6 @@ const RUN = {
       b.go(SPACE.after * 0.7).ring(s);
       chainOf(b, s, [1, 0, -1]);
     }
-  },
-
-  /** A wall that curves over the line into a ceiling. */
-  cove: (side: Side): Run => (b, s) => {
-    chainOf(b, s, [1, 1]);
-    b.go(SPACE.before + 4);
-    b.cove(side, 100).go(100, 0, 0, false);
-    b.go(SPACE.after).ring(big(s, 1.2));
-    chainOf(b, s, [1, 0, -1, -1, -1]);
   },
 
   /** Rings wound round the line, then a very large one to come out through. */
@@ -674,20 +727,20 @@ const RUN = {
 
   /** Four small rings dead straight and far apart, then a very large one. */
   needle: (): Run => (b, s) => {
-    for (let i = 0; i < 4; i++) b.go(110).ring(s * 0.85);
+    for (let i = 0; i < 4; i++) b.go(110).ring(s * 0.9);
     b.go(110).ring(big(s, 1.7));
     chainOf(b, s, [1, 0, -1]);
   },
 
   /** Panels that leave one way past, each between two rings. */
-  blockers: (): Run => (b, s) => {
+  blockers: (): Run => gentle((b, s) => {
     for (const way of ['left', 'down', 'right', 'up'] as const) {
       b.go(G).ring(s);
       // Straight to the panel, so the way past it is where its arrow says.
       b.go(60, 0, 0, false).panel(way, 0, 6);
       b.go(60).ring(s);
     }
-  },
+  }, 0.3),
 
   /** Saws swinging over two pads. */
   saws: (periodSec = 3.4): Run => (b, s) => {
@@ -701,9 +754,9 @@ const RUN = {
   },
 
   /** Rings with beams across them, upright then level. */
-  gates: (): Run => (b, s) => {
+  gates: (): Run => gentle((b, s) => {
     for (let i = 0; i < 8; i++) b.go(G + 8, i < 4 ? 1 : -1).gate(Math.max(s, 0.5), i % 2 ? 'h' : 'v');
-  },
+  }, 0.4),
 } as const;
 
 /**
@@ -726,31 +779,31 @@ const RISES: readonly (readonly number[])[] = [
 
 /** The course: what each level is called and the five runs it is made of. */
 const LEVELS: readonly { en: string; es: string; runs: readonly Run[] }[] = [
-  // Learn: one piece at a time.
-  { en: 'First Contact', es: 'Primer Contacto', runs: [RUN.weave(), RUN.ramp(30), RUN.wall('right'), RUN.ramp(34, 10), RUN.wall('left')] },
-  { en: 'Rise and Fall', es: 'Sube y Baja', runs: [RUN.climb(), RUN.slopeUp(), RUN.wall('left'), RUN.landing(), RUN.ramp(32)] },
-  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [RUN.zigzag(), RUN.catch(30), RUN.wall('right'), RUN.wave(), RUN.landing()] },
-  { en: 'First Turn', es: 'Primer Giro', runs: [RUN.weave(-1), RUN.curve(-45), RUN.ramp(32, 10), RUN.curve(45), RUN.dive()] },
-  // Surfaces: two pieces to a level.
-  { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [RUN.curve(-60), RUN.wallPair('left'), RUN.curve(60), RUN.catch(34), RUN.sChain()] },
-  { en: 'Over the Top', es: 'Por Encima', runs: [RUN.climb(), RUN.quarter(), RUN.zigzag(-1), RUN.quarter(true), RUN.landing()] },
-  { en: 'Leaning Walls', es: 'Muros Inclinados', runs: [RUN.wall('right', 30), RUN.rampWall('left'), RUN.wave(), RUN.wallPair('right', 30), RUN.quarter()] },
-  { en: 'Under the Arch', es: 'Bajo el Arco', runs: [RUN.shrink(), RUN.ceiling(), RUN.wall('right', 25), RUN.dive(), RUN.catch(36)] },
+  // Learn: one piece at a time, and chains that already climb, dive and turn.
+  { en: 'First Contact', es: 'Primer Contacto', runs: [RUN.weave(), RUN.ramp(30), RUN.wall('right'), RUN.peak(), RUN.wall('left')] },
+  { en: 'Rise and Fall', es: 'Sube y Baja', runs: [RUN.climb(), RUN.slopeUp(), RUN.bank(), RUN.landing(), RUN.ramp(32, 10)] },
+  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [RUN.zigzag(), RUN.catch(30), RUN.wall('right'), RUN.wave(), RUN.rampWall('left')] },
+  { en: 'First Turn', es: 'Primer Giro', runs: [RUN.peak(-1), RUN.curve(-45), RUN.ramp(32, 10), RUN.curve(45), RUN.plunge()] },
+  // Surfaces: pieces start to follow one another.
+  { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [RUN.curve(-60), RUN.wallPair('left'), RUN.bank(-1), RUN.catch(34), RUN.sChain()] },
+  { en: 'Over the Top', es: 'Por Encima', runs: [RUN.climb(), RUN.quarter(), RUN.zigzag(-1), RUN.archRide(), RUN.landing()] },
+  { en: 'Leaning Walls', es: 'Muros Inclinados', runs: [RUN.wall('right', 30), RUN.rampWall('left'), RUN.plunge(), RUN.wallRun('right'), RUN.quarter()] },
+  { en: 'Under the Arch', es: 'Bajo el Arco', runs: [RUN.shrink(), RUN.archRide(), RUN.wallPair('right', 25), RUN.steps(), RUN.catch(36)] },
   // Orientation.
-  { en: 'Long Climb', es: 'Subida Larga', runs: [RUN.slopeUp(), RUN.quarter(true), RUN.climb(), RUN.curve(-60), RUN.landing()] },
-  { en: 'Tunnel', es: 'Túnel', runs: [RUN.zigzag(), RUN.tunnel(), RUN.curve(60), RUN.rampWall('right'), RUN.ceiling()] },
-  { en: 'Corkscrew', es: 'Sacacorchos', runs: [RUN.corkscrew(), RUN.angled(20), RUN.quarter(), RUN.corkscrew(-1), RUN.wall('left', 35)] },
-  { en: 'Wall to Roof', es: 'Del Muro al Techo', runs: [RUN.cove('right'), RUN.sChain(), RUN.cove('left'), RUN.tunnel(), RUN.wave()] },
-  // Chains.
-  { en: 'Double Ramp', es: 'Doble Rampa', runs: [RUN.shrink(), RUN.double(), RUN.curve(-60), RUN.rampWall('left'), RUN.cove('left')] },
-  { en: 'Chains', es: 'Cadenas', runs: [RUN.sChain(), RUN.cove('right'), RUN.angled(-20), RUN.wallPair('left', 20), RUN.ceiling()] },
-  { en: 'Column', es: 'Columna', runs: [RUN.corkscrew(), RUN.column(), RUN.dive(), RUN.tunnel(), RUN.needle()] },
-  { en: 'Blockers', es: 'Bloqueos', runs: [RUN.blockers(), RUN.saws(4), RUN.gates(), RUN.curve(60), RUN.double()] },
+  { en: 'Long Climb', es: 'Subida Larga', runs: [RUN.slopeUp(), RUN.quarter(true), RUN.peak(), RUN.steps(), RUN.landing()] },
+  { en: 'Tunnel', es: 'Túnel', runs: [RUN.zigzag(), RUN.tunnel(), RUN.curve(60), RUN.wallRun('left'), RUN.archRide()] },
+  { en: 'Corkscrew', es: 'Sacacorchos', runs: [RUN.corkscrew(), RUN.angled(20), RUN.quarter(), RUN.steps(), RUN.rampCove('left')] },
+  { en: 'Wall to Roof', es: 'Del Muro al Techo', runs: [RUN.bank(), RUN.rampCove('right'), RUN.sChain(), RUN.archRide(), RUN.wallRun('right')] },
+  // Chains: three and four pieces in a row.
+  { en: 'Double Ramp', es: 'Doble Rampa', runs: [RUN.shrink(), RUN.double(), RUN.curve(-60), RUN.steps(), RUN.rampCove('left')] },
+  { en: 'Chains', es: 'Cadenas', runs: [RUN.climb(), RUN.wallRun('right'), RUN.sChain(), RUN.archRide(), RUN.rampCove('right')] },
+  { en: 'Column', es: 'Columna', runs: [RUN.corkscrew(), RUN.column(), RUN.plunge(), RUN.tunnel(), RUN.needle()] },
+  { en: 'Blockers', es: 'Bloqueos', runs: [RUN.blockers(), RUN.saws(4), RUN.gates(), RUN.wallRun('right'), RUN.double()] },
   // Mastery.
-  { en: 'The Drop', es: 'La Caída', runs: [RUN.climb(), RUN.column(), RUN.drop(), RUN.cove('right'), RUN.corkscrew(-1)] },
-  { en: 'Needle', es: 'Aguja', runs: [RUN.wall('right', 30), RUN.needle(), RUN.ceiling(), RUN.zigzag(-1), RUN.sChain(-1)] },
-  { en: 'Clockwork', es: 'Relojería', runs: [RUN.tunnel(true), RUN.saws(3), RUN.gates(), RUN.blockers(), RUN.cove('left')] },
-  { en: 'Gauntlet', es: 'El Desafío', runs: [RUN.corkscrew(), RUN.column(), RUN.tunnel(true), RUN.saws(2.8), RUN.needle()] },
+  { en: 'The Drop', es: 'La Caída', runs: [RUN.peak(), RUN.column(), RUN.drop(), RUN.rampCove('right'), RUN.steps()] },
+  { en: 'Needle', es: 'Aguja', runs: [RUN.needle(), RUN.wallRun('right'), RUN.archRide(), RUN.zigzag(-1), RUN.sChain(-1)] },
+  { en: 'Clockwork', es: 'Relojería', runs: [RUN.tunnel(true), RUN.saws(3), RUN.gates(), RUN.steps(), RUN.rampCove('left')] },
+  { en: 'Gauntlet', es: 'El Desafío', runs: [RUN.corkscrew(-1), RUN.column(), RUN.drop(), RUN.saws(2.8), RUN.wallRun('right')] },
 ];
 
 /** Ring size by level: large at the start of the course, about two thirds of that at its end. */
@@ -772,9 +825,11 @@ function composed(number: number) {
   const sweeps = SWEEPS[(number - 1) % SWEEPS.length], rises = RISES[(number - 1) % RISES.length];
   const write = (startY: number, bias = 0) => {
     const b = new LevelBuilder(startY, bias);
+    // A straight stretch off the start pad, to take off along before the first run begins to turn.
+    b.go(50, 4, 0, false);
     spec.runs.forEach((run, i) => {
       const m = measure(run, s);
-      b.steer = (sweeps[i] * amp - m.turn) / m.free;
+      b.steer = (sweeps[i] * amp * (run.sweep ?? 1) - m.turn) / m.free;
       b.climb = (rises[i] * amp) / m.free;
       run(b, s);
       b.steer = 0;
