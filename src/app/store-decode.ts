@@ -14,6 +14,7 @@ import { GUIDE_MODES, LEVELS, type GuideMode, type Level, type RoundResult } fro
 import { ENDLESS_BOARD_SIZE, ENDLESS_LIVES, ENDLESS_LIVES_OPTIONS, type BoardEntry } from '../core/endless.ts';
 import { TIMER_SECONDS } from '../core/rounds.ts';
 import { RINGS_CAMERAS, RINGS_MAPS, RINGS_MODES, RINGS_ROUTES, type RingsCamera, type RingsMapId, type RingsMode, type RingsRoute } from '../core/rings/constants.ts';
+import { RING_CAM_MODES, type RingCamMode } from '../core/rings/camera.ts';
 import type { RollSet } from '../core/guide.ts';
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
@@ -30,6 +31,10 @@ export interface Profile {
   tuning: InputTuning;
   /** Stick magnitude threshold that turns a 2nd jump into a directional flip/dodge (0.1..0.95, RL default 0.5). */
   dodgeDeadzone: number;
+  /** Rings ground steering, apart from the aerial sensitivity. */
+  steeringSensitivity: number;
+  /** Right-stick travel ignored by the Rings free look. */
+  freeLookDeadzone: number;
   axisX: number; axisY: number;
   pad: Record<ActionId, PadBinding>;
   keys: Record<ActionId, string | null>;
@@ -39,6 +44,8 @@ export function defaultProfile(): Profile {
     version: PROFILE_VERSION,
     tuning: { ...DEFAULT_TUNING },
     dodgeDeadzone: 0.5,
+    steeringSensitivity: 1,
+    freeLookDeadzone: 0.1,
     axisX: 0, axisY: 1,
     // Standard RL-friendly mapping (every action remappable in Settings › Controls):
     // 2=X/□, 1=B/○, 4=LB/L1, 5=RB/R1 (boost), 7=RT/R2 (gas), 6=LT/L2 (brake), 0=A/✕ (jump), 9=Menu, 3=Y/△.
@@ -104,9 +111,14 @@ export interface Prefs {
   camHeight: number;
   camAngle: number;
   camStiffness: number;
+  camSwivel: number;
+  camTransition: number;
+  camInvertSwivel: boolean;
+  /** The ring camera button switches it, or holds it on. */
+  ringCamMode: RingCamMode;
 }
 /** The Rings camera settings: Rocket League's ranges and its factory values. */
-export const CAM_KEYS = ['camFov', 'camDistance', 'camHeight', 'camAngle', 'camStiffness'] as const;
+export const CAM_KEYS = ['camFov', 'camDistance', 'camHeight', 'camAngle', 'camStiffness', 'camSwivel', 'camTransition'] as const;
 export type CamKey = (typeof CAM_KEYS)[number];
 export const CAM_LIMITS: Record<CamKey, { min: number; max: number; step: number; def: number }> = {
   /** Field of view, degrees across the screen. */
@@ -119,7 +131,22 @@ export const CAM_LIMITS: Record<CamKey, { min: number; max: number; step: number
   camAngle: { min: -15, max: 0, step: 1, def: -3 },
   /** 0 lets the camera fall back as the car speeds up, 1 holds it at its distance. */
   camStiffness: { min: 0, max: 1, step: 0.05, def: 0 },
+  /** How fast the free look swings. */
+  camSwivel: { min: 1, max: 10, step: 0.1, def: 2.5 },
+  /** How fast the view moves between the car camera and the ring camera. */
+  camTransition: { min: 1, max: 2, step: 0.1, def: 1 },
 };
+/** Every camera setting at its factory value: the "Default" camera preset. */
+export const defaultCamPrefs = () => ({
+  ...(Object.fromEntries(CAM_KEYS.map((k) => [k, CAM_LIMITS[k].def])) as Record<CamKey, number>),
+  camInvertSwivel: false,
+  ringCamMode: 'toggle' as RingCamMode,
+});
+/** Whether every camera setting is at its factory value; otherwise the preset reads "Custom". */
+export function isDefaultCam(p: Prefs): boolean {
+  const d = defaultCamPrefs();
+  return (Object.keys(d) as (keyof typeof d)[]).every((k) => p[k] === d[k]);
+}
 /** Ball skins: the classic white ball, or a flag on every hexagon. */
 export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
 export type BallSkin = (typeof BALL_SKINS)[number];
@@ -134,7 +161,7 @@ export const defaultPrefs = (): Prefs => ({
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
   rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', showHitbox: false, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
-  camFov: CAM_LIMITS.camFov.def, camDistance: CAM_LIMITS.camDistance.def, camHeight: CAM_LIMITS.camHeight.def, camAngle: CAM_LIMITS.camAngle.def, camStiffness: CAM_LIMITS.camStiffness.def,
+  ...defaultCamPrefs(),
 });
 
 export interface RecordEntry { score: number; date: string; seed: number }
@@ -158,6 +185,7 @@ export const LIMITS = {
   sensitivity: { min: 0.5, max: 5 },
   deadzone: { min: 0, max: 0.5 },
   dodgeDeadzone: { min: 0.1, max: 0.95 },
+  freeLookDeadzone: { min: 0, max: 0.5 },
   /** Settings number boxes. */
   briefDelaySec: { min: 0.5, max: 5 },
   practiceArrivalSec: { min: 1, max: 10 },
@@ -251,6 +279,10 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     camHeight: ranged(get(raw, 'camHeight'), CAM_LIMITS.camHeight, d.camHeight),
     camAngle: ranged(get(raw, 'camAngle'), CAM_LIMITS.camAngle, d.camAngle),
     camStiffness: ranged(get(raw, 'camStiffness'), CAM_LIMITS.camStiffness, d.camStiffness),
+    camSwivel: ranged(get(raw, 'camSwivel'), CAM_LIMITS.camSwivel, d.camSwivel),
+    camTransition: ranged(get(raw, 'camTransition'), CAM_LIMITS.camTransition, d.camTransition),
+    camInvertSwivel: bool(get(raw, 'camInvertSwivel'), d.camInvertSwivel),
+    ringCamMode: pick(RING_CAM_MODES, get(raw, 'ringCamMode'), d.ringCamMode),
   };
 }
 
@@ -302,6 +334,8 @@ export function decodeProfile(raw: unknown): Profile {
     version: PROFILE_VERSION,
     tuning,
     dodgeDeadzone: ranged(get(raw, 'dodgeDeadzone'), LIMITS.dodgeDeadzone, d.dodgeDeadzone),
+    steeringSensitivity: ranged(get(raw, 'steeringSensitivity'), LIMITS.sensitivity, d.steeringSensitivity),
+    freeLookDeadzone: ranged(get(raw, 'freeLookDeadzone'), LIMITS.freeLookDeadzone, d.freeLookDeadzone),
     axisX: isIndex(axisX, LIMITS.padIndex) ? axisX : d.axisX,
     axisY: isIndex(axisY, LIMITS.padIndex) ? axisY : d.axisY,
     pad, keys,

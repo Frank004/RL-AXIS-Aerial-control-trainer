@@ -29,6 +29,8 @@ export interface FlightState {
   contact: Surface | null;
   /** Distance of the pivot from `contact`'s face: the resting height, more while the car falls away from it. */
   contactDist: number;
+  /** The face the car last ran off the end of: its lip does not hit the car on the way out. */
+  leftFace: Surface | null;
   /** Speed (u/s) at which the car is falling away from `contact`'s face. */
   contactVn: number;
   /** True if the current airborne phase began with a 1st jump (false if drove off ledge = unlimited flip). */
@@ -126,6 +128,7 @@ export function makeFlightState(
     wheels: 0,
     contact: null,
     contactDist: FLIGHT.carRestHeight,
+    leftFace: null,
     contactVn: 0,
     jumped: false,
     jumpHolding: false,
@@ -160,6 +163,7 @@ export function cloneFlightState(s: FlightState): FlightState {
     wheels: s.wheels,
     contact: s.contact,
     contactDist: s.contactDist,
+    leftFace: s.leftFace,
     contactVn: s.contactVn,
     jumped: s.jumped,
     jumpHolding: s.jumpHolding,
@@ -424,6 +428,7 @@ export class RocketFlightModel implements FlightModel {
       state.jumpHolding = false;
       state.hasFlip = true;
       state.flipTimer = Infinity;
+      state.leftFace = at.edge > 0 ? surface : null;
       // A face that carries straight on (a ramp after its run-in, a pad after a ramp) takes the wheels at once.
       if (at.edge > 0) this.carryOn(state, surface, platforms, surfaces);
       return;
@@ -492,7 +497,12 @@ export class RocketFlightModel implements FlightModel {
     const back = SURFACE.thickness + SURFACE.touchDist;
     for (const s of surfaces) {
       const sm = sampleSurface(s, state.pos);
-      if (sm.edge > SURFACE.touchDist || sm.d >= CAR_REACH || sm.d <= -back) continue;
+      if (sm.edge > SURFACE.touchDist || sm.d >= CAR_REACH || sm.d <= -back) {
+        if (s === state.leftFace) state.leftFace = null;
+        continue;
+      }
+      // Just off the end of the face it was driving on, the car is flying on from it, not hitting it.
+      if (s === state.leftFace && sm.edge > 0) continue;
       const vn = dot3(state.vel, sm.n);
       // Which face the car came at: where it was a tick ago.
       const front = sampleSurface(s, prevPos).d > -SURFACE.thickness / 2;

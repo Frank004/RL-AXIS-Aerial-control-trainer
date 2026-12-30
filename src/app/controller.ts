@@ -1,4 +1,5 @@
 import { applyDeadzone, NEUTRAL_RAW, TRIGGER_DEADZONE, type RawInput } from '../core/input.ts';
+import { freeLookAxis } from '../core/rings/camera.ts';
 import { store, ACTIONS, SHARED_ACTIONS, type ActionId, type PadBinding } from './store.ts';
 import { Scope } from './lifecycle.ts';
 
@@ -226,6 +227,22 @@ class Controller {
   /** True once per press. */
   took(a: Edge): boolean { return this.edges.delete(a); }
   flushEdges() { this.edges.clear(); }
+
+  /** Down right now: the ring camera button (Triangle / Y) or its key. `took` only gives the press. */
+  held(_a: 'ringsCam'): boolean {
+    return !!this.pad()?.buttons[3]?.pressed || this.keys.has('KeyC');
+  }
+
+  /**
+   * The stick free to look around with, raw and up +: the one that is not the flight stick. Right,
+   * unless pitch and yaw use it. Only a standard pad: elsewhere axes 2 and 3 may be triggers.
+   */
+  freeLookStick(): { x: number; y: number } {
+    const p = this.pad();
+    const first = freeLookAxis(store.profile.axisX, store.profile.axisY);
+    if (!p || p.mapping !== 'standard' || first === null) return { x: 0, y: 0 };
+    return { x: p.axes[first] ?? 0, y: -(p.axes[first + 1] ?? 0) };
+  }
 
   /**
    * Poll Rings-specific driving & flight bindings (`gas`, `brake`, `jump`, `boost`) directly

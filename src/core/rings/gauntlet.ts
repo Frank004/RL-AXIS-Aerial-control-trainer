@@ -314,62 +314,62 @@ class LevelBuilder {
 /** Level 1: each surface on its own. A launch ramp, a gate, a wall to ride, a wall that turns the car. */
 function firstContact() {
   const b = new LevelBuilder(34);
-  b.go(46, 2).ring(0.56);
-  b.go(44, -6).ramp(38);
-  b.go(40, 18).ring(0.56, 0.3);
-  b.go(48, 2).gate(0.6, 'v');
-  b.go(34, -4).floor(40, 14);
-  b.go(38, 2);
+  b.go(60, 2).ring(0.56);
+  b.go(64, -6).ramp(38);
+  b.go(60, 22).ring(0.56, 0.3);
+  b.go(72, 2).gate(0.6, 'v');
+  b.go(56, -6).floor(40, 14);
+  b.go(60, 3);
   b.wall('right', 42).go(42);
-  b.go(40).ring(0.52);
-  b.go(40).curve(80);
-  b.go(52, -5).gate(0.6, 'h');
-  b.go(40, -4).ring(0.5);
+  b.go(64).ring(0.52);
+  b.go(64).curve(80);
+  b.go(76, -6).gate(0.6, 'h');
+  b.go(60, -4).ring(0.5);
   return b.build(1, 'g01', 'First Contact', 'Primer Contacto');
 }
 
 /** Level 2: surfaces in a row. Wall to wall round two panels, a ceiling, a dive onto a ramp, a turn. */
 function crossover() {
   const b = new LevelBuilder(46);
-  b.go(46, 2).ring(0.54);
-  b.go(40);
-  b.panel('left', 14, 2).wall('left', 40, { start: 26 });
-  b.panel('right', 68, 7).wall('right', 42, { start: 78 });
-  b.go(124);
-  b.go(44, -2).ring(0.54);
-  b.go(30, 0, 14).ring(0.52);
-  b.go(30, 2, 14).ring(0.52);
-  b.go(30, -2).floor(40, 14);
-  b.go(36, 4);
-  b.ceiling(36, { start: 30 }).panel('down', 80, 3);
-  b.go(80, -2);
-  b.go(30, -8).ring(0.5, -0.3);
-  b.go(34, -12).ring(0.5, -0.4);
-  b.go(34, -10).ramp(34, { radius: 30 });
-  b.go(40, 14).ring(0.52, 0.25);
-  b.go(40, -2).curve(-80);
-  b.go(44).gate(0.6, 'v');
-  b.go(40, -4).ring(0.5);
+  b.go(60, 2).ring(0.54);
+  b.go(60);
+  b.panel('left', 14, 2).wall('left', 40, { start: 30 });
+  b.panel('right', 100, 7).wall('right', 42, { start: 116 });
+  b.go(170);
+  b.go(64, -2).ring(0.54);
+  b.go(46, 0, 14).ring(0.52);
+  b.go(46, 2, 14).ring(0.52);
+  b.go(50, -2).floor(40, 14);
+  b.go(56, 4);
+  b.ceiling(36, { start: 44 }).panel('down', 100, 3);
+  b.go(100, -2);
+  b.go(46, -8).ring(0.5, -0.3);
+  b.go(50, -12).ring(0.5, -0.4);
+  b.go(50, -10).ramp(34, { radius: 30 });
+  b.go(60, 16).ring(0.52, 0.25);
+  b.go(62, -2).curve(-80);
+  b.go(68).gate(0.6, 'v');
+  b.go(60, -4).ring(0.5);
   return b.build(2, 'g02', 'Crossover', 'Cruce de Muros');
 }
 
 /** Level 3: what moves. A saw over a platform, then two, a tube with three rotors, ramps that climb through gates. */
 function clockwork() {
   const b = new LevelBuilder(40);
-  b.go(46, 2).ring(0.54);
-  b.go(44, -6).saw(24).floor(48, 14);
-  b.go(40, 6).ring(0.52);
-  b.go(42, -6).saw(14).saw(38, { phase: Math.PI }).floor(52, 14);
-  b.go(40, 8).ring(0.52);
-  b.go(40);
+  b.go(60, 2).ring(0.54);
+  b.go(64, -6).saw(24).floor(48, 14);
+  b.go(60, 6).ring(0.52);
+  b.go(64, -6).saw(14).saw(38, { phase: Math.PI }).floor(52, 14);
+  b.go(60, 8).ring(0.52);
+  b.go(60);
   b.tube(96, 15).rotor(10, 14, 1.1, 0, 1).rotor(48, 14, -1.3, 1.0, 1).rotor(86, 14, 1.1, 2.1);
   b.go(96);
-  b.go(40).gate(0.6, 'v');
-  b.go(40, -6).ramp(36);
-  b.go(44, 16).gate(0.6, 'h');
-  b.go(40, -14).ramp(36);
-  b.go(44, 16).gate(0.6, 'h');
-  b.go(44, -6).ring(0.5);
+  b.go(64).gate(0.6, 'v');
+  b.go(60, -6).ramp(36);
+  b.go(64, 18).gate(0.6, 'h');
+  b.go(60, -14).ramp(36);
+  b.go(64, 18).gate(0.6, 'h');
+  b.go(64, -6).ring(0.5);
   return b.build(3, 'g03', 'Clockwork', 'Relojería');
 }
 

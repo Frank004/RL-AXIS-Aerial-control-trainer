@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DT } from '../src/core/physics.ts';
+import { DT, stateQuat } from '../src/core/physics.ts';
 import {
   FLIGHT,
   GAUNTLET_LEVELS,
@@ -16,10 +16,10 @@ import {
   type FlightInput,
   type FlightState,
 } from '../src/core/rings/index.ts';
-import type { Vec3 } from '../src/core/math.ts';
+import { qRotate, type Vec3 } from '../src/core/math.ts';
 import { gauntletLine } from '../src/core/rings/gauntlet.ts';
 import { hazardHits, hazardPose, hazardReach, hazardTouch, type Hazard } from '../src/core/rings/hazards.ts';
-import { dot3, qFromUpForward, sampleSurface, type QuadSurface, type Surface } from '../src/core/rings/surfaces.ts';
+import { cross3, dot3, qFromUpForward, sampleSurface, type QuadSurface, type Surface } from '../src/core/rings/surfaces.ts';
 
 const NEUTRAL: FlightInput = { pitch: 0, yaw: 0, roll: 0, steer: 0, stickY: 0, gas: 0, brake: 0, jump: false, boost: 0 };
 const GAS: FlightInput = { ...NEUTRAL, gas: 1 };
@@ -113,6 +113,14 @@ describe('Surfaces: what the car does when it reaches a wall, a ceiling or a ram
     const lip = (ramp.kind === 'arc' ? ramp.sweep : 0) * DEG;
     expect(Math.abs(climb - lip)).toBeLessThan(2);
     expect(speed).toBeGreaterThan(45);
+    // Past the lip the car only flies: the ramp's end does not hit it and add a kick.
+    for (let i = 0; i < 24; i++) {
+      const upBefore = car.vel[1];
+      car.lastAction = null;
+      model.step(car, GAS, lvl.platforms, DT, lvl.surfaces);
+      expect(car.lastAction).not.toBe('bounce');
+      expect(car.vel[1]).toBeLessThan(upBefore);
+    }
   });
 });
 
@@ -158,6 +166,9 @@ describe('Hazards: where they are is a function of the clock alone', () => {
     expect(sim.phase).toBe('flying');
     // Flying at the beam from one car length in front of it.
     const from: Vec3 = [beam.center[0], beam.center[1], beam.center[2] - 4];
+    // The beam stands in a gate: the car is going for that gate's ring, so it is on course there.
+    const rings = sim.currentLevel.rings;
+    sim.ringIndex = rings.reduce((best, r, i) => (Math.hypot(r.center[0] - beam.center[0], r.center[2] - beam.center[2]) < Math.hypot(rings[best].center[0] - beam.center[0], rings[best].center[2] - beam.center[2]) ? i : best), 0);
     sim.state.pos = from;
     sim.state.vel = [0, 0, 30];
     sim.state.grounded = false;
@@ -465,5 +476,83 @@ describe('Jumps and landings on the new faces', () => {
     expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
     for (let i = 0; i < 30; i++) model.step(car, GAS, [pad], DT, []);
     expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
+  });
+});
+
+describe('Powerslide: the same tyres on a pad, a wall and a ceiling', () => {
+  const faces: Record<string, { surface: Surface; up: Vec3 }> = {
+    floor: { surface: slab('floor', [0, 100, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]), up: [0, 1, 0] },
+    wall: { surface: slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]), up: [1, 0, 0] },
+    ceiling: { surface: slab('ceiling', [0, 100, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0]), up: [0, -1, 0] },
+  };
+  const V = 1414 * RL_SCALE;
+  /** Degrees between where the car points and where it goes, and its speed in UU/s. */
+  const slide = (face: string, held: number, sec: number) => {
+    const { surface, up } = faces[face];
+    const at: Vec3 = [up[0] * FLIGHT.carRestHeight, 100 + up[1] * FLIGHT.carRestHeight, 0];
+    const car = makeFlightState(at, [0, 0, V], qFromUpForward(up, [0, 0, 1]), true);
+    car.contact = surface;
+    const model = new RocketFlightModel();
+    for (let i = 0; i < Math.round(sec / DT); i++) model.step(car, { ...GAS, steer: 1, handbrake: i * DT < held - 1e-6 ? 1 : 0 }, [], DT, [surface]);
+    const speed = Math.hypot(...car.vel);
+    return { car, surface, slip: Math.acos(Math.min(1, dot3(car.vel, qRotate(stateQuat(car.rot), [0, 0, 1])) / speed)) * DEG, speed: speed / RL_SCALE };
+  };
+
+  it.each([
+    // face, handbrake held (s), after (s), RocketSim: slip (degrees), speed (UU/s)
+    ['floor', 0, 0.5, 3.9, 1361], ['floor', 0.15, 0.5, 8.6, 1153], ['floor', 1, 0.5, 49.1, 1266],
+    ['wall', 0, 0.5, 5.1, 1215], ['wall', 0.15, 0.5, 10.5, 961], ['wall', 1, 0.5, 59.2, 1195],
+    ['ceiling', 0, 0.2, 5.7, 1401], ['ceiling', 0.15, 0.2, 10.4, 1388], ['ceiling', 1, 0.2, 11.3, 1393],
+  ])('%s, handbrake for %f s: slides as in RocketSim', (face, held, sec, slip, speed) => {
+    const got = slide(face, held, sec);
+    expect(got.car.contact).toBe(got.surface);
+    expect(Math.abs(got.slip - slip)).toBeLessThan(3);
+    expect(Math.abs(got.speed - speed)).toBeLessThan(25);
+  });
+
+  it.each([
+    // face, handbrake, RocketSim: speed left along the way it was going a quarter of a second after touching
+    ['floor', 1, 1099], ['floor', 0, 192], ['wall', 1, 1154], ['wall', 0, 344],
+  ])('%s, coming down square across its travel with the handbrake at %i: keeps the speed RocketSim keeps', (face, handbrake, left) => {
+    const { surface, up } = faces[face];
+    const right: Vec3 = face === 'floor' ? [1, 0, 0] : [0, 1, 0];
+    const gap = FLIGHT.carRestHeight + 43 * RL_SCALE;
+    const car = makeFlightState([up[0] * gap, 100 + up[1] * gap, 0], [up[0] * -300 * RL_SCALE, up[1] * -300 * RL_SCALE, 1400 * RL_SCALE], qFromUpForward(up, right));
+    const held: FlightInput = { ...GAS, handbrake };
+    expect(run(car, held, [surface], 60, (s) => s.contact === surface)).toBeGreaterThan(0);
+    // No tick takes the sideways speed at once.
+    const model = new RocketFlightModel();
+    for (let i = 0; i < 30; i++) {
+      const before = car.vel[2];
+      model.step(car, held, [], DT, [surface]);
+      expect((before - car.vel[2]) / RL_SCALE).toBeLessThan(65);
+    }
+    expect(Math.abs(car.vel[2] / RL_SCALE - left)).toBeLessThan(70);
+  });
+});
+
+describe('Ramp lips', () => {
+  it('no ramp of the course adds a kick, whatever the speed and wherever the car goes off it', () => {
+    const model = new RocketFlightModel();
+    let left = 0;
+    for (const level of getRingsCourse('gauntlet')) for (const ramp of level.surfaces) {
+      if (ramp.kind !== 'arc' || ramp.role !== 'ramp') continue;
+      for (const speed of [30, 50, 81]) for (const steer of [-0.3, 0, 0.3]) for (const side of [-0.6, 0, 0.6]) {
+        const n = ramp.e0.map((k) => -k) as Vec3;
+        const ahead = cross3(ramp.axis, ramp.e0);
+        const pos = ramp.origin.map((k, i) => k + ramp.e0[i] * (ramp.radius - FLIGHT.carRestHeight) + ahead[i] * 0.5 + ramp.axis[i] * side * ramp.halfLen) as Vec3;
+        const car = makeFlightState(pos, ahead.map((k) => k * speed) as Vec3, qFromUpForward(n, ahead), true);
+        car.contact = ramp;
+        if (run(car, { ...GAS, steer }, [ramp], 240, (s) => s.contact === null) < 0) continue;
+        left++;
+        for (let i = 0; i < 30; i++) {
+          const up = car.vel[1];
+          model.step(car, NEUTRAL, [], DT, [ramp]);
+          expect(car.lastAction).not.toBe('bounce');
+          expect(car.vel[1]).toBeLessThan(up);
+        }
+      }
+    }
+    expect(left).toBeGreaterThan(50);
   });
 });

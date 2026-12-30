@@ -12,7 +12,7 @@ import { S } from '../state.ts';
 import { store } from '../store.ts';
 import { navHint } from '../ui-views.ts';
 import { $, focusFirst } from '../ui/dom-util.ts';
-import { processInput } from '../../core/input.ts';
+import { processInput, steerValue } from '../../core/input.ts';
 
 /**
  * The setup overlay. The mode's code is fetched after the menu shows; if it is not in yet (or the
@@ -50,5 +50,8 @@ export function driveNeutral(c: RingsControls): boolean {
 export function updateRings(dt: number, drive: RingsControls) {
   if (!S.rings.running) return;
   S.eff = processInput(S.raw, store.profile.tuning);
-  if (S.rings.update(dt, S.eff, drive)) showRingsSummary();
+  // Rings reads `ex` for the ground steering only, which has its own sensitivity.
+  const pr = store.profile;
+  const ex = steerValue(S.raw.sx, pr.tuning.deadzone, pr.steeringSensitivity);
+  if (S.rings.update(dt, { ...S.eff, ex }, drive)) showRingsSummary();
 }

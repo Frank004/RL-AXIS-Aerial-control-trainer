@@ -263,6 +263,23 @@ describe('Coming down tilted: the car tips onto its wheels before it is on the g
     expect(flip(22, 20).sec).toBeLessThan(0.2);
   });
 
+  it.each([
+    // ticks from the jump to the flip, RocketSim: height over rest (UU), seconds from the jump to the ground
+    [6, 89, 1.23], [12, 85, 1.26], [24, 78, 1.32],
+  ])('a front flip %i ticks after the jump: as high and as long as in RocketSim', (after, top, sec) => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, REST_Y, 0], [0, 0, 500 * RL_SCALE], qFromPYR(0, 0, 0), true);
+    let t = 0, high = 0;
+    while ((t < 3 || !s.grounded) && t < 300) {
+      const flip = t >= after;
+      model.step(s, { ...NEUTRAL, gas: 1, pitch: flip ? -1 : 0, jump: t === 0 || (flip && t < after + 2) }, [WIDE], DT);
+      t++;
+      high = Math.max(high, (s.pos[1] - REST_Y) / RL_SCALE);
+    }
+    expect(Math.abs(high - top)).toBeLessThan(8);
+    expect(Math.abs(t * DT - sec)).toBeLessThan(0.06);
+  });
+
   it('a wheel on the deck takes the air control away, as `_UpdateAirTorque` does', () => {
     const roll = (input: FlightInput) => {
       const model = new RocketFlightModel();
