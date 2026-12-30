@@ -1,40 +1,53 @@
 import * as THREE from 'three';
-import { RING_GEOM, distToSegment, type RingsLevel } from '../../core/rings/index.ts';
+import { PLATFORM_GEOM, RING_GEOM, distToSegment, type RingsLevel } from '../../core/rings/index.ts';
+import { sampleSurface } from '../../core/rings/surfaces.ts';
 import type { Vec3 } from '../../core/math.ts';
-import { gauntletKit } from './gauntlet-kit.ts';
-import { worldAt } from './gauntlet-worlds.ts';
-import { worldKit } from './rings-props.ts';
+import { Form, formMaterial, shadowMesh } from './gauntlet-forms.ts';
+import { gauntletLand, gauntletSet, type Site } from './gauntlet-kit.ts';
+import { land, type Plan } from './gauntlet-land.ts';
+import { worldAt, type GauntletWorldId } from './gauntlet-worlds.ts';
 
-/** Name of the meshes that are dressing only (ground shapes, islands, small things): the first dropped when a machine struggles. */
+/** Name of the meshes that are dressing only (far clouds, islets): the first dropped when a machine struggles. */
 export const GAUNTLET_DRESSING = 'ground-clutter';
 
 /** How far scenery keeps from the line and from every piece, on top of its own size (u). */
-const CLEAR = { line: 16, piece: 12, landmark: 30 };
+const CLEAR = { line: 14, piece: 12 };
+/** How far the rim of a pad's column keeps from the ways through the rings, beyond their radius (u). */
+const SUPPORT_CLEAR = 7;
+/** A column cut shorter than this reads as a stump: the pad is left without one (u). */
+const SUPPORT_MIN = 18;
+/** Points round a column's rim that are tried at each height. */
+const RIM = 16;
 
-/** Stable 0..1 value from a level, a place in it and a purpose: scenery never touches the course. */
+/** Rings between one site and the next. */
+const STEP = 2;
+/** Rings to a stretch of scenery: each stretch is its own set of meshes, so what is behind the car is not drawn. */
+const CHUNK = 10;
+
+/** Stable 0..1 value from a level, a place in it and a purpose. */
 function hash(level: number, i: number, salt: number): number {
   const s = Math.sin(level * 127.1 + i * 311.7 + salt * 74.7) * 43758.5453;
   return s - Math.floor(s);
 }
 
-interface Placed { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; light: number; dressing: boolean; chunk: number }
-
-/** Rings to a stretch of scenery: each stretch is its own set of meshes, so what is behind the car is not drawn. */
-const CHUNK = 10;
+type Placed = Map<string, { model: THREE.BufferGeometry; dressing: boolean; at: THREE.Matrix4[] }>;
+interface Chunk { form: Form; placed: Placed }
 
 /**
- * Dresses a Gauntlet level in its world: giant landmarks standing up from the ground to the height
- * of the course, low shapes on the ground under it, islands floating beside it and small things
- * close to the line. Everything keeps clear of the rings, the line between them and every piece,
- * because none of it is solid. Across the end of a world's last level the next world's models
- * take over, a few at a time.
+ * Dresses a Gauntlet level in its world. It walks the course and, every couple of rings, gives the
+ * world a site beside the line for a set of its own (a landmass with a bridge to its neighbour,
+ * a stand of pipes, giant mushrooms), a second one farther out, shapes for the skyline, something
+ * low in the sea underneath, clouds overhead, and now and then something that crosses the line.
+ * One side gets the near set and the other the far one, turn about, and some sites are left empty:
+ * the level has open water in it.
+ *
+ * Nothing here is solid, so everything keeps clear of the rings, the line between them and every
+ * piece. Across the end of a world's last level the next world's sets take over, a few at a time.
  */
 export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): void {
   const rings = level.rings;
-  if (rings.length < 2) return;
   const n = rings.length;
-  const out: Placed[] = [];
-  const dummy = new THREE.Object3D();
+  if (n < 2) return;
 
   // What scenery must stay away from: each piece and pad as a ball round its middle.
   const solids: { c: Vec3; r: number }[] = [];
@@ -44,14 +57,13 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
   }
   for (const p of level.platforms) solids.push({ c: [p.center[0], p.surfaceY, p.center[2]], r: Math.hypot(p.halfWidth, p.halfLength) });
 
-  /** True when a ball of `radius` at `p` is clear of the line and of every piece. `flat` measures on the ground plan only. */
-  const clear = (p: Vec3, radius: number, margin: number, flat: boolean): boolean => {
+  const clear = (p: Vec3, radius: number, flat: boolean): boolean => {
     const q: Vec3 = flat ? [p[0], 0, p[2]] : p;
     for (let j = 0; j + 1 < n; j++) {
       const a = rings[j].center, b = rings[j + 1].center;
       const hole = Math.max(rings[j].radius, rings[j + 1].radius);
       const d = flat ? distToSegment(q, [a[0], 0, a[2]], [b[0], 0, b[2]]) : distToSegment(q, a, b);
-      if (d < radius + hole + margin) return false;
+      if (d < radius + hole + CLEAR.line) return false;
     }
     for (const s of solids) {
       const d = flat ? Math.hypot(q[0] - s.c[0], q[2] - s.c[2]) : Math.hypot(q[0] - s.c[0], q[1] - s.c[1], q[2] - s.c[2]);
@@ -60,129 +72,158 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
     return true;
   };
 
-  let chunk = 0;
-  const put = (geometry: THREE.BufferGeometry, pos: Vec3, yaw: number, sx: number, sy: number, sz: number, light: number, dressing: boolean, tilt = 0): void => {
-    dummy.position.set(pos[0], pos[1], pos[2]);
-    dummy.rotation.set(tilt, yaw, 0);
-    dummy.scale.set(sx, sy, sz);
-    dummy.updateMatrix();
-    out.push({ geometry, matrix: dummy.matrix.clone(), light, dressing, chunk });
+  const chunks: Chunk[] = [];
+  // Dressing is pooled for the whole level: one draw a model instead of one a stretch.
+  const dressed: Placed = new Map();
+  const chunkOf = (i: number): Chunk => {
+    const k = Math.floor(i / CHUNK);
+    chunks[k] ??= { form: new Form(), placed: new Map() };
+    return chunks[k];
   };
 
-  for (let i = 0; i < n; i++) {
+  /** A site at ring `i`, on `side` of the line (1 right, -1 left), with its own run of chance. */
+  const site = (i: number, side: number, lane: number): Site => {
     const c = rings[i].center;
     const a = rings[Math.max(0, i - 1)].center, b = rings[Math.min(n - 1, i + 1)].center;
     const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-    // The way across the line, on the ground plan.
-    const sx = (b[2] - a[2]) / len, sz = -(b[0] - a[0]) / len;
+    const fx = (b[0] - a[0]) / len, fz = (b[2] - a[2]) / len;
+    // To the right of travel, seen from above.
+    const rx = -fz * side, rz = fx * side;
+    let lo = Infinity, hi = -Infinity;
+    for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { lo = Math.min(lo, rings[j].center[1]); hi = Math.max(hi, rings[j].center[1]); }
+    const chunk = chunkOf(i);
+    const at = (lat: number, fwd: number, y: number): Vec3 => [c[0] + rx * lat + fx * fwd, y, c[2] + rz * lat + fz * fwd];
+    return {
+      h: (salt) => hash(level.number, i * 7 + lane, salt),
+      seed: (salt) => Math.floor(hash(level.number, i * 7 + lane, salt + 0.5) * 1e6),
+      y: c[1], lo, hi,
+      ringR: rings[i].radius,
+      yaw: Math.atan2(fx, fz),
+      at,
+      clearPlan: (p, r) => clear(p, r, true),
+      clear: (p, r) => clear(p, r, false),
+      room: (r, from, fwd = 0) => {
+        for (let k = 0; k < 4; k++) {
+          const lat = from + k * (r * 0.6 + 14);
+          if (clear(at(lat, fwd, 0), r, true)) return lat;
+        }
+        return -1;
+      },
+      f: chunk.form,
+      put: (model, m, dressing = false) => {
+        const placed = dressing ? dressed : chunk.placed;
+        let list = placed.get(model.uuid);
+        if (!list) { list = { model, dressing, at: [] }; placed.set(model.uuid, list); }
+        list.at.push(m);
+      },
+    };
+  };
+
+  let station = 0;
+  for (let i = 1; i < n - 1; i += STEP, station++) {
     const progress = i / (n - 1);
-    const h = (salt: number) => hash(level.number, i, salt);
-    chunk = Math.floor(i / CHUNK);
+    const roll = hash(level.number, i, 1);
+    const set = gauntletSet(worldAt(level.number, progress, roll).id);
+    const nearSide = station % 2 ? 1 : -1;
+    // Every fifth site is open water close by; the far side and the sky still have something.
+    if (station % 5 !== 3) set.near(site(i, nearSide, 0));
+    if (hash(level.number, i, 2) < 0.7) set.mid(site(i, -nearSide, 1));
+    if (station % 4 === 1) { set.far(site(i, 1, 2)); set.far(site(i, -1, 3)); }
+    if (station % 3 === 1) set.crossing(site(i, nearSide, 4));
+    if (station % 2 === 0) set.under(site(i, nearSide, 5));
+    set.sky(site(i, station % 3 ? nearSide : -nearSide, 6));
+  }
 
-    for (const side of [-1, 1]) {
-      const kit = gauntletKit(worldAt(level.number, progress, h(1 + side)).id);
-
-      // 1. A landmark beside the line: a column from the ground and its crown near the car's height.
-      if (h(10 + side) < 0.55) {
-        const model = kit.landmarks[Math.floor(h(11 + side) * kit.landmarks.length)];
-        const size = 20 + h(12 + side) * 22;
-        const lateral = size + rings[i].radius + CLEAR.landmark + h(13 + side) * 70;
-        const top = Math.max(18, c[1] - 26 + (h(14 + side) - 0.6) * 46);
-        const p: Vec3 = [c[0] + sx * side * lateral, 0, c[2] + sz * side * lateral];
-        if (clear(p, size, CLEAR.landmark, true)) {
-          const yaw = h(15 + side) * Math.PI * 2, light = 0.9 + h(16 + side) * 0.16;
-          put(model.column, [p[0], RING_GEOM.waterY, p[2]], yaw, size * model.stem, top, size * model.stem, light, false);
-          put(model.crown, [p[0], top, p[2]], yaw, size, size, size, light, false);
-        }
-      }
-
-      // 1b. Twice a level, one on each side, the world's great landmark: far larger than the rest and
-      // taller than the course, so the level has something to fly past (the great tree, the giant mushroom).
-      if ((i === Math.floor(n * 0.3) && side < 0) || (i === Math.floor(n * 0.72) && side > 0)) {
-        const model = kit.landmarks[0];
-        const size = 105 + h(17 + side) * 30;
-        const lateral = size + rings[i].radius + 60;
-        const top = c[1] + 10 + h(18 + side) * 30;
-        const p: Vec3 = [c[0] + sx * side * lateral, 0, c[2] + sz * side * lateral];
-        if (clear(p, size, 40, true)) {
-          const yaw = h(19 + side) * Math.PI * 2;
-          put(model.column, [p[0], RING_GEOM.waterY, p[2]], yaw, size * model.stem, top, size * model.stem, 1, false);
-          put(model.crown, [p[0], top, p[2]], yaw, size, size, size, 1, false);
-        }
-      }
-
-      // 2. A far one, bigger and taller, for the skyline.
-      if (i % 5 === 2) {
-        const model = kit.landmarks[Math.floor(h(21 + side) * kit.landmarks.length)];
-        const size = 46 + h(22 + side) * 44;
-        const lateral = 230 + h(23 + side) * 220;
-        const top = Math.max(40, c[1] * (0.7 + h(24 + side) * 0.8));
-        const p: Vec3 = [c[0] + sx * side * lateral, 0, c[2] + sz * side * lateral];
-        if (clear(p, size, CLEAR.landmark, true)) {
-          const yaw = h(25 + side) * Math.PI * 2;
-          put(model.column, [p[0], RING_GEOM.waterY, p[2]], yaw, size * model.stem, top, size * model.stem, 0.92, false);
-          put(model.crown, [p[0], top, p[2]], yaw, size, size, size, 0.92, false);
-        }
-      }
-
-      // 3. Low shapes on the ground, seen from above. Nothing down there is in the way.
-      for (let k = 0; k < 1; k++) {
-        const size = 34 + h(31 + side + k * 7) * 44;
-        const lateral = (h(32 + side + k * 7) - 0.15) * 260;
-        const along = (h(33 + side + k * 7) - 0.5) * 80;
-        const p: Vec3 = [c[0] + sx * side * lateral - sz * along, RING_GEOM.waterY, c[2] + sz * side * lateral + sx * along];
-        if (level.platforms.some((pl) => Math.hypot(p[0] - pl.center[0], p[2] - pl.center[2]) < size + Math.hypot(pl.halfWidth, pl.halfLength))) continue;
-        put(kit.ground[Math.floor(h(34 + side + k * 7) * kit.ground.length)], p, h(35 + side + k * 7) * Math.PI * 2, size, size, size, 0.9 + h(36 + side + k) * 0.16, true);
-      }
-
-      // 4. An island floating beside the line, a little under or over it.
-      {
-        const size = 8 + h(41 + side) * 7;
-        const lateral = size + rings[i].radius + CLEAR.line + 6 + h(42 + side) * 34;
-        const p: Vec3 = [c[0] + sx * side * lateral, c[1] - 16 + h(43 + side) * 26, c[2] + sz * side * lateral];
-        if (h(44 + side) < 0.8 && p[1] - size > 6 && clear(p, size * 1.5, CLEAR.line, false)) {
-          put(kit.floaters[Math.floor(h(45 + side) * kit.floaters.length)], p, h(46 + side) * Math.PI * 2, size, size, size, 0.92 + h(47 + side) * 0.14, true);
-        }
-      }
+  // What each pad stands on. The column is narrower than the pad, so a car that drives off the edge
+  // falls past it, and it stands right up to its pad: nothing is left hanging in the air. The pad is
+  // solid and covers it, so the way through the rings over the pad does not count against it; what
+  // is spread on the floor round its foot is wider than the pad and does have to keep clear.
+  const inTheWay = (p: Vec3, line: boolean): boolean => {
+    for (let j = 0; line && j + 1 < n; j++) {
+      const hole = Math.max(rings[j].radius, rings[j + 1].radius);
+      if (distToSegment(p, rings[j].center, rings[j + 1].center) < hole + SUPPORT_CLEAR) return true;
     }
+    for (const s of level.surfaces) {
+      const q = sampleSurface(s, p);
+      if (Math.hypot(q.d, q.edge) < 1) return true;
+    }
+    return false;
+  };
+  // How high a round column can stand, going by points all round its rim at every unit of height.
+  const columnTop = (x: number, z: number, radius: number, H: number, line: boolean): number => {
+    let top = -1;
+    for (let y = 0; y <= H; y = y < H ? Math.min(H, y + 1) : H + 1) {
+      for (let k = 0; k < RIM; k++) {
+        const a = (k / RIM) * Math.PI * 2;
+        if (inTheWay([x + Math.cos(a) * radius, y, z + Math.sin(a) * radius], line)) return top;
+      }
+      top = y;
+    }
+    return top;
+  };
+  level.platforms.forEach((p, k) => {
+    const H = p.surfaceY - PLATFORM_GEOM.thickness;
+    const R = Math.min(p.halfWidth, p.halfLength) * 0.78;
+    if (H < 12) return;
+    let nearest = 0, best = Infinity;
+    rings.forEach((r, j) => { const d = Math.hypot(r.center[0] - p.center[0], r.center[2] - p.center[2]); if (d < best) { best = d; nearest = j; } });
+    const id = worldAt(level.number, nearest / (n - 1), 0.5).id;
+    // The widest the column gets, and the patch of ground spread on the floor round its foot.
+    const [x, , z] = p.center;
+    if (columnTop(x, z, Math.min(R * 0.6, 13) * 2.6, 9, true) < 9) return;
+    const top = columnTop(x, z, R * 0.75, H, false);
+    if (top < Math.min(H, SUPPORT_MIN)) return;
+    gauntletSet(id).support(chunkOf(nearest).form, [x, RING_GEOM.waterY, z], R, top, level.number * 31 + k);
+  });
 
-    // 5. Small things round the line, just outside the ring: two to a ring, at any angle about it.
-    for (let k = 0; k < 2; k++) {
-      const kit = gauntletKit(worldAt(level.number, progress, h(50 + k)).id);
-      const size = 2.4 + h(51 + k) * 1.6;
-      const ang = h(52 + k) * Math.PI * 2;
-      const reach = rings[i].radius + CLEAR.line + size + h(53 + k) * 12;
-      const along = (h(54 + k) - 0.5) * 40;
-      const p: Vec3 = [
-        c[0] + sx * Math.cos(ang) * reach - sz * along,
-        c[1] + Math.sin(ang) * reach,
-        c[2] + sz * Math.cos(ang) * reach + sx * along,
-      ];
-      if (p[1] - size < 4 || !clear(p, size, CLEAR.line * 0.6, false)) continue;
-      // A small thing faces along the line, so the car sees it face on.
-      put(kit.items[Math.floor(h(55 + k) * kit.items.length)], p, Math.atan2(-sz, sx) + (h(56 + k) - 0.5) * 0.8, size, size, size, 1, true, (h(57 + k) - 0.5) * 0.5);
+  // The land beside the course, a stretch of rings at a time, each stretch in the world it lies in. It is left out of
+  // the painted light and throws no shadow on the floor: it grows out of the floor, and what grows on it is placed.
+  const line: Plan[] = rings.map((r) => [r.center[0], r.center[2]]);
+  const blocks = level.platforms.map((p) => ({ x: p.center[0], z: p.center[2], r: Math.hypot(p.halfWidth, p.halfLength) + 60 }));
+  for (const s of level.surfaces) {
+    const c = s.kind === 'quad' ? s.center : s.origin;
+    blocks.push({ x: c[0], z: c[2], r: (s.kind === 'quad' ? Math.hypot(s.halfU, s.halfV) : s.radius + s.halfLen) + 60 });
+  }
+  const worldOfStretch = (j: number): string => worldAt(level.number, (j + 0.5) / (n - 1), 0.5).id;
+  const grounds: (Form | undefined)[] = [];
+  for (let k = 0; k * CHUNK < n - 1; k++) {
+    const chunk = chunkOf(k * CHUNK);
+    const mine = (j: number): boolean => Math.floor(j / CHUNK) === k;
+    const ids = new Set<string>();
+    for (let j = k * CHUNK; j < Math.min(n - 1, (k + 1) * CHUNK); j++) ids.add(worldOfStretch(j));
+    for (const id of ids) {
+      grounds[k] ??= new Form();
+      const put = (model: THREE.BufferGeometry, m: THREE.Matrix4): void => {
+        let list = chunk.placed.get(model.uuid);
+        if (!list) { list = { model, dressing: false, at: [] }; chunk.placed.set(model.uuid, list); }
+        list.at.push(m);
+      };
+      land(grounds[k]!, line, gauntletLand(id as GauntletWorldId), level.number, RING_GEOM.waterY, put, (j) => mine(j) && worldOfStretch(j) === id, blocks);
     }
   }
 
-  // One instanced mesh per model, kind and stretch of the level.
-  const material = worldKit('gauntlet').material;
-  const tint = new THREE.Color();
-  const groups = new Map<string, Placed[]>();
-  for (const p of out) {
-    const key = `${p.geometry.uuid}:${p.dressing ? 1 : 0}:${p.chunk}`;
-    const list = groups.get(key);
-    if (list) list.push(p);
-    else groups.set(key, [p]);
-  }
-  for (const list of groups.values()) {
-    const inst = new THREE.InstancedMesh(list[0].geometry, material, list.length);
-    list.forEach((p, i) => {
-      inst.setMatrixAt(i, p.matrix);
-      inst.setColorAt(i, tint.setRGB(p.light, p.light, p.light));
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    if (list[0].dressing) inst.name = GAUNTLET_DRESSING;
-    target.add(inst);
-  }
+  const material = formMaterial();
+  const instance = (placed: Placed): void => {
+    for (const { model, dressing, at } of placed.values()) {
+      const inst = new THREE.InstancedMesh(model, material, at.length);
+      at.forEach((m, i) => inst.setMatrixAt(i, m));
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      if (dressing) inst.name = GAUNTLET_DRESSING;
+      target.add(inst);
+    }
+  };
+  chunks.forEach((chunk, k) => {
+    if (!chunk) return;
+    const ground = grounds[k];
+    if (ground?.triangles) target.add(new THREE.Mesh(ground.build(), material));
+    if (chunk.form.triangles) {
+      // Light is painted into the colours once, and the shadow on the floor is one flat picture.
+      chunk.form.bake({ cell: 2, floor: RING_GEOM.waterY });
+      target.add(shadowMesh(chunk.form.castMap({ y: RING_GEOM.waterY, texel: 2, blur: 1 }), 0x061208, 0.4));
+      target.add(new THREE.Mesh(chunk.form.build(), material));
+    }
+    instance(chunk.placed);
+  });
+  instance(dressed);
 }
