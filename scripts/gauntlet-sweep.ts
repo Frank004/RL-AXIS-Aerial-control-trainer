@@ -1,4 +1,6 @@
-// Looks for pilot settings that finish each Gauntlet level.  Usage: node scripts/gauntlet-sweep.ts [tries]
+// Looks for pilot settings that finish each Gauntlet level.
+// Usage: node --experimental-transform-types scripts/gauntlet-sweep.ts [tries] [levels, e.g. 3 or 5-8] [first]
+// `first` stops a level at the first settings that clear it and that drive on something.
 //
 // tests/rings-gauntlet-pilot.test.ts keeps one set of settings per level as the proof that the
 // level can be finished. After a level is edited those settings may stop working: run this and
@@ -10,11 +12,14 @@ import { gauntletLine } from '../src/core/rings/gauntlet.ts';
 import { PILOT_DEFAULT, runPilot, type PilotTuning } from '../tests/helpers/gauntlet-pilot.ts';
 
 const tries = Number(process.argv[2]) || 400;
+const [fromLevel, toLevel] = (process.argv[3] ?? '').includes('-') ? process.argv[3].split('-').map(Number) : [Number(process.argv[3]) || 1, Number(process.argv[3]) || Infinity];
+const stopAtFirst = process.argv[4] === 'first';
 let seed = 12345;
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const between = (a: number, b: number) => +(a + (b - a) * rnd()).toFixed(2);
 
 for (const level of getRingsCourse('gauntlet')) {
+  if (level.number < fromLevel || level.number > toLevel) continue;
   const line = gauntletLine(level.number);
   let best: { tuning: PilotTuning; seconds: number; contacts: string[] } | null = null;
   let clears = 0;
@@ -32,6 +37,7 @@ for (const level of getRingsCourse('gauntlet')) {
     }
     clears++;
     if (!best || run.seconds < best.seconds) best = { tuning, seconds: run.seconds, contacts: run.contacts };
+    if (stopAtFirst && run.contacts.length > 0) { best = { tuning, seconds: run.seconds, contacts: run.contacts }; break; }
   }
   console.log(`L${level.number} ${level.title.en}: ${clears}/${tries} clear`);
   if (best) console.log(`  ${JSON.stringify(best.tuning)}, // ${best.seconds.toFixed(1)} s, on ${best.contacts.join(' > ') || 'nothing'}`);
