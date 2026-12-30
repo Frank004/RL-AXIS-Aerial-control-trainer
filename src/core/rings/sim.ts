@@ -5,12 +5,14 @@ import {
   BOOST_TANK,
   PLATFORM_GEOM,
   RESET_DELAY_SEC,
+  RING_GEOM,
   type RingsMapId,
   type RingsMode,
   type RingsRoute,
 } from './constants.ts';
 import { getRingsCourse, type RingGate, type RingsLevel } from './course.ts';
 import { getEndlessCourse } from './endless.ts';
+import { hazardHits } from './hazards.ts';
 import {
   RocketFlightModel,
   cloneFlightState,
@@ -93,6 +95,8 @@ export class RingsSim {
   launched = false;
   lastResetReason: ResetReason | null = null;
   lastBoost = 0;
+  /** Ticks in play since the car was last placed on a level: the clock the moving hazards run on. */
+  hazardTicks = 0;
 
   state: FlightState;
   prev: FlightState;
@@ -177,6 +181,12 @@ export class RingsSim {
     this.launched = lvl.startPlatform.kind !== 'start';
     this.padPending = false;
     this.resetDelayTicks = 0;
+    this.hazardTicks = 0;
+  }
+
+  /** Seconds on the moving hazards' clock (see `hazardTicks`). */
+  get hazardSec(): number {
+    return this.hazardTicks / TICK_RATE;
   }
 
   /** True while the run clock is counting: in flight, past the start line, not dead. */
@@ -254,7 +264,7 @@ export class RingsSim {
 
     const prevPos: Vec3 = [this.state.pos[0], this.state.pos[1], this.state.pos[2]];
     const lvl = this.currentLevel;
-    this.flight.step(this.state, input, lvl.platforms, DT);
+    this.flight.step(this.state, input, lvl.platforms, DT, lvl.surfaces);
 
     if (this.state.lastAction) {
       this.pendingEvents.push({ type: 'jump_action', action: this.state.lastAction });
@@ -264,6 +274,17 @@ export class RingsSim {
 
     if (!this.launched && this.pastStartLine()) this.launched = true;
     if (this.clockRunning) this.elapsedTicks++;
+
+    if (lvl.hazards.length) {
+      this.hazardTicks++;
+      const t = this.hazardSec;
+      for (const h of lvl.hazards) {
+        if (hazardHits(h, t, this.state.pos, RING_GEOM.carRadius)) {
+          this.triggerReset('obstacle');
+          return;
+        }
+      }
+    }
 
     let rimImpact = resolveRingImpacts(this.state.pos, this.state.vel, lvl.rings);
     // Leaving a shared pad, the gold ring just passed is still right behind the car: keep it solid.
@@ -330,7 +351,7 @@ export class RingsSim {
   }
 
   private landedOnPad(lvl: RingsLevel): boolean {
-    return this.state.grounded && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
+    return this.state.grounded && !this.state.contact && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
   }
 
   /**

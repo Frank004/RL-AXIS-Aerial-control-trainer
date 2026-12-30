@@ -3,17 +3,24 @@ import { DEG, RAD, pyrFromQ, qConj, qFromPYR, qMul, qNormalize, qRotate, type Qu
 import { DT, MAX_ANG_SPEED, makeState, stateQuat, stepRotation, type Controls, type RotState } from '../physics.ts';
 import { BOOST_TANK, FLIGHT, curveAt } from './constants.ts';
 import type { RingPlatform } from './course.ts';
+import { SURFACE, addScaled3, cross3, curvatureRadius, dot3, qFromUpForward, sampleSurface, tangentOf, type Surface } from './surfaces.ts';
 
 /** Instantaneous jump/flip action triggered on a physics tick (for HUD/FX/tests). */
-export type JumpAction = 'jump' | 'double_jump' | 'flip' | 'land' | null;
+export type JumpAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce' | null;
 
 /** Full 6-DoF car state including grounded platform contact, jump, double-jump, and flip timers. */
 export interface FlightState {
   pos: Vec3;
   vel: Vec3;
   rot: RotState;
-  /** True while wheels are resting on a platform deck. */
+  /** True while wheels are resting on a platform deck or on a surface (`contact`). */
   grounded: boolean;
+  /** The wall, ramp, ceiling or tube the wheels are on; null in the air and on a flat pad. */
+  contact: Surface | null;
+  /** Distance of the pivot from `contact`'s face: the resting height, more while the car falls away from it. */
+  contactDist: number;
+  /** Speed (u/s) at which the car is falling away from `contact`'s face. */
+  contactVn: number;
   /** True if the current airborne phase began with a 1st jump (false if drove off ledge = unlimited flip). */
   jumped: boolean;
   /** True while the 1st jump is still pushing: always for its first 0.025 s, then while held up to 0.2 s. */
@@ -90,7 +97,7 @@ export interface FlightInput extends Controls {
  */
 export interface FlightModel {
   readonly id: string;
-  step(state: FlightState, input: FlightInput, platforms?: readonly RingPlatform[], dt?: number): void;
+  step(state: FlightState, input: FlightInput, platforms?: readonly RingPlatform[], dt?: number, surfaces?: readonly Surface[]): void;
 }
 
 export function makeFlightState(
@@ -104,6 +111,9 @@ export function makeFlightState(
     vel: [vel[0], vel[1], vel[2]],
     rot: makeState(q, [0, 0, 0]),
     grounded,
+    contact: null,
+    contactDist: FLIGHT.carRestHeight,
+    contactVn: 0,
     jumped: false,
     jumpHolding: false,
     jumpHoldTime: 0,
@@ -133,6 +143,9 @@ export function cloneFlightState(s: FlightState): FlightState {
     vel: [s.vel[0], s.vel[1], s.vel[2]],
     rot,
     grounded: s.grounded,
+    contact: s.contact,
+    contactDist: s.contactDist,
+    contactVn: s.contactVn,
     jumped: s.jumped,
     jumpHolding: s.jumpHolding,
     jumpHoldTime: s.jumpHoldTime,
@@ -159,6 +172,9 @@ export function speedOf(v: Vec3): number {
 }
 
 const clamp01 = (v: number) => (v > 1 ? 1 : v < 0 ? 0 : v);
+const NO_SURFACES: readonly Surface[] = [];
+/** Running off one face onto the next, the wheels carry on if the two are within this of each other (cos 37°). */
+const CARRY_ON_COS = 0.8;
 const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 
 /**
@@ -247,7 +263,7 @@ function pushAlongUp(state: FlightState, dv: number): void {
 export class RocketFlightModel implements FlightModel {
   readonly id = 'rocket-flight';
 
-  step(state: FlightState, input: FlightInput, platforms: readonly RingPlatform[] = [], dt: number = DT): void {
+  step(state: FlightState, input: FlightInput, platforms: readonly RingPlatform[] = [], dt: number = DT, surfaces: readonly Surface[] = NO_SURFACES): void {
     state.lastAction = null;
     // Reuse main's RocketSim boost firing rule (`BOOST_MIN_TIME = 0.1 s` minimum burn). With a
     // tank (`Car::_UpdateBoost`): an empty one puts the flame out at once, and a tick of flame burns
@@ -274,10 +290,12 @@ export class RocketFlightModel implements FlightModel {
     state.handbrakeVal = clamp01(state.handbrakeVal + (hbHeld ? FLIGHT.handbrakeRise : -FLIGHT.handbrakeFall) * dt);
 
     const prevY = state.pos[1];
+    const prevPos: Vec3 = [state.pos[0], state.pos[1], state.pos[2]];
 
     // 1. Handle 1st Jump from grounded state
     if (state.grounded && jumpPressed) {
       state.grounded = false;
+      state.contact = null;
       state.jumped = true;
       state.jumpHolding = true;
       state.jumpHoldTime = 0;
@@ -287,10 +305,224 @@ export class RocketFlightModel implements FlightModel {
       state.lastAction = 'jump';
     }
 
-    if (state.grounded) {
+    if (state.grounded && state.contact) {
+      this.stepSurface(state, state.contact, gas, brake, steer, boost, hbHeld, platforms, surfaces, dt);
+    } else if (state.grounded) {
       this.stepGround(state, gas, brake, steer, boost, hbHeld, platforms, dt);
     } else {
       this.stepAir(state, input, boost, gas - brake, jumpPressed, dodgeDz, platforms, prevY, dt);
+      if (!state.grounded && surfaces.length) this.touchSurfaces(state, prevPos, surfaces);
+    }
+  }
+
+  /**
+   * Driving with the wheels on a surface: the flat deck's driving (`stepGround`) in the plane of
+   * the face, whatever way it leans. Gravity pulls along the face, the sticky force holds the car
+   * to it (see `SURFACE.stickyBase`), and a curved face turns the car as it follows it.
+   */
+  private stepSurface(
+    state: FlightState,
+    surface: Surface,
+    gas: number,
+    brake: number,
+    steer: number,
+    boost: number,
+    hbHeld: boolean,
+    platforms: readonly RingPlatform[],
+    surfaces: readonly Surface[],
+    dt: number,
+  ): void {
+    const n = sampleSurface(surface, state.pos).n;
+    let f = tangentOf(qRotate(stateQuat(state.rot), [0, 0, 1]), n, state.vel);
+    let r = cross3(f, n); // car right
+
+    // Gravity along the face: it speeds the car down a slope and slows it up one.
+    const gDotN = -FLIGHT.gravity * n[1];
+    const gT: Vec3 = [-gDotN * n[0], -FLIGHT.gravity - gDotN * n[1], -gDotN * n[2]];
+    const vel = addScaled3(state.vel, gT, dt);
+    let vFwd = dot3(vel, f);
+    let vRight = dot3(vel, r);
+    const absFwd = Math.abs(vFwd);
+    const hb = state.handbrakeVal;
+
+    const slipOf = (fwd: number, right: number) => (Math.abs(right) > FLIGHT.slipMinSpeed ? Math.abs(right) / (Math.abs(right) + Math.abs(fwd)) : 0);
+    const slip = slipOf(vFwd, vRight);
+
+    // Throttle, brake, boost: as on the flat deck.
+    const throttle = boost > 0 ? 1 : gas - brake;
+    let engine = throttle;
+    let brakeAmt = 0;
+    if (!hbHeld) {
+      if (Math.abs(throttle) >= FLIGHT.throttleDeadzone) {
+        if (absFwd > FLIGHT.stoppingSpeed && Math.sign(throttle) !== Math.sign(vFwd)) {
+          brakeAmt = 1;
+          engine = 0;
+        }
+      } else {
+        engine = 0;
+        brakeAmt = absFwd < FLIGHT.stoppingSpeed ? 1 : FLIGHT.coastingBrake;
+      }
+    }
+    const longFriction = hb > 0 ? (FLIGHT.handbrakeLongFriction[0] + (FLIGHT.handbrakeLongFriction[1] - FLIGHT.handbrakeLongFriction[0]) * slip - 1) * hb + 1 : 1;
+    vFwd += engine * FLIGHT.throttleAccel * curveAt(FLIGHT.driveTorqueCurve, absFwd) * longFriction * dt;
+    if (brakeAmt > 0) {
+      const dec = brakeAmt * FLIGHT.brakeAccel * longFriction * dt;
+      if (Math.abs(vFwd) <= dec) vFwd = 0;
+      else vFwd -= Math.sign(vFwd) * dec;
+    }
+    if (boost > 0) vFwd += FLIGHT.boostAccelGround * dt;
+
+    // Steering turns the car about the face's normal; the velocity stays put while it turns.
+    const w = addScaled3([f[0] * vFwd, f[1] * vFwd, f[2] * vFwd], r, vRight);
+    if (Math.abs(steer) > 1e-3 && Math.abs(vFwd) > 1e-6) {
+      const a = ((vFwd * Math.tan(wheelSteerAngle(absFwd, hb) * steer)) / FLIGHT.wheelbase) * dt;
+      const c = Math.cos(a), s = Math.sin(a);
+      f = [f[0] * c + r[0] * s, f[1] * c + r[1] * s, f[2] * c + r[2] * s];
+      r = cross3(f, n);
+    }
+    vFwd = dot3(w, f);
+    vRight = dot3(w, r);
+
+    let latFriction = 1 - (1 - FLIGHT.latFrictionAtSlip) * slipOf(vFwd, vRight);
+    if (hb > 0) latFriction *= (FLIGHT.handbrakeLatFriction - 1) * hb + 1;
+    vRight *= 1 - latFriction;
+
+    let sp = Math.hypot(vFwd, vRight);
+    if (sp > FLIGHT.maxSpeed) {
+      const k = FLIGHT.maxSpeed / sp;
+      vFwd *= k; vRight *= k;
+      sp = FLIGHT.maxSpeed;
+    }
+    let vT = addScaled3([f[0] * vFwd, f[1] * vFwd, f[2] * vFwd], r, vRight);
+
+    // Across the face: the sticky force and, on a curve, the turn itself press the car in; its
+    // weight pulls it off a face that leans over it. Pulled off, the wheels follow for their travel.
+    const fullStick = Math.abs(throttle) >= FLIGHT.throttleDeadzone || Math.abs(vFwd) > FLIGHT.stoppingSpeed;
+    const sticky = SURFACE.stickyBase + (fullStick ? 1 - Math.abs(n[1]) : 0);
+    const turnRadius = sp > 1e-6 ? curvatureRadius(surface, [vT[0] / sp, vT[1] / sp, vT[2] / sp]) : Infinity;
+    const away = gDotN - sticky * FLIGHT.gravity - (sp * sp) / turnRadius;
+    const dist0 = state.contactDist;
+    if (away <= 0) {
+      state.contactVn = 0;
+      state.contactDist = FLIGHT.carRestHeight;
+    } else {
+      state.contactVn += away * dt;
+      state.contactDist += state.contactVn * dt;
+    }
+
+    const moved = addScaled3(state.pos, vT, dt);
+    const at = sampleSurface(surface, moved);
+    const slidOff = !fullStick && n[1] < SURFACE.restMinUp;
+    if (at.edge > 0 || slidOff || state.contactDist > FLIGHT.carRestHeight + SURFACE.travel) {
+      // Off the end of the face, or fallen away from it: in the air with the flip kept, as off a ledge.
+      state.pos = addScaled3(moved, n, state.contactDist - dist0);
+      state.vel = addScaled3(vT, n, state.contactVn);
+      const q = qFromUpForward(n, f);
+      state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
+      state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+      state.grounded = false;
+      state.contact = null;
+      state.contactVn = 0;
+      state.contactDist = FLIGHT.carRestHeight;
+      state.jumped = false;
+      state.jumpHolding = false;
+      state.hasFlip = true;
+      state.flipTimer = Infinity;
+      // A face that carries straight on (a ramp after its run-in, a pad after a ramp) takes the wheels at once.
+      if (at.edge > 0 && !slidOff) this.carryOn(state, surface, platforms, surfaces);
+      return;
+    }
+
+    // Still on the face: hold the pivot at its distance and keep the speed as the face turns under it.
+    const n2 = at.n;
+    state.pos = addScaled3(moved, n2, state.contactDist - at.d);
+    if (sp > 1e-6) {
+      const t = addScaled3(vT, n2, -dot3(vT, n2));
+      const tl = Math.hypot(t[0], t[1], t[2]);
+      vT = tl > 1e-6 ? [(t[0] * sp) / tl, (t[1] * sp) / tl, (t[2] * sp) / tl] : t;
+    }
+    state.vel = vT;
+    const q = qFromUpForward(n2, tangentOf(f, n2, vT));
+    state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
+    state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+  }
+
+  /** Having run off the end of `from`, the wheels go straight onto a face or pad that continues it. */
+  private carryOn(state: FlightState, from: Surface, platforms: readonly RingPlatform[], surfaces: readonly Surface[]): void {
+    const q = stateQuat(state.rot);
+    const up = qRotate(q, [0, 1, 0]);
+    for (const s of surfaces) {
+      if (s === from || !s.drivable) continue;
+      const sm = sampleSurface(s, state.pos);
+      if (sm.edge > 0 || sm.d < 0 || sm.d > SURFACE.touchDist || dot3(up, sm.n) < CARRY_ON_COS) continue;
+      this.takeSurface(state, s, sm.n, sm.d);
+      return;
+    }
+    if (up[1] < CARRY_ON_COS) return;
+    const deck = platformUnder(state.pos[0], state.pos[2], platforms);
+    if (!deck) return;
+    const restY = deck.surfaceY + FLIGHT.carRestHeight;
+    if (Math.abs(state.pos[1] - restY) > SURFACE.touchDist - FLIGHT.carRestHeight) return;
+    const flatQ = qFromPYR(0, pyrFromQ(q).yaw, 0);
+    state.pos[1] = restY;
+    state.vel[1] = 0;
+    state.rot[0] = flatQ[0]; state.rot[1] = flatQ[1]; state.rot[2] = flatQ[2]; state.rot[3] = flatQ[3];
+    state.grounded = true;
+  }
+
+  /** Puts the wheels on `surface`: the car square to the face, its speed across the face gone. */
+  private takeSurface(state: FlightState, surface: Surface, n: Vec3, d: number): void {
+    const nose = qRotate(stateQuat(state.rot), [0, 0, 1]);
+    const vT = addScaled3(state.vel, n, -dot3(state.vel, n));
+    const q = qFromUpForward(n, tangentOf(nose, n, vT));
+    state.pos = addScaled3(state.pos, n, FLIGHT.carRestHeight - d);
+    state.vel = vT;
+    state.rot[0] = q[0]; state.rot[1] = q[1]; state.rot[2] = q[2]; state.rot[3] = q[3];
+    state.rot[4] = 0; state.rot[5] = 0; state.rot[6] = 0;
+    state.grounded = true;
+    state.contact = surface;
+    state.contactDist = FLIGHT.carRestHeight;
+    state.contactVn = 0;
+    state.jumped = false;
+    state.jumpHolding = false;
+    state.jumpHoldTime = 0;
+    state.hasFlip = true;
+    state.flipTimer = Infinity;
+    state.flipActiveTime = 0;
+    state.flipPitchLock = 0;
+    state.flipDir = [0, 0];
+  }
+
+  /**
+   * A car in the air against the course's surfaces. Coming at a drivable face wheels first, the
+   * wheels take it; any other touch (roof or side first, a blocker, the back of a slab) bounces.
+   */
+  private touchSurfaces(state: FlightState, prevPos: Vec3, surfaces: readonly Surface[]): void {
+    const back = SURFACE.thickness + SURFACE.touchDist;
+    for (const s of surfaces) {
+      const sm = sampleSurface(s, state.pos);
+      if (sm.edge > SURFACE.touchDist || sm.d >= SURFACE.touchDist || sm.d <= -back) continue;
+      const vn = dot3(state.vel, sm.n);
+      // Which face the car came at: where it was a tick ago.
+      const front = sampleSurface(s, prevPos).d > -SURFACE.thickness / 2;
+      if (front) {
+        if (vn >= 0) continue;
+        if (s.drivable && sm.edge === 0 && dot3(qRotate(stateQuat(state.rot), [0, 1, 0]), sm.n) >= SURFACE.attachCos) {
+          this.takeSurface(state, s, sm.n, sm.d);
+          state.lastAction = 'land';
+          return;
+        }
+        state.pos = addScaled3(state.pos, sm.n, SURFACE.touchDist - sm.d);
+      } else {
+        if (vn <= 0) continue;
+        state.pos = addScaled3(state.pos, sm.n, -back - sm.d);
+      }
+      // The hit takes sliding speed in proportion to how hard it is (Coulomb friction on the bounce's impulse).
+      const vT = addScaled3(state.vel, sm.n, -vn);
+      const slide = Math.hypot(vT[0], vT[1], vT[2]);
+      const keep = slide > 1e-6 ? Math.max(0, 1 - (SURFACE.friction * (1 + SURFACE.restitution) * Math.abs(vn)) / slide) : 0;
+      state.vel = addScaled3([vT[0] * keep, vT[1] * keep, vT[2] * keep], sm.n, -vn * SURFACE.restitution);
+      state.lastAction = 'bounce';
     }
   }
 

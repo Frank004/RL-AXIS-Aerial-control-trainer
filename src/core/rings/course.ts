@@ -1,6 +1,9 @@
 import { RAD, type Vec3 } from '../math.ts';
 import { Rng } from '../rng.ts';
-import { FLIGHT, PLATFORM_GEOM, RING_GEOM, RING_SCALES, type RingsMapId } from './constants.ts';
+import { FLIGHT, PLATFORM_GEOM, RING_GEOM, RING_SCALES, type GeneratedRingsMapId, type RingsMapId } from './constants.ts';
+import { buildGauntletCourse } from './gauntlet.ts';
+import type { Hazard } from './hazards.ts';
+import type { Surface } from './surfaces.ts';
 
 export type RingPatternKind =
   | 'straight'
@@ -13,7 +16,8 @@ export type RingPatternKind =
   | 'slalom'
   | 'shrinking'
   | 'chimney'
-  | 'rollercoaster';
+  | 'rollercoaster'
+  | 'gauntlet';
 
 export interface RingPlatform {
   kind: 'start' | 'break' | 'checkpoint';
@@ -67,6 +71,10 @@ export interface RingsLevel {
   rings: RingGate[];
   beaconPos: Vec3;
   obstacles: IceObstacle[];
+  /** Slabs to drive on or bounce off: walls, ceilings, ramps, tubes, panels (see surfaces.ts). Empty on the generated maps. */
+  surfaces: readonly Surface[];
+  /** Beams, saws and rotors that end the attempt on contact (see hazards.ts). Empty on the generated maps. */
+  hazards: readonly Hazard[];
   /** Environmental landmarks placed safely clear of platforms & rings (rendered via InstancedMesh). */
   props: WorldProp[];
   /** Alias preserved for backwards compatibility. */
@@ -256,7 +264,7 @@ const JUNGLE_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'j20', patternKind: 'rollercoaster', en: 'Crown of the Jungle', es: 'Corona de la Jungla', count: 35, spacing: 49, startY: 56, scaleStart: 0.295, scaleEnd: 0.272, pattern: (i, n) => coasterStep(i, n, 5.0, 19.0, 30, 4.5, 0.1, 0.9), spires: 24, breakAfter: [11, 22] },
 ];
 
-const MAP_BLUEPRINTS: Record<RingsMapId, readonly LevelBlueprint[]> = {
+const MAP_BLUEPRINTS: Record<GeneratedRingsMapId, readonly LevelBlueprint[]> = {
   beach: BEACH_BLUEPRINTS,
   ice: ICE_BLUEPRINTS,
   forest: FOREST_BLUEPRINTS,
@@ -265,7 +273,7 @@ const MAP_BLUEPRINTS: Record<RingsMapId, readonly LevelBlueprint[]> = {
   jungle: JUNGLE_BLUEPRINTS,
 };
 
-const MAP_SEED_BASE: Record<RingsMapId, number> = {
+const MAP_SEED_BASE: Record<GeneratedRingsMapId, number> = {
   beach: 0xbeac0000,
   ice: 0x1ce00000,
   forest: 0xf02e0000,
@@ -287,7 +295,7 @@ function dist2DSegment(px: number, pz: number, ax: number, az: number, bx: numbe
   return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
 }
 
-function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): RingsLevel {
+function buildLevel(mapId: GeneratedRingsMapId, bp: LevelBlueprint, index: number): RingsLevel {
   const levelNum = index + 1;
   const rng = new Rng(MAP_SEED_BASE[mapId] + levelNum * 7919);
 
@@ -650,6 +658,8 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
     rings,
     beaconPos,
     obstacles,
+    surfaces: [],
+    hazards: [],
     props,
     icebergs: props,
   };
@@ -657,11 +667,11 @@ function buildLevel(mapId: RingsMapId, bp: LevelBlueprint, index: number): Rings
 
 const courseCache: Partial<Record<RingsMapId, readonly RingsLevel[]>> = {};
 
-/** Returns the deterministic 20-level Rings course for `mapId` (built once per map and cached). */
+/** Returns the deterministic Rings course for `mapId` (built once per map and cached): 20 generated levels, or the Gauntlet's hand-built ones. */
 export function getRingsCourse(mapId: RingsMapId = 'ice'): readonly RingsLevel[] {
   let cached = courseCache[mapId];
   if (!cached) {
-    cached = MAP_BLUEPRINTS[mapId].map((bp, i) => buildLevel(mapId, bp, i));
+    cached = mapId === 'gauntlet' ? buildGauntletCourse() : MAP_BLUEPRINTS[mapId].map((bp, i) => buildLevel(mapId, bp, i));
     courseCache[mapId] = cached;
   }
   return cached;
