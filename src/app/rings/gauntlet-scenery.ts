@@ -3,8 +3,9 @@ import { PLATFORM_GEOM, RING_GEOM, distToSegment, type RingsLevel } from '../../
 import { sampleSurface } from '../../core/rings/surfaces.ts';
 import type { Vec3 } from '../../core/math.ts';
 import { Form, formMaterial, shadowMesh } from './gauntlet-forms.ts';
-import { gauntletSet, type Site } from './gauntlet-kit.ts';
-import { worldAt } from './gauntlet-worlds.ts';
+import { gauntletLand, gauntletSet, type Site } from './gauntlet-kit.ts';
+import { land, type Plan } from './gauntlet-land.ts';
+import { worldAt, type GauntletWorldId } from './gauntlet-worlds.ts';
 
 /** Name of the meshes that are dressing only (far clouds, islets): the first dropped when a machine struggles. */
 export const GAUNTLET_DRESSING = 'ground-clutter';
@@ -167,15 +168,39 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
     let nearest = 0, best = Infinity;
     rings.forEach((r, j) => { const d = Math.hypot(r.center[0] - p.center[0], r.center[2] - p.center[2]); if (d < best) { best = d; nearest = j; } });
     const id = worldAt(level.number, nearest / (n - 1), 0.5).id;
-    // The widest the column gets, and what is spread on the floor round its foot: the meadow's is a
-    // pipe on a patch of turf, the other worlds' a landmass as broad as `R`.
-    const meadow = id === 'meadow';
+    // The widest the column gets, and the patch of ground spread on the floor round its foot.
     const [x, , z] = p.center;
-    if (meadow && columnTop(x, z, Math.min(R * 0.6, 13) * 2.6, 9, true) < 9) return;
-    const top = columnTop(x, z, R * (meadow ? 0.75 : 1.2), H, false);
+    if (columnTop(x, z, Math.min(R * 0.6, 13) * 2.6, 9, true) < 9) return;
+    const top = columnTop(x, z, R * 0.75, H, false);
     if (top < Math.min(H, SUPPORT_MIN)) return;
     gauntletSet(id).support(chunkOf(nearest).form, [x, RING_GEOM.waterY, z], R, top, level.number * 31 + k);
   });
+
+  // The land beside the course, a stretch of rings at a time, each stretch in the world it lies in. It is left out of
+  // the painted light and throws no shadow on the floor: it grows out of the floor, and what grows on it is placed.
+  const line: Plan[] = rings.map((r) => [r.center[0], r.center[2]]);
+  const blocks = level.platforms.map((p) => ({ x: p.center[0], z: p.center[2], r: Math.hypot(p.halfWidth, p.halfLength) + 60 }));
+  for (const s of level.surfaces) {
+    const c = s.kind === 'quad' ? s.center : s.origin;
+    blocks.push({ x: c[0], z: c[2], r: (s.kind === 'quad' ? Math.hypot(s.halfU, s.halfV) : s.radius + s.halfLen) + 60 });
+  }
+  const worldOfStretch = (j: number): string => worldAt(level.number, (j + 0.5) / (n - 1), 0.5).id;
+  const grounds: (Form | undefined)[] = [];
+  for (let k = 0; k * CHUNK < n - 1; k++) {
+    const chunk = chunkOf(k * CHUNK);
+    const mine = (j: number): boolean => Math.floor(j / CHUNK) === k;
+    const ids = new Set<string>();
+    for (let j = k * CHUNK; j < Math.min(n - 1, (k + 1) * CHUNK); j++) ids.add(worldOfStretch(j));
+    for (const id of ids) {
+      grounds[k] ??= new Form();
+      const put = (model: THREE.BufferGeometry, m: THREE.Matrix4): void => {
+        let list = chunk.placed.get(model.uuid);
+        if (!list) { list = { model, dressing: false, at: [] }; chunk.placed.set(model.uuid, list); }
+        list.at.push(m);
+      };
+      land(grounds[k]!, line, gauntletLand(id as GauntletWorldId), level.number, RING_GEOM.waterY, put, (j) => mine(j) && worldOfStretch(j) === id, blocks);
+    }
+  }
 
   const material = formMaterial();
   const instance = (placed: Placed): void => {
@@ -188,8 +213,10 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
       target.add(inst);
     }
   };
-  for (const chunk of chunks) {
-    if (!chunk) continue;
+  chunks.forEach((chunk, k) => {
+    if (!chunk) return;
+    const ground = grounds[k];
+    if (ground?.triangles) target.add(new THREE.Mesh(ground.build(), material));
     if (chunk.form.triangles) {
       // Light is painted into the colours once, and the shadow on the floor is one flat picture.
       chunk.form.bake({ cell: 2, floor: RING_GEOM.waterY });
@@ -197,6 +224,6 @@ export function buildGauntletScenery(level: RingsLevel, target: THREE.Group): vo
       target.add(new THREE.Mesh(chunk.form.build(), material));
     }
     instance(chunk.placed);
-  }
+  });
   instance(dressed);
 }
