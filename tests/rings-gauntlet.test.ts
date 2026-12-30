@@ -168,17 +168,19 @@ describe('Hazards: where they are is a function of the clock alone', () => {
   });
 
   it('knocks the car back when it touches one, and the run goes on', () => {
-    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
-    const beam: Hazard = sim.currentLevel.hazards[0];
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 2 });
+    // The first level has no hazards; the second's first is a gate's beam.
+    const beam: Hazard = sim.currentLevel.hazards.find((h) => h.role === 'beam')!;
+    const n = beam.n;
     sim.stepTick({ ...NEUTRAL, gas: 1 });
     expect(sim.phase).toBe('flying');
     // Flying at the beam from one car length in front of it.
-    const from: Vec3 = [beam.center[0], beam.center[1], beam.center[2] - 4];
+    const from: Vec3 = [beam.center[0] - n[0] * 4, beam.center[1] - n[1] * 4, beam.center[2] - n[2] * 4];
     // The beam stands in a gate: the car is going for that gate's ring, so it is on course there.
     const rings = sim.currentLevel.rings;
     sim.ringIndex = rings.reduce((best, r, i) => (Math.hypot(r.center[0] - beam.center[0], r.center[2] - beam.center[2]) < Math.hypot(rings[best].center[0] - beam.center[0], rings[best].center[2] - beam.center[2]) ? i : best), 0);
     sim.state.pos = from;
-    sim.state.vel = [0, 0, 30];
+    sim.state.vel = [n[0] * 30, n[1] * 30, n[2] * 30];
     sim.state.grounded = false;
     let bounced = false;
     for (let i = 0; i < 40; i++) {
@@ -186,8 +188,8 @@ describe('Hazards: where they are is a function of the clock alone', () => {
       if (sim.drainEvents().some((e) => e.type === 'jump_action' && e.action === 'bounce')) bounced = true;
     }
     expect(bounced).toBe(true);
-    expect(sim.state.vel[2]).toBeLessThan(0);
-    expect(sim.state.pos[2]).toBeLessThan(beam.center[2]);
+    expect(dot3(sim.state.vel, n)).toBeLessThan(0);
+    expect(dot3([sim.state.pos[0] - beam.center[0], sim.state.pos[1] - beam.center[1], sim.state.pos[2] - beam.center[2]], n)).toBeLessThan(0);
     expect(sim.phase).toBe('flying');
     expect(sim.deaths).toBe(0);
     expect(sim.lastResetReason).toBeNull();
@@ -283,7 +285,9 @@ describe('Gauntlet: the three hand-built levels', () => {
       expect(lvl.mapId).toBe('gauntlet');
       expect(lvl.rings.length).toBeGreaterThanOrEqual(6);
       expect(lvl.surfaces.length).toBeGreaterThanOrEqual(4);
-      expect(lvl.hazards.length).toBeGreaterThan(0);
+      // The first level has no hazards: the course adds them from the second on.
+      if (i > 0) expect(lvl.hazards.length).toBeGreaterThan(0);
+      else { expect(lvl.hazards).toHaveLength(0); expect(lvl.rings).toHaveLength(40); }
     });
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
   });
