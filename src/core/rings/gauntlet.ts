@@ -396,10 +396,12 @@ function crossover() {
   b.go(80, -8).ring(0.5, -0.2);
   b.go(50, -12).ring(0.5, -0.4);
   b.go(50, -10).ramp(34, { radius: 30 });
-  b.go(60, 16).ring(0.52, 0.25);
-  b.go(62, -2).curve(-80);
-  b.go(68).gate(0.6, 'v');
-  b.go(60, -4).ring(0.5);
+  // The ring stands at the top of the arc the ramp throws the car on, and the turning wall is tall
+  // and wide enough to be there for it: its middle a little over the ring, where the car still is.
+  b.go(60, 18).ring(0.52, 0.2);
+  b.go(64, 2).curve(-80, { radius: 40, height: 40 });
+  b.go(76).gate(0.6, 'v');
+  b.go(64, -4).ring(0.5);
   return b.build(2, 'g02', 'Crossover', 'Cruce de Muros');
 }
 
