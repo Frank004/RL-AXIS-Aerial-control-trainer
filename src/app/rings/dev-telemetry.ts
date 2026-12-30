@@ -27,7 +27,7 @@ export function makeTelemetry(): (sim: RingsSim, input: TelemetryInput) => void 
     const on = s.contact ? s.contact.role : s.grounded ? 'pad' : 'air';
     const row = {
       t: Math.round(performance.now()), lvl: sim.level, ring: sim.ringIndex, phase: sim.phase,
-      on, wheels: s.wheels, grounded: s.grounded,
+      on, wheels: s.grounded ? 4 : s.wheels, grounded: s.grounded,
       pos: s.pos.map(r1), vel: s.vel.map(r1),
       fwd: uu(forwardSpeed(s)), side: uu(sideSpeed(s)),
       hbIn: r1(input.handbrake), hbVal: Math.round(s.handbrakeVal * 100) / 100,
@@ -37,7 +37,7 @@ export function makeTelemetry(): (sim: RingsSim, input: TelemetryInput) => void 
     rows.push(JSON.stringify(row));
     if (frame++ % 6 === 0) {
       box.textContent =
-        `on      ${on}  wheels ${s.wheels}\n` +
+        `on      ${on}  wheels ${row.wheels}\n` +
         `forward ${row.fwd} uu/s\n` +
         `side    ${row.side} uu/s\n` +
         `drift   in ${row.hbIn}  val ${row.hbVal}\n` +

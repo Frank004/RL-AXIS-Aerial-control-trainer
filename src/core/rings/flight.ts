@@ -205,11 +205,9 @@ const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
  * across its nose. Plain steering leaves a little (up to 105 UU/s); a powerslide, most of it.
  */
 export function sideSpeed(state: FlightState): number {
-  const nose = qRotate(stateQuat(state.rot), [0, 0, 1]);
-  const hLen = Math.hypot(nose[0], nose[2]);
-  if (hLen < 1e-4) return 0;
-  // Car right over the ground, perpendicular to the nose's horizontal direction.
-  return Math.abs((state.vel[0] * -nose[2] + state.vel[2] * nose[0]) / hLen);
+  // Along the car's own side axis, so it reads the same on a pad, a wall, a curve or a ceiling.
+  const side = qRotate(stateQuat(state.rot), [1, 0, 0]);
+  return Math.abs(state.vel[0] * side[0] + state.vel[1] * side[1] + state.vel[2] * side[2]);
 }
 
 /** Forward speed over the ground (u/s): the velocity along the car's nose, negative in reverse. */

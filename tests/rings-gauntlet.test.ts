@@ -12,6 +12,7 @@ import {
   makeFlightState,
   reachToward,
   ringsLevelCount,
+  sideSpeed,
   RL_SCALE,
   type FlightInput,
   type FlightState,
@@ -41,6 +42,13 @@ function run(state: FlightState, input: FlightInput, surfaces: readonly Surface[
 }
 
 describe('Surfaces: what the car does when it reaches a wall, a ceiling or a ramp', () => {
+  it('reads a slide across the nose on a wall as it does on a pad', () => {
+    // Wheels on a wall, nose up it, sliding along it: all of that speed is across the nose.
+    const onWall = makeFlightState([0, 50, 0], [0, 0, 20], qFromUpForward([1, 0, 0], [0, 1, 0]), true);
+    expect(sideSpeed(onWall)).toBeCloseTo(20, 6);
+    const onCeiling = makeFlightState([0, 50, 0], [20, 0, 0], qFromUpForward([0, -1, 0], [0, 0, 1]), true);
+    expect(sideSpeed(onCeiling)).toBeCloseTo(20, 6);
+  });
   // The wall's driven face looks along +X; the car comes at it from that side.
   const wall = slab('wall', [0, 100, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);
 
