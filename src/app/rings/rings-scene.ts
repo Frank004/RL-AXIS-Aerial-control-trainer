@@ -448,11 +448,13 @@ export class RingsWorld {
       if (!m) {
         m = buildBackdrop(id);
         this.backdrops.set(id, m);
-        this.scene.add(m);
+        // With the rest of the world, so that it is hidden with it when another mode has the scene.
+        this.root.add(m);
       }
       m.visible = true;
       (m.material as THREE.MeshBasicMaterial).opacity = opacity;
-      placeBackdrop(m, x, z, fogNear, fogFar, y);
+      // The Gauntlet's rows stand on the floor, as they were drawn for it; a generated map's rise with the car.
+      placeBackdrop(m, x, z, fogNear, fogFar, level.mapId === 'gauntlet' ? 0 : y);
     };
     if (level.mapId !== 'gauntlet') { show(`map-${level.mapId}`, 1); return; }
     const mix = worldMixAt(level.number, ringIndex / Math.max(1, level.rings.length));
@@ -520,7 +522,7 @@ export class RingsWorld {
 
     // 4. Themed hazard pillars & instanced world landmarks
     seg.steps.push(() => {
-      buildWorldObstacles(level, seg.group, seg.occluders);
+      buildWorldObstacles(level, seg.group, seg.occluders, beside);
       this.refreshOccluders();
     });
     for (const step of worldScenerySteps(level, seg.group, beside)) seg.steps.push(step);
@@ -1271,7 +1273,7 @@ export class RingsWorld {
     this.disposed = true;
     this.clearAll();
     for (const m of this.backdrops.values()) {
-      this.scene.remove(m);
+      this.root.remove(m);
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     }

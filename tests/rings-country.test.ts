@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
-import { buildWorldObstacles, buildWorldScenery } from '../src/app/rings/rings-themes.ts';
+import { HANGER, buildWorldObstacles, buildWorldScenery } from '../src/app/rings/rings-themes.ts';
+import { worldKit } from '../src/app/rings/rings-props.ts';
 import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
 
@@ -20,8 +21,10 @@ function distPlan(x: number, z: number, a: readonly number[], b: readonly number
 function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: RingsLevel; after?: RingsLevel } | null): void {
   const group = new THREE.Group();
   buildWorldScenery(level, group, beside);
-  buildWorldObstacles(level, group, []);
+  buildWorldObstacles(level, group, [], beside);
   const land = formMaterial();
+  const hanger = worldKit(level.mapId).hanger;
+  const s = new THREE.Vector3(), q = new THREE.Quaternion();
   const rings = levels.flatMap((l) => l.rings);
   const p = new THREE.Vector3(), m = new THREE.Matrix4();
   let tris = 0, ground = 0;
@@ -29,6 +32,18 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
     const geo = o.geometry, pos = geo.getAttribute('position');
     const count = o instanceof THREE.InstancedMesh ? o.count : 1;
     tris += ((geo.index ? geo.index.count : pos.count) / 3) * count;
+    if (hanger && o.geometry === hanger && o instanceof THREE.InstancedMesh) {
+      // What a hanging thing hangs by goes straight up from it: never through a way that passes higher up.
+      for (let k = 0; k < o.count; k++) {
+        o.getMatrixAt(k, m);
+        m.decompose(p, q, s);
+        for (let j = 0; j + 1 < rings.length; j++) {
+          const hole = Math.max(rings[j].radius, rings[j + 1].radius);
+          if (Math.max(rings[j].center[1], rings[j + 1].center[1]) + hole < p.y) continue;
+          expect(distPlan(p.x, p.z, rings[j].center, rings[j + 1].center), `${level.mapId} L${level.number} hanger`).toBeGreaterThan(s.x * HANGER.girth + hole);
+        }
+      }
+    }
     if (o.material !== land) continue;
     if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;
     for (let k = 0; k < count; k++) {

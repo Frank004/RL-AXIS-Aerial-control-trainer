@@ -305,8 +305,26 @@ function addInstancedProps(
 /** How far up a hanging thing's hanger goes: out of the fog and out of the picture (u). */
 const HANG = 560;
 
-/** One hanger for each hanging thing, from its top up out of sight, in one draw. */
-function addHangers(things: readonly { top: readonly number[]; radius: number; yaw: number }[], hanger: THREE.BufferGeometry, material: THREE.Material, target: THREE.Group): void {
+/** How wide a hanger gets, as a share of the radius it is given, and how far it keeps from a ring's rim (u). */
+export const HANGER = { girth: 0.75, clear: 6 };
+
+/**
+ * One hanger for each hanging thing, from its top up out of sight, in one draw. A hanger is not
+ * solid, so one that would come down through the way from ring to ring, this level's or a joined
+ * level's, higher up, is left out.
+ */
+function addHangers(all: readonly { top: readonly number[]; radius: number; yaw: number }[], hanger: THREE.BufferGeometry, material: THREE.Material, target: THREE.Group, level: RingsLevel, beside: Beside | null): void {
+  const rings = [beside?.before, level, beside?.after].flatMap((l) => (l ? l.rings : []));
+  const things = all.filter((t) => {
+    for (let j = 0; j + 1 < rings.length; j++) {
+      const a = rings[j], b = rings[j + 1], hole = Math.max(a.radius, b.radius);
+      if (Math.max(a.center[1], b.center[1]) + hole < t.top[1]) continue;
+      const ux = b.center[0] - a.center[0], uz = b.center[2] - a.center[2];
+      const k = Math.max(0, Math.min(1, ((t.top[0] - a.center[0]) * ux + (t.top[2] - a.center[2]) * uz) / (ux * ux + uz * uz || 1)));
+      if (Math.hypot(t.top[0] - a.center[0] - ux * k, t.top[2] - a.center[2] - uz * k) < t.radius * HANGER.girth + hole + HANGER.clear) return false;
+    }
+    return true;
+  });
   if (!things.length) return;
   const dummy = new THREE.Object3D();
   const inst = new THREE.InstancedMesh(hanger, material, things.length);
@@ -333,10 +351,10 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside
 
 /** `buildWorldScenery` a piece at a time, for a level made ready over several frames: the Gauntlet's is too much work for one. */
 export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): (() => void)[] {
-  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [() => generatedScenery(level, target), () => buildCountry(level, target, beside)];
+  return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [() => generatedScenery(level, target, beside), () => buildCountry(level, target, beside)];
 }
 
-function generatedScenery(level: RingsLevel, target: THREE.Group): void {
+function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside | null): void {
   const kit = worldKit(level.mapId);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
@@ -351,7 +369,7 @@ function generatedScenery(level: RingsLevel, target: THREE.Group): void {
   addInstancedProps(groundProps, kit.props, kit.material, target, dummy, tint, false);
   if (kit.ceilingProps?.length) {
     addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
-    if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target);
+    if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target, level, beside);
   }
 
   // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
@@ -398,12 +416,12 @@ export interface CameraOccluder {
  * hanging jungle vines). Each one is its own mesh, because the camera hides them one by one, but
  * they all share cached models and one material.
  */
-export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occluders: CameraOccluder[]): void {
+export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occluders: CameraOccluder[], beside: Beside | null = null): void {
   if (!level.obstacles.length) return;
   const kit = worldKit(level.mapId);
   const forest = level.mapId === 'forest';
   if (kit.hanger) {
-    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * 0.8, yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target);
+    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * 0.8, yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside);
   }
   level.obstacles.forEach((ob, i) => {
     const pool = ob.hanging && kit.hangingObstacles?.length ? kit.hangingObstacles : kit.obstacles;
