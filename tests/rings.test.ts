@@ -323,6 +323,26 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(FLIGHT.maxSpeed - s.vel[2]).toBeCloseTo(FLIGHT.dodgeImpulse * FLIGHT.flipBackwardMaxSpeedScale * FLIGHT.flipBackwardScale, 4);
   });
 
+  it('turns the car through a flip a tick of torque faster than its top spin, as RocketSim, which caps the spin after turning', () => {
+    const model = new RocketFlightModel();
+    const turn = (input: Partial<FlightInput>) => {
+      const s = makeFlightState([0, 90, 0], [0, 0, 0], [0, 0, 0, 1], false);
+      s.jumped = true; s.hasFlip = true; s.flipTimer = 1.0;
+      model.step(s, { ...NEUTRAL, ...input, jump: true }, [], DT);
+      let deg = 0;
+      for (let i = 1; i < 0.65 * TICK_RATE; i++) {
+        const before = stateQuat(s.rot);
+        model.step(s, NEUTRAL, [], DT);
+        deg += angleBetweenDeg(before, stateQuat(s.rot));
+      }
+      return deg;
+    };
+    // RocketSim turns 268° on a front flip and 277° on a side flip in the 0.65 s of torque; the
+    // reference footage shows 7.36 rad/s mid flip, where 5.5 would give 203°.
+    expect(Math.abs(turn({ pitch: -1 }) - 268)).toBeLessThan(6);
+    expect(Math.abs(turn({ roll: 1 }) - 277)).toBeLessThan(6);
+  });
+
   it('flip cancel takes the pitch out of a front flip, and pitch stays locked 0.3 s after the torque', () => {
     const model = new RocketFlightModel();
     const s = makeFlightState([0, 60, 0], [0, 0, 0], [0, 0, 0, 1], false);

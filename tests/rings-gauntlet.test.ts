@@ -10,7 +10,9 @@ import {
   getEndlessCourse,
   getRingsCourse,
   makeFlightState,
+  reachToward,
   ringsLevelCount,
+  RL_SCALE,
   type FlightInput,
   type FlightState,
 } from '../src/core/rings/index.ts';
@@ -382,21 +384,65 @@ describe('Jumps and landings on the new faces', () => {
     const tap = wallJump(2), hold = wallJump(30);
     expect(tap).toBeGreaterThan(8);
     expect(hold).toBeGreaterThan(tap * 1.6);
-    // The same two pushes as off a pad: the first impulse, then the hold for up to 0.2 s.
-    expect(tap).toBeCloseTo(FLIGHT.jumpImmediateForce + (FLIGHT.jumpHoldAccel - FLIGHT.stickyAccel) * FLIGHT.jumpMinSec, 0);
+    // The same two pushes as off a pad: the first impulse, then the hold for up to 0.2 s. Off a wall
+    // the sticky force is three times a floor's, 975 UU/s² (`_UpdateWheels`), for the 4 ticks the
+    // wheels still reach it: RocketSim's wall jump loses 32.5 UU/s to it.
+    const pushes = (ticks: number) => 875 / 3 + 1460 * ticks * DT - 975 * 4 * DT;
+    expect(tap / RL_SCALE).toBeCloseTo(pushes(3), 0);
+    expect(hold / RL_SCALE).toBeCloseTo(pushes(24), 0);
   });
 
-  it('records the pose a wall was reached in, so the landing plays out instead of snapping', () => {
-    // Coming at the wall rolled 30° off square.
-    const tilted = qFromUpForward([Math.cos(Math.PI / 6), Math.sin(Math.PI / 6), 0], [0, 0, 1]);
-    const car = makeFlightState([3, 100, 0], [-6, 0, 40], tilted);
-    const before = car.landSeq;
-    expect(run(car, NEUTRAL, [wall], 120, (s) => s.contact === wall)).toBeGreaterThan(0);
-    expect(car.landSeq).toBe(before + 1);
-    const angle = 2 * Math.acos(Math.min(1, Math.abs(car.landTilt[3])));
-    expect(angle * DEG).toBeGreaterThan(25);
-    expect(angle * DEG).toBeLessThan(35);
-    expect(car.landImpactSpeed).toBeCloseTo(6, 0);
+  /** A car beside the wall, leaning `lean` degrees off square, its lowest point `gap` UU off it, moving in at `closing` UU/s. */
+  const beside = (lean: number, gap: number, closing: number, input: FlightInput = NEUTRAL, ticks = 90) => {
+    const q = qFromUpForward([Math.cos(lean / DEG), Math.sin(lean / DEG), 0], [0, 0, 1]);
+    const car = makeFlightState([reachToward(q, [1, 0, 0]) + gap * RL_SCALE, 100, 0], [-closing * RL_SCALE, 0, 35], q);
+    const at = run(car, input, [wall], ticks, (s) => s.contact === wall);
+    return { car, sec: at < 0 ? Infinity : (at + 1) * DT };
+  };
+
+  it('catches the car within its wheels\' reach, 11 UU, without it moving in; past that it does not', () => {
+    // RocketSim: gliding along a wall, wheels up to 11 UU off it, the car is on it at once.
+    for (const gap of [0, 4, 8, 10]) expect(beside(0, gap, 0).sec).toBeLessThan(0.02);
+    expect(beside(0, 14, 0).sec).toBe(Infinity);
+    // Drawn in from there to its resting height, not moved to it.
+    const { car } = beside(0, 10, 0);
+    expect(car.contactDist).toBeGreaterThan(FLIGHT.carRestHeight + 8 * RL_SCALE);
+    run(car, GAS, [wall], 30);
+    expect(car.contactDist).toBe(FLIGHT.carRestHeight);
+  });
+
+  it('lets go of a car on its way off faster than the pull can stop', () => {
+    // RocketSim, square to the wall at its resting height: caught at 100 UU/s, gone at 200.
+    expect(beside(0, 0.5, -100).sec).toBeLessThan(0.05);
+    expect(beside(0, 0.5, -200).sec).toBe(Infinity);
+  });
+
+  it('pulls a leaning car onto its wheels up to 75° off square, and the roof and sides past that still bounce', () => {
+    // RocketSim without throttle: 30° 0.24 s and 55° 0.34 s gliding; 75° 0.34 s closing at 300 UU/s; 80° never.
+    expect(Math.abs(beside(30, 3, 0).sec - 0.24)).toBeLessThan(0.05);
+    expect(Math.abs(beside(55, 1, 0).sec - 0.34)).toBeLessThan(0.05);
+    expect(Math.abs(beside(65, 3, 300).sec - 0.2)).toBeLessThan(0.05);
+    expect(Math.abs(beside(74, 3, 300).sec - 0.34)).toBeLessThan(0.08);
+    expect(beside(80, 3, 300).sec).toBe(Infinity);
+    // Throttle adds the auto-roll (RocketSim: 45° in 0.23 s against 0.33 without).
+    expect(beside(45, 3, 0, GAS).sec).toBeLessThan(beside(45, 3, 0).sec - 0.04);
+  });
+
+  it('stays on a wall without throttle and slides down it', () => {
+    const car = makeFlightState([FLIGHT.carRestHeight, 100, 0], [0, 0, 0], qFromUpForward([1, 0, 0], [0, 0, 1]), true);
+    car.contact = wall;
+    run(car, NEUTRAL, [wall], 60);
+    expect(car.contact).toBe(wall);
+    // RocketSim: 294 UU/s down after half a second.
+    expect(-car.vel[1] / RL_SCALE).toBeGreaterThan(150);
+    expect(-car.vel[1] / RL_SCALE).toBeLessThan(330);
+  });
+
+  it('does not take the car back on the ticks after a jump off it', () => {
+    const car = makeFlightState([FLIGHT.carRestHeight, 100, 0], [0, 0, 30], qFromUpForward([1, 0, 0], [0, 0, 1]), true);
+    car.contact = wall;
+    run(car, { ...GAS, jump: true }, [wall], 1);
+    expect(run(car, GAS, [wall], 60, (s) => s.grounded)).toBe(-1);
   });
 
   it('wavedash: a flip just before the wheels touch keeps its push on the ground', () => {
@@ -420,10 +466,5 @@ describe('Jumps and landings on the new faces', () => {
     expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
     for (let i = 0; i < 30; i++) model.step(car, GAS, [pad], DT, []);
     expect(car.vel[2] - speedBefore).toBeGreaterThan(FLIGHT.dodgeImpulse * 0.9);
-    // The settle is handed a spin that closes the tilt at the game's top rate.
-    const spin = Math.hypot(car.landAngVel[0], car.landAngVel[1], car.landAngVel[2]);
-    expect(spin).toBeCloseTo(5.5, 1);
-    const closing = car.landAngVel[0] * car.landTilt[0] + car.landAngVel[1] * car.landTilt[1] + car.landAngVel[2] * car.landTilt[2];
-    expect(closing * (car.landTilt[3] < 0 ? -1 : 1)).toBeLessThan(0);
   });
 });

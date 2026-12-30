@@ -79,7 +79,8 @@ export const FLIGHT = {
   jumpMinSec: 0.025,
   /**
    * The sticky force still pulls the car toward the deck, along its down, for its first 3 ticks in
-   * the air after a jump (RLBot wiki: 325 UU/s², 8.125 UU/s in all).
+   * the air after a jump (RLBot wiki: 325 UU/s², 8.125 UU/s in all). Off a wall or a ramp it is more,
+   * by the face's lean (`SURFACE.stickyBase`), for as long as a wheel is in reach of the face.
    */
   stickyAccel: 325 * RL_SCALE,
   stickySec: 0.025,

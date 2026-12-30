@@ -10,6 +10,7 @@ import {
   platformUnder,
   presentedPose,
   reachToward,
+  releaseSettle,
   startSettle,
   stepSettle,
   type RingPlatform,
@@ -731,9 +732,9 @@ export class RingsWorld {
     const pz = sim.prev.pos[2] + (sim.state.pos[2] - sim.prev.pos[2]) * a;
     const playerPos: Vec3 = [px, py, pz];
 
-    // A landing snaps the sim's pose flat on its tick; the settle plays the tilt out from there.
-    // The pose the deck was hit in is the whole of the settle, so on that tick the sim's own
-    // pose is taken whole too, not part way from the airborne one before it.
+    // With its wheels in reach of the deck the sim puts the car flat on it; the settle plays the
+    // last of the lean out from there. That lean is the whole of the settle, so on that tick the
+    // sim's own pose is taken whole too, not part way from the airborne one before it.
     const st = sim.state;
     const landed = st.landSeq !== this.lastLandSeq;
     if (sim.phase === 'ready' || sim.phase === 'resetting') {
@@ -746,7 +747,8 @@ export class RingsWorld {
     }
     const rotA = st.landSeq !== sim.prev.landSeq ? 1 : a;
     const playerQuat = qSlerp(stateQuat(sim.prev.rot), stateQuat(st.rot), rotA);
-    stepSettle(this.settle, dt);
+    if (st.grounded) stepSettle(this.settle, dt);
+    else releaseSettle(this.settle, dt);
     // On a wall, ramp or ceiling the car is held by that face, not by a pad it may be over.
     const deck = st.contact ? null : platformUnder(px, pz, lvl.platforms);
     const shown = presentedPose(this.settle, playerQuat, playerPos, deck ? deck.surfaceY : null);

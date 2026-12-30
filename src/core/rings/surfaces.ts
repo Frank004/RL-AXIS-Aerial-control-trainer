@@ -10,8 +10,8 @@ import { RL_SCALE } from './constants.ts';
  * - a **quad**: a flat rectangle with a frame `u` (length), `v` (width), `n` (the face that is driven on);
  * - an **arc**: a patch of a cylinder, driven on its inside (the face toward the axis).
  *
- * A slab has a thickness behind its face. The face takes the wheels when the car comes at it
- * wheels first; anything else (the roof, the back of the slab, a blocker) bounces the car.
+ * A slab has a thickness behind its face. The face takes the wheels when they come within their
+ * reach of it (touchdown.ts); anything else (the roof, the back of the slab, a blocker) bounces the car.
  */
 export interface QuadSurface {
   kind: 'quad';
@@ -51,13 +51,8 @@ export type Surface = QuadSurface | ArcSurface;
 export const SURFACE = {
   /** Thickness of a slab behind its driven face. */
   thickness: 1.2,
-  /**
-   * How close the car's pivot comes to a face before it touches: the wheels reach it when the car
-   * is square to it, the body when it is not.
-   */
+  /** How close the car's pivot comes to a face before the body bounces off it, when it is not coming at it on its wheels. */
   touchDist: 0.9,
-  /** Wheels take the face when the car's up is within this of the face's normal (cos 63°). */
-  attachCos: 0.45,
   /** A touch that is not on the wheels bounces: RocketSim `CARWORLD_COLLISION_RESTITUTION`. */
   restitution: 0.3,
   /** Friction of the car's body on the world through a bounce: RocketSim `CARWORLD_COLLISION_FRICTION`. */
@@ -70,8 +65,11 @@ export const SURFACE = {
    * On a wall that is 1.5 g into the wall; on a ceiling 0.5 g, less than its weight: the car drops off.
    */
   stickyBase: 0.5,
-  /** Standing still on a face steeper than this (normal's up under cos 60°) the car slides off. */
-  restMinUp: 0.5,
+  /**
+   * `NON_STICKY_FRICTION_FACTOR_CURVE`: the share of the tyres' grip left without throttle, by the
+   * face's normal up. On a wall it is a tenth, so the car stays on it and slides down.
+   */
+  coastGripCurve: [[0, 0.1], [0.7075, 0.5], [1, 1]] as const,
 } as const;
 
 export const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

@@ -1,0 +1,132 @@
+import { qConj, qRotate, type Quat, type Vec3 } from '../math.ts';
+import { MAX_ANG_SPEED, stateQuat } from '../physics.ts';
+import { HITBOX } from '../touch.ts';
+import { FLIGHT, RL_SCALE } from './constants.ts';
+import { CONTACT_POINTS, TYRE_COUNT } from './landing.ts';
+import { addScaled3, cross3, dot3, norm3 } from './surfaces.ts';
+import type { FlightState } from './flight.ts';
+
+/**
+ * The car between its first tyre touching a face and enough wheels being down to drive on it.
+ *
+ * After RocketSim (commit c2baacb8). A wheel is on a face while the ray down its suspension
+ * reaches it (`btVehicleRL::rayCast`), and the car is on the ground with three wheels there
+ * (`Car::_PreTickUpdate`, `isOnGround`). Until then it is a body in the air that something holds up
+ * at one point: the hit turns it, its weight tips it onto the other wheels, and with a wheel in
+ * reach the game pulls it in (the sticky force of `_UpdateWheels`) and, under throttle, turns it
+ * square (`_UpdateAutoRoll`). The four springs and the hitbox are reduced to one inelastic contact at
+ * the lowest point of the car.
+ */
+export const TOUCHDOWN = {
+  /**
+   * How far past its resting place a wheel still reaches a face: the ray's end (28.0 UU under the
+   * pivot in front, 28.8 behind) less the resting height (17). A square car is caught from 11 UU out.
+   */
+  reach: 11 * RL_SCALE,
+  /** Wheels in reach that make it a car on the ground: `isOnGround`. */
+  wheelsToLand: 3,
+  /** `CAR_AUTOROLL_FORCE` (UU/s²) into the face and `CAR_AUTOROLL_TORQUE` (rad/s²), with throttle and one to three wheels in reach. */
+  autoRollAccel: 100 * RL_SCALE,
+  autoRollTorque: 80,
+  /**
+   * The steepest the car can lean from a face and still be caught by it on its wheels (cos 75°). In
+   * RocketSim a car rolled 75° is taken by a wall it closes on at 300 UU/s, and one rolled 80° is not.
+   */
+  catchCos: Math.cos((75 * Math.PI) / 180),
+  /**
+   * An assist, not the game's: lying on its side or roof on a pad the car rolls back onto its wheels
+   * by itself. The game waits for a press of jump. The rate is the game's (`CAR_AUTOFLIP_TORQUE`,
+   * rad/s², under the car's top spin), and it starts past this lean, where the car's weight no
+   * longer brings it down onto its wheels.
+   */
+  rightingCos: Math.cos((80 * Math.PI) / 180),
+  rightingTorque: 50,
+  /** Lying this close to the deck counts as on it: the car hops a little as it rolls over. */
+  rightingGap: 0.3,
+} as const;
+
+/** The hitbox's radii of gyration squared, about the car's X (pitch), Y (yaw) and Z (roll), as Bullet's box inertia. */
+const GYRATION: Vec3 = (() => {
+  const [w, h, l] = [0, 1, 2].map((i) => HITBOX.max[i] - HITBOX.min[i]);
+  return [(l * l + h * h) / 12, (l * l + w * w) / 12, (w * w + h * h) / 12];
+})();
+
+/** Points this close to the lowest carry the car together: both tyres of an axle, not one of them. */
+const SHARED_CONTACT = 0.03;
+
+/** The most a car already deep in a face is moved out of it in a tick, u. */
+const DEEP_STEP = 0.05;
+
+const spinOf = (state: FlightState): Vec3 => [state.rot[4], state.rot[5], state.rot[6]];
+
+/** Sets the car's spin, under its top rate. */
+function setSpin(state: FlightState, w: Vec3): void {
+  const sp = Math.hypot(w[0], w[1], w[2]);
+  const k = sp > MAX_ANG_SPEED ? MAX_ANG_SPEED / sp : 1;
+  state.rot[4] = w[0] * k; state.rot[5] = w[1] * k; state.rot[6] = w[2] * k;
+}
+
+/** How many of the wheels reach a face with normal `n` from a pivot `d` out from it, the car in pose `q`. */
+export function wheelsInReach(q: Quat, n: Vec3, d: number): number {
+  const lean = dot3(qRotate(q, [0, 1, 0]), n);
+  if (lean <= 0) return 0;
+  let count = 0;
+  for (let i = 0; i < TYRE_COUNT; i++) {
+    if (d + dot3(qRotate(q, CONTACT_POINTS[i]), n) <= TOUCHDOWN.reach * lean) count++;
+  }
+  return count;
+}
+
+/**
+ * Stops the car's lowest point at the face, `d` out from its pivot: the point's speed into the face
+ * goes into lifting the car and turning it, by where the point is. Returns how far the lowest point
+ * is from the face (0 when it was held there); a point on its way out is let go.
+ */
+export function hitFace(state: FlightState, n: Vec3, d: number, dt: number): number {
+  const q = stateQuat(state.rot);
+  const arms = CONTACT_POINTS.map((p) => qRotate(q, p));
+  const low = Math.min(...arms.map((r) => dot3(r, n)));
+  const gap = d + low;
+  if (gap > 0) return gap;
+  const held = arms.filter((r) => dot3(r, n) - low < SHARED_CONTACT);
+  const r: Vec3 = [0, 1, 2].map((i) => held.reduce((sum, a) => sum + a[i], 0) / held.length) as Vec3;
+  const w = spinOf(state);
+  const vn = dot3(state.vel, n) + dot3(cross3(w, r), n);
+  if (vn >= 0) return gap;
+  // The push turns the car about `r × n`, against the hitbox's inertia in the car's own axes.
+  const armBody = qRotate(qConj(q), cross3(r, n));
+  const turnBody: Vec3 = [armBody[0] / GYRATION[0], armBody[1] / GYRATION[1], armBody[2] / GYRATION[2]];
+  const push = -vn / (1 + dot3(armBody, turnBody));
+  state.vel = addScaled3(state.vel, n, push);
+  setSpin(state, addScaled3(w, qRotate(q, turnBody), push));
+  // Out again by what it went in this tick; a car that leaned into the face deeper than that comes out over a few.
+  state.pos = addScaled3(state.pos, n, Math.min(-gap, -vn * dt + DEEP_STEP));
+  return 0;
+}
+
+/**
+ * What the game does to a car with a wheel in reach of a face, over one tick: the sticky force
+ * `sticky` (u/s²) into it and, with `throttle`, the auto-roll, which grows with the lean.
+ */
+export function pullToFace(state: FlightState, n: Vec3, sticky: number, throttle: boolean, dt: number): void {
+  state.vel = addScaled3(state.vel, n, -(sticky + (throttle ? TOUCHDOWN.autoRollAccel : 0)) * dt);
+  if (!throttle) return;
+  const up = qRotate(stateQuat(state.rot), [0, 1, 0]);
+  turnToward(state, cross3(up, n), TOUCHDOWN.autoRollTorque * (1 - Math.max(0, dot3(up, n))), dt);
+}
+
+/** Turns the car about `axis` with `accel` rad/s² for one tick. */
+export function turnToward(state: FlightState, axis: Vec3, accel: number, dt: number): void {
+  if (dot3(axis, axis) < 1e-12) return;
+  setSpin(state, addScaled3(spinOf(state), norm3(axis), accel * dt));
+}
+
+/**
+ * Whether the wheels keep hold of a face the car is moving away from at `vn` (u/s), `d` out from it,
+ * with `pull` (u/s², gravity included) into the face: the pull has to stop the car before the wheels
+ * run out of reach. A jump (292 UU/s) always gets away; RocketSim's wall lets go between 150 and 200.
+ */
+export function wheelsHold(vn: number, d: number, pull: number): boolean {
+  if (vn <= 0) return true;
+  return pull > 0 && (vn * vn) / 2 < pull * (FLIGHT.carRestHeight + TOUCHDOWN.reach - d);
+}

@@ -8,11 +8,10 @@ import type { FlightState } from './flight.ts';
  * sets it up, reduced to one spring under the body and one about the tilt it hit the deck with.
  *
  * In the game (and in RocketSim's `btVehicleRL::updateSuspension`) each wheel is a spring that
- * only pushes up, with one damping going in and another coming out; the car tips onto all four
- * wheels because the ones touching first push it over. The flight model here snaps the wheels flat
- * on the tick the deck is hit and records the pose it hit it in (`FlightState.landTilt`); this
- * module plays that pose out over the following frames. It changes what is drawn, never where the
- * car is: a landing counts, a level clears and the land sound fires on the sim's tick as before.
+ * only pushes up, with one damping going in and another coming out. The flight model tips a car that
+ * comes in tilted onto its wheels (touchdown.ts); with three of them in reach it puts the car flat on
+ * the deck and records the lean, height and speed that were left (`FlightState.landTilt`), and this
+ * module plays those out over the following frames. It changes what is drawn, never where the car is.
  */
 export const LANDING = {
   /**
@@ -28,23 +27,12 @@ export const LANDING = {
   /** How far the body can sink into its springs: `MAX_SUSPENSION_TRAVEL` (12 UU). */
   maxTravel: 12 * RL_SCALE,
   /**
-   * Landed on its roof or side, the car rolls back onto its wheels at the rate of the game's
-   * auto-flip: `CAR_AUTOFLIP_TIME` (0.4 s) for a half turn, in proportion for less.
-   */
-  rollOverRate: Math.PI / 0.4,
-  /** Past this tilt the roll-over rate applies; under it the springs do. */
-  rollOverAngle: Math.PI / 2,
-  /**
    * The springs can only take a tilt their travel allows: 12 UU over the Octane's 85 UU wheelbase,
-   * about 8°. Tilted more, the car stands on one axle and tips over onto the other under gravity.
+   * about 8°. Tilted more, the car stands on one axle and the flight model tips it over (touchdown.ts).
    */
   springAngle: Math.atan((12 * RL_SCALE) / (85 * RL_SCALE)),
-  /**
-   * How fast gravity tips the car about the axle it stands on (rad/s²): g * d / (k² + d²), with d
-   * half the wheelbase from the pivot to that axle and k² = (L² + H²) / 12 the hitbox's radius of
-   * gyration about the axles (the Octane's 120.507 by 38.6591 UU), all in RocketSim's units.
-   */
-  tipAccel: (650 * (85 / 2)) / ((120.507 ** 2 + 38.6591 ** 2) / 12 + (85 / 2) ** 2),
+  /** Off the ground nothing holds the body tilted or squat: what a landing left of either fades at this rate (1/s). */
+  releaseRate: 40,
   /** Integration step (s) for the springs, so frames of any length play the same. */
   substep: 1 / 240,
 } as const;
@@ -52,8 +40,8 @@ export const LANDING = {
 /** How far above their balance point the springs still carry the body: there their push is zero. */
 const EXTEND_LIMIT = FLIGHT.gravity / (LANDING.springRate * LANDING.springRate);
 
-/** Tyre and hitbox points, from the pivot, that must not sink into the deck. */
-const CONTACT_POINTS: readonly Vec3[] = (() => {
+/** Tyre and hitbox points, from the pivot, that must not sink into the deck: the tyres come first. */
+export const CONTACT_POINTS: readonly Vec3[] = (() => {
   const [hx, , front] = HITBOX.max;
   const [, , rear] = HITBOX.min;
   const [, top] = HITBOX.max;
@@ -68,6 +56,9 @@ const CONTACT_POINTS: readonly Vec3[] = (() => {
   for (const x of [-hx, hx]) for (const y of [floor, top]) for (const z of [rear, front]) pts.push([x, y, z]);
   return pts;
 })();
+
+/** The first points of `CONTACT_POINTS` that are tyres. */
+export const TYRE_COUNT = 4;
 
 /** The settle in progress: a tilt about a world axis that the springs bring to zero, and the body's dip. */
 export interface LandingSettle {
@@ -109,7 +100,8 @@ export function startSettle(s: LandingSettle, state: FlightState): void {
   // The spin the car arrived with keeps going, about the tilt axis, until the springs take it.
   const [wx, wy, wz] = state.landAngVel;
   s.angRate = sinHalf > 1e-9 ? wx * s.axis[0] + wy * s.axis[1] + wz * s.axis[2] : 0;
-  s.dip = 0;
+  // Taken with its wheels just in reach, the body starts from above its resting height.
+  s.dip = -state.landRise;
   s.dipRate = Math.max(0, state.landImpactSpeed);
   s.active = true;
 }
@@ -123,23 +115,11 @@ export function stepSettle(s: LandingSettle, dt: number): void {
     const h = Math.min(LANDING.substep, left);
     left -= h;
 
-    // Tilt: rolled past a right angle the car rolls over at the auto-flip rate; standing on one
-    // axle it tips onto the other under gravity, keeping the spin it came with; within the springs'
-    // travel they bring it down, overshooting a little as they damp.
-    if (Math.abs(s.angle) > LANDING.rollOverAngle) {
-      const dir = s.angle > 0 ? -1 : 1;
-      s.angRate = dir * LANDING.rollOverRate;
-      s.angle += s.angRate * h;
-    } else if (Math.abs(s.angle) > LANDING.springAngle) {
-      const dir = s.angle > 0 ? -1 : 1;
-      s.angRate += dir * LANDING.tipAccel * h;
-      s.angle += s.angRate * h;
-    } else {
-      const closing = s.angle * s.angRate < 0;
-      const zeta = closing ? LANDING.dampingIn : LANDING.dampingOut;
-      s.angRate += (-k * k * s.angle - 2 * zeta * k * s.angRate) * h;
-      s.angle += s.angRate * h;
-    }
+    // Tilt: the springs bring it down, overshooting a little as they damp.
+    const closing = s.angle * s.angRate < 0;
+    const zetaTilt = closing ? LANDING.dampingIn : LANDING.dampingOut;
+    s.angRate += (-k * k * s.angle - 2 * zetaTilt * k * s.angRate) * h;
+    s.angle += s.angRate * h;
 
     // Dip: `dip` is how far the body is from where the springs balance its weight. They only push
     // up, so lifted past the point where they carry no weight the body just falls back.
@@ -159,6 +139,18 @@ export function stepSettle(s: LandingSettle, dt: number): void {
   if (Math.abs(s.angle) < 1e-4 && Math.abs(s.angRate) < 1e-3 && Math.abs(s.dip) < 1e-4 && Math.abs(s.dipRate) < 1e-3) {
     s.active = false;
     s.angle = 0; s.angRate = 0; s.dip = 0; s.dipRate = 0;
+  }
+}
+
+/** The car has left the ground: a landing still settling does not go on playing in the air. */
+export function releaseSettle(s: LandingSettle, dt: number): void {
+  if (!s.active) return;
+  const keep = Math.exp(-LANDING.releaseRate * Math.max(0, dt));
+  s.angle *= keep; s.dip *= keep;
+  s.angRate = 0; s.dipRate = 0;
+  if (Math.abs(s.angle) < 1e-3 && Math.abs(s.dip) < 1e-3) {
+    s.active = false;
+    s.angle = 0; s.dip = 0;
   }
 }
 
@@ -192,9 +184,7 @@ export function lowestPoint(q: Quat): number {
 /**
  * The pose to draw: the sim's pose with the settle's tilt over it, and the pivot held up so that
  * no tyre or corner goes under a deck at `deckY` (null when the car is not over one), less the
- * dip into the springs. Coming down tilted, the wheels that reach the deck first stop there while
- * the sim carries the pivot on to its resting height; then the tilt plays out and the body comes
- * down onto all four.
+ * dip into the springs.
  */
 export function presentedPose(
   s: LandingSettle,
