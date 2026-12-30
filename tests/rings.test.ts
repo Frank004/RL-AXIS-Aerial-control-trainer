@@ -7,6 +7,7 @@ import {
   PLATFORM_GEOM,
   FLIGHT,
   RING_GEOM,
+  GENERATED_RINGS_MAPS,
   RINGS_MAPS,
   RingsSim,
   RocketFlightModel,
@@ -61,7 +62,7 @@ describe('Rings maps, courses & escalating difficulty', () => {
     let jungleHangingObs = 0, jungleFloorObs = 0;
     let jungleHangingProps = 0, jungleFloorProps = 0;
 
-    for (const mapId of RINGS_MAPS) {
+    for (const mapId of GENERATED_RINGS_MAPS) {
       const course = getRingsCourse(mapId);
       expect(course).toHaveLength(TOTAL_RINGS_LEVELS);
       let rSum = 0, rCnt = 0, obCnt = 0;
@@ -626,7 +627,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
         beaconPos: [0, 40, 60],
         obstacles: [],
         props: [],
-        icebergs: [],
+        icebergs: [], surfaces: [], hazards: [],
       };
     });
   }
@@ -801,7 +802,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
       beaconPos: [0, 43, 86],
       obstacles: [],
       props: [],
-      icebergs: [],
+      icebergs: [], surfaces: [], hazards: [],
     };
     const sim = new RingsSim({ mode: 'normal', course: [level], flightModel: new RocketFlightModel() });
     sim.phase = 'flying' as RingsPhase; // the loop below compares the phase the compiler just saw set

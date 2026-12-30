@@ -16,6 +16,9 @@ import {
   type RingsRoute,
   type RingsSim,
 } from '../../core/rings/index.ts';
+import { DT } from '../../core/physics.ts';
+import { sampleSurface } from '../../core/rings/surfaces.ts';
+import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
 import {
   GROUND_CLUTTER,
   RINGS_THEMES,
@@ -52,7 +55,12 @@ interface Segment {
   beaconHalo: THREE.Mesh | null;
   /** Build steps still to run, in order; empty once the segment is complete. */
   steps: (() => void)[];
+  /** The Gauntlet's moving hazards in this level, if it has any pieces. */
+  pieces: PiecesHandle | null;
 }
+
+/** How near the camera may come to a slab's face before it is held off it. */
+const CAM_SLAB_CLEARANCE = 0.8;
 
 interface PadEntry {
   group: THREE.Group;
@@ -332,6 +340,7 @@ export class RingsWorld {
       occluders: [],
       beaconMesh: null,
       beaconHalo: null,
+      pieces: null,
       steps: [],
     };
     this.levelGroup.add(seg.group);
@@ -366,8 +375,12 @@ export class RingsWorld {
       if (clutter) clutter.visible = !this.lowDetail;
     });
 
+    // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)
+    seg.steps.push(() => { seg.pieces = buildCoursePieces(level, seg.group); });
+
     // 5. Everything in a level is fixed in place except the spinning beacon: freeze the rest so
-    //    the renderer stops recomputing some hundred transforms every frame.
+    //    the renderer stops recomputing some hundred transforms every frame. Moving hazards are
+    //    frozen too: their handle writes their matrices itself each frame.
     seg.steps.push(() => {
       seg.group.traverse((o) => {
         if (o === seg.group || o === seg.beaconMesh || o === seg.beaconHalo) return;
@@ -724,8 +737,13 @@ export class RingsWorld {
     const rotA = st.landSeq !== sim.prev.landSeq ? 1 : a;
     const playerQuat = qSlerp(stateQuat(sim.prev.rot), stateQuat(st.rot), rotA);
     stepSettle(this.settle, dt);
-    const deck = platformUnder(px, pz, lvl.platforms);
+    // On a wall, ramp or ceiling the car is held by that face, not by a pad it may be over.
+    const deck = st.contact ? null : platformUnder(px, pz, lvl.platforms);
     const shown = presentedPose(this.settle, playerQuat, playerPos, deck ? deck.surfaceY : null);
+
+    // Saws and rotors, at the hazards' clock for this frame.
+    const hazardSec = sim.hazardSec + (sim.phase === 'flying' ? a * DT : 0);
+    for (const seg of this.segments.values()) seg.pieces?.update(hazardSec);
 
     this.floorGroup.position.set(Math.round(px / 25) * 25, 0, Math.round(pz / 25) * 25);
 
@@ -849,6 +867,18 @@ export class RingsWorld {
         carVec.y + RL_CAM.lookHeight + this.pitchBias,
         carVec.z + this.heading.z * RL_CAM.lookForward,
       );
+    }
+
+    // A slab the car is in front of keeps the camera on the car's side of it (a ceiling, a wall on a turn).
+    for (const s of lvl.surfaces) {
+      if (s.role === 'tube') continue;
+      const atCam = sampleSurface(s, [this.camPos.x, this.camPos.y, this.camPos.z]);
+      if (atCam.edge > 0 || atCam.d >= CAM_SLAB_CLEARANCE) continue;
+      if (sampleSurface(s, playerPos).d <= 0) continue;
+      const push = CAM_SLAB_CLEARANCE - atCam.d;
+      this.camPos.x += atCam.n[0] * push;
+      this.camPos.y += atCam.n[1] * push;
+      this.camPos.z += atCam.n[2] * push;
     }
 
     // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
