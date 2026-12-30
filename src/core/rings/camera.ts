@@ -141,3 +141,17 @@ export function facePitchWanted(n: FaceVec | null, nose: FaceVec): number {
   if (!n || n[1] >= FACE_CAM.flatCos) return 0;
   return clampTo(Math.asin(clampTo(nose[1], 1)) * DEG, FACE_CAM.maxPitch);
 }
+
+/**
+ * The camera under a ceiling (this game's choices): it starts to come down while the slab is still
+ * `aheadSec` of travel away, and settles `clearance` under it, so the view is already below the
+ * slab when the car gets there.
+ */
+export const CEILING_CAM = { aheadSec: 0.9, clearance: 2.2, rate: 4, maxDrop: 9 } as const;
+
+/** How far to lower a camera at height `camY` so it sits `clearance` under the lowest of `undersides` (their heights); 0 with none in the way. */
+export function ceilingDrop(camY: number, undersides: readonly number[]): number {
+  let drop = 0;
+  for (const y of undersides) drop = Math.max(drop, camY - (y - CEILING_CAM.clearance));
+  return Math.max(0, Math.min(CEILING_CAM.maxDrop, drop));
+}

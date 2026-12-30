@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../src/core/rings/camera.ts';
+import { FREE_LOOK, blendCamera, freeLookAxis, ringCamOn, stepCamBlend, stepFreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../src/core/rings/camera.ts';
 import { DEFAULT_TUNING, NEUTRAL_RAW, processInput, steerValue } from '../src/core/input.ts';
 import { decodePrefs, decodeProfile, defaultCamPrefs, defaultPrefs, defaultProfile, isDefaultCam } from '../src/app/store-decode.ts';
 
@@ -156,5 +156,16 @@ describe('camera on a wall or ceiling', () => {
     expect(facePitchWanted([-1, 0, 0], [0, 1, 0])).toBe(FACE_CAM.maxPitch);
     expect(facePitchWanted([-1, 0, 0], [0, -1, 0])).toBe(-FACE_CAM.maxPitch);
     expect(facePitchWanted([-1, 0, 0], [0, 0, 1])).toBeCloseTo(0, 6);
+  });
+});
+
+describe('camera under a ceiling', () => {
+  it('stays where it is with nothing overhead, or with a slab well above it', () => {
+    expect(ceilingDrop(20, [])).toBe(0);
+    expect(ceilingDrop(20, [40])).toBe(0);
+  });
+  it('comes down to sit under the lowest slab, by no more than its limit', () => {
+    expect(ceilingDrop(20, [21, 30])).toBeCloseTo(20 - (21 - CEILING_CAM.clearance), 6);
+    expect(ceilingDrop(40, [10])).toBe(CEILING_CAM.maxDrop);
   });
 });

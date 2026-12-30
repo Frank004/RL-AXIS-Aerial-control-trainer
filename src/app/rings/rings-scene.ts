@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
+import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
 import { RAD, qRotate, qSlerp, type Quat, type Vec3 } from '../../core/math.ts';
 import { stateQuat } from '../../core/physics.ts';
 import {
@@ -203,6 +203,8 @@ export class RingsWorld {
   /** On a wall or ceiling: which way the point the camera hangs from stands off the car, and how far the view tilts with the nose (degrees). */
   private readonly camUp = new THREE.Vector3(0, 1, 0);
   private facePitch = 0;
+  /** How far the camera is lowered for a ceiling over the car or just ahead of it (u). */
+  private ceilDrop = 0;
   /** 0 the car camera, 1 the ring camera, and in between while it moves. */
   private camBlend = 0;
   private camTurn: CamTurn = { orbit: 0, look: 0 };
@@ -920,6 +922,7 @@ export class RingsWorld {
       this.pitchBias = 0;
       this.camUp.set(0, 1, 0);
       this.facePitch = 0;
+      this.ceilDrop = 0;
       this.freeLook = { yaw: 0, pitch: 0 };
       this.camInit = true;
     } else {
@@ -1017,6 +1020,30 @@ export class RingsWorld {
         carVec.z + this.camUp.z * camHeight - s[2] * camDistance,
       );
       this.ringLook.set(this.ringPos.x + s[0] * 10, this.ringPos.y + s[1] * 10, this.ringPos.z + s[2] * 10);
+    }
+
+    // A ceiling over the car, or where the car will be shortly: both cameras come down under it ahead of time.
+    {
+      const unders: number[] = [];
+      const lead = CEILING_CAM.aheadSec;
+      for (const s of lvl.surfaces) {
+        if (s.kind !== 'quad' || s.n[1] > -0.7) continue;
+        for (const k of [0, 0.5, 1]) {
+          const at = sampleSurface(s, [px + vel[0] * lead * k, py, pz + vel[2] * lead * k]);
+          // Only a slab the car is under counts, and not one far overhead.
+          if (at.edge === 0 && at.d > 0 && at.d < 30) { unders.push(py + at.d); break; }
+        }
+      }
+      const want = Math.max(ceilingDrop(this.camPos.y, unders), ceilingDrop(this.ringPos.y, unders));
+      this.ceilDrop = teleported ? want : this.ceilDrop + (want - this.ceilDrop) * (1 - Math.exp(-CEILING_CAM.rate * dt));
+      if (this.ceilDrop > 1e-3) {
+        const floorY = RING_GEOM.waterY + 2.8;
+        for (const [pos, look] of [[this.camPos, this.camLook], [this.ringPos, this.ringLook]] as const) {
+          const d = Math.min(this.ceilDrop, Math.max(0, pos.y - floorY));
+          pos.y -= d;
+          look.y -= d;
+        }
+      }
     }
 
     const ring = cameraMode === 'beacon';

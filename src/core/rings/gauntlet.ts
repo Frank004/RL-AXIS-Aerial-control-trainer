@@ -341,10 +341,11 @@ function firstContact() {
   b.go(54, -1, -8).ring(0.54);
   b.go(50, -5, -8).floor(60, 14);
   // Run 3: a wall to ride on the right, then a chain.
-  b.go(64, 4).ring(0.54);
-  b.go(76, 2);
+  // The wall comes soon after the pad; the long gap is the one that follows it.
+  b.go(44, 3).ring(0.54);
+  b.go(26, 1);
   b.wall('right', 90).go(90);
-  b.go(76).ring(0.54);
+  b.go(96).ring(0.54);
   b.go(54, 2, -6).ring(0.54);
   b.go(54, 2, -6).ring(0.54);
   b.go(54, 0, 6).ring(0.54);
@@ -364,10 +365,10 @@ function firstContact() {
   b.go(54, -1).ring(0.52);
   b.go(50, -5).floor(60, 14);
   // Run 5: a wall on the left, then the chain home.
-  b.go(64, 4).ring(0.52);
-  b.go(76, 2);
+  b.go(44, 3).ring(0.52);
+  b.go(26, 1);
   b.wall('left', 90).go(90);
-  b.go(76).ring(0.52);
+  b.go(96).ring(0.52);
   b.go(54, 2, 6).ring(0.52);
   b.go(54, 2, 6).ring(0.5);
   b.go(54, 0, -6).ring(0.5);
@@ -380,19 +381,19 @@ function firstContact() {
 /** Level 2: surfaces in a row. Wall to wall round two panels, a ceiling, a dive onto a ramp, a turn. */
 function crossover() {
   const b = new LevelBuilder(46);
-  b.go(60, 2).ring(0.54);
-  b.go(60);
+  b.go(40, 2).ring(0.54);
+  b.go(24);
   b.panel('left', 14, 2).wall('left', 40, { start: 30 });
   b.panel('right', 100, 7).wall('right', 42, { start: 116 });
   b.go(170);
-  b.go(64, -2).ring(0.54);
+  b.go(92, -2).ring(0.54);
   b.go(46, 0, 14).ring(0.52);
   b.go(46, 2, 14).ring(0.52);
   b.go(50, -2).floor(40, 14);
-  b.go(56, 4);
-  b.ceiling(90, { start: 30 }).panel('down', 140, 3);
-  b.go(140, -2);
-  b.go(46, -8).ring(0.5, -0.3);
+  b.go(26, 4);
+  b.ceiling(90, { start: 14 }).panel('down', 124, 3);
+  b.go(124, -2);
+  b.go(80, -8).ring(0.5, -0.2);
   b.go(50, -12).ring(0.5, -0.4);
   b.go(50, -10).ramp(34, { radius: 30 });
   b.go(60, 16).ring(0.52, 0.25);
