@@ -316,36 +316,241 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
 describe('Gauntlet: the twenty levels', () => {
   const course = getRingsCourse('gauntlet');
 
-  it('has twenty levels of forty rings, each with faces to drive on, and nothing that moves to hit before late in the course', () => {
+  /** A level's pipes: a bent pipe is many short lengths end to end, and counts as the one pipe it is. */
+  const pipesOf = (lvl: { surfaces: readonly Surface[] }): Surface[][] => {
+    const pipes: Surface[][] = [];
+    lvl.surfaces.forEach((s, i) => {
+      if (s.role !== 'tube') return;
+      if (i > 0 && lvl.surfaces[i - 1].role === 'tube') pipes[pipes.length - 1].push(s);
+      else pipes.push([s]);
+    });
+    return pipes;
+  };
+  /** Whether a level has a pipe with a fan turning in it. */
+  const hasFanPipe = (lvl: { surfaces: readonly Surface[]; hazards: readonly Hazard[] }): boolean =>
+    lvl.hazards.some((h) => h.role === 'rotor' && lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0));
+  const hammersOf = (lvl: { hazards: readonly Hazard[] }): number => lvl.hazards.filter((h) => h.role === 'hammer').length;
+
+  /** What a level asks of the car besides flying: its barred rings, its hammers and the bars of its fans. */
+  const loadOf = (lvl: { rings: readonly { center: Vec3; radius: number }[]; hazards: readonly Hazard[] }): number => {
+    const beams = lvl.hazards.filter((h) => h.role === 'beam');
+    const barred = lvl.rings.filter((r) => beams.some((h) => Math.hypot(h.center[0] - r.center[0], h.center[1] - r.center[1], h.center[2] - r.center[2]) < r.radius));
+    return barred.length + hammersOf(lvl) + lvl.hazards.filter((h) => h.role === 'rotor').length;
+  };
+
+  it('has twenty levels of forty rings, each with faces to drive on and something to get past from the first level on', () => {
     expect(course).toHaveLength(GAUNTLET_LEVELS);
     expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
     expect(ringsLevelCount('beach')).toBe(20);
     expect(course).toHaveLength(20);
-    expect(course.some((l) => l.hazards.length > 0)).toBe(true);
     course.forEach((lvl, i) => {
       expect(lvl.number).toBe(i + 1);
       expect(lvl.mapId).toBe('gauntlet');
       expect(lvl.rings).toHaveLength(40);
       expect(lvl.surfaces.length).toBeGreaterThanOrEqual(3);
-      // The first world is for learning the pieces: nothing in it knocks the car about.
-      if (i < 4) expect(lvl.hazards).toHaveLength(0);
-      // Before the last quarter of the course the only hazards are the beams across a ring: nothing moves.
-      if (i < 15) expect(lvl.hazards.every((h) => h.role === 'beam' && !h.motion), `L${lvl.number}`).toBe(true);
+      // The map is rated six stars: every level has a hazard, the first one too.
+      expect(lvl.hazards.length, `L${lvl.number} hazards`).toBeGreaterThan(0);
+      // From level 16 on a hammer swings somewhere in every level.
+      if (i >= 15) expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(1);
+      // A fan turns in a pipe and nowhere else.
+      for (const h of lvl.hazards) if (h.role === 'rotor') expect(lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0), `L${lvl.number} rotor in a pipe`).toBe(true);
     });
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
   });
 
-  it('bars a ring or two of every level from the second world on, in open air and no smaller than a gate', () => {
+  it('shares every obstacle and every kind of platform among the four worlds, with more of them world by world', () => {
+    const worlds = [0, 1, 2, 3].map((w) => course.slice(w * 5, w * 5 + 5));
+    worlds.forEach((levels, w) => {
+      const tag = `world ${w + 1}`;
+      // Every obstacle: a barred ring in every level, a hammer, a pipe with fans.
+      expect(levels.some(hasFanPipe), `${tag} fan pipe`).toBe(true);
+      expect(levels.some((l) => hammersOf(l) > 0), `${tag} hammer`).toBe(true);
+      expect(levels.every((l) => l.hazards.some((h) => h.role === 'beam')), `${tag} barred rings`).toBe(true);
+      // Every kind of platform: pad, launch ramp, straight slope, wall to ride, wall that turns the car, cove or arch, panel, pipe.
+      const surfaces = levels.flatMap((l) => l.surfaces);
+      for (const role of ['floor', 'wall', 'panel', 'ramp', 'curve', 'tube'] as const) expect(surfaces.some((s) => s.role === role), `${tag} ${role}`).toBe(true);
+      expect(surfaces.some((s) => s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) > 0.99), `${tag} turning wall`).toBe(true);
+      // A cove or an arch: a strip of a cylinder that lies along the ground.
+      expect(surfaces.some((s) => s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) < 0.01), `${tag} cove or arch`).toBe(true);
+      expect(surfaces.some((s) => s.kind === 'quad' && s.role === 'floor' && s.n[1] < 0.995), `${tag} slope`).toBe(true);
+    });
+    // What changes from world to world is how many and how often.
+    const load = worlds.map((levels) => levels.reduce((n, l) => n + loadOf(l), 0));
+    for (let w = 1; w < 4; w++) expect(load[w], `world ${w + 1} against world ${w}: ${load.join(', ')}`).toBeGreaterThan(load[w - 1]);
+    for (const lvl of course.slice(18)) {
+      expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(3);
+      expect(pipesOf(lvl).length, `L${lvl.number} pipes`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  /**
+   * A level's platforms, by kind: what the car drives on along the way. They are the path, not obstacles:
+   * a panel is not one, nor is the flat run-in of a ramp, and a bent pipe is the one pipe it is.
+   */
+  const platformsOf = (lvl: { surfaces: readonly Surface[] }): Map<string, number> => {
+    const kinds = new Map<string, number>();
+    const add = (k: string, n = 1) => kinds.set(k, (kinds.get(k) ?? 0) + n);
+    if (pipesOf(lvl).length) add('pipe', pipesOf(lvl).length);
+    for (const s of lvl.surfaces) {
+      if (s.role === 'ramp') add('launch ramp');
+      else if (s.role === 'wall') add('wall');
+      else if (s.role === 'ceiling') add('roof');
+      else if (s.kind === 'quad' && s.role === 'floor' && s.n[1] < 0.995) add('slope');
+      else if (s.kind === 'arc' && s.role === 'curve') add(Math.abs(s.axis[1]) > 0.99 ? 'turning wall' : 'cove or arch');
+    }
+    return kinds;
+  };
+
+  it('gives every level a fair number of platforms of several kinds: they are what this map adds, and they are the path', () => {
+    course.forEach((lvl, i) => {
+      const kinds = platformsOf(lvl);
+      const total = [...kinds.values()].reduce((n, k) => n + k, 0);
+      // Six and more in the first two worlds, eight and more after them, of four kinds and more in every level.
+      expect(total, `L${lvl.number} platforms: ${[...kinds].map(([k, n]) => `${n} ${k}`).join(', ')}`).toBeGreaterThanOrEqual(i < 10 ? 6 : 8);
+      expect(kinds.size, `L${lvl.number} kinds of platform: ${[...kinds.keys()].join(', ')}`).toBeGreaterThanOrEqual(4);
+    });
+  });
+
+  it('drops the car from a cove into the bowl set the other way, by its fall alone', () => {
+    // A bowl is a cove turned over: its middle faces up. The cove before it in the level is the one that feeds it.
+    const isBowl = (s: Surface): boolean => s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) < 0.01 && s.e0[1] < -0.5;
+    const model = new RocketFlightModel();
+    let pairs = 0;
+    const worlds = new Set<number>();
+    for (const lvl of course) {
+      lvl.surfaces.forEach((bowl, i) => {
+        if (!isBowl(bowl) || bowl.kind !== 'arc') return;
+        const cove = lvl.surfaces[i - 1];
+        if (cove.kind !== 'arc') throw new Error(`level ${lvl.number}: no cove before the bowl`);
+        pairs++;
+        worlds.add(Math.floor((lvl.number - 1) / 5));
+        const toward: Vec3 = [bowl.origin[0] - cove.origin[0], 0, bowl.origin[2] - cove.origin[2]];
+        const f: Vec3 = dot3(cove.axis, toward) > 0 ? cove.axis : [-cove.axis[0], 0, -cove.axis[2]];
+        // On the cove's wall, a quarter of the way along it, as the level's line rides it.
+        const out: Vec3 = [cove.e0[0] * Math.cos(0.15), Math.sin(0.15), cove.e0[2] * Math.cos(0.15)];
+        const r = cove.radius - FLIGHT.carRestHeight;
+        for (const speed of [50, 60, 70]) {
+          const start: Vec3 = [cove.origin[0] - f[0] * cove.halfLen * 0.5 + out[0] * r, cove.origin[1] + out[1] * r, cove.origin[2] - f[2] * cove.halfLen * 0.5 + out[2] * r];
+          const st = makeFlightState(start, [f[0] * speed, 0, f[2] * speed], qFromUpForward([-out[0], -out[1], -out[2]], f), true);
+          st.contact = cove;
+          // The throttle on the cove, and then nothing: no stick, no boost, no jump.
+          let rode = 0, landed = false;
+          for (let t = 0; t < 120 * 6 && !landed; t++) {
+            model.step(st, st.grounded ? GAS : NEUTRAL, lvl.platforms, DT, lvl.surfaces);
+            if (st.grounded && st.contact === cove) rode++;
+            landed = st.grounded && st.contact === bowl;
+          }
+          expect(rode, `level ${lvl.number} at ${speed}: rides the cove`).toBeGreaterThan(60);
+          expect(landed, `level ${lvl.number} at ${speed}: comes down in the bowl`).toBe(true);
+        }
+      });
+    }
+    // In three of the four worlds, the last of them among these.
+    expect(pairs).toBeGreaterThanOrEqual(3);
+    expect(worlds.has(3)).toBe(true);
+  });
+
+  it('hangs a panel under every roof, so the roof is the way through and not a thing to pass under', () => {
+    for (const lvl of course) {
+      for (const s of lvl.surfaces) {
+        // A roof: a ceiling slab, or an arched one (a strip of a cylinder whose middle faces straight down).
+        let top: Vec3, down: Vec3;
+        if (s.kind === 'quad') {
+          if (s.role !== 'ceiling') continue;
+          top = s.center; down = s.n;
+        } else {
+          if (s.role !== 'curve') continue;
+          const e1 = cross3(s.axis, s.e0), a = s.sweep / 2;
+          const out: Vec3 = [s.e0[0] * Math.cos(a) + e1[0] * Math.sin(a), s.e0[1] * Math.cos(a) + e1[1] * Math.sin(a), s.e0[2] * Math.cos(a) + e1[2] * Math.sin(a)];
+          if (out[1] < 0.95) continue;
+          top = [s.origin[0] + out[0] * s.radius, s.origin[1] + out[1] * s.radius, s.origin[2] + out[2] * s.radius];
+          down = [-out[0], -out[1], -out[2]];
+        }
+        // The panel hangs straight out of the roof's face, under its middle (a tipped roof's panel is tipped with it).
+        const under = (q: QuadSurface): boolean => {
+          const rel: Vec3 = [q.center[0] - top[0], q.center[1] - top[1], q.center[2] - top[2]];
+          const out = dot3(rel, down);
+          return out > 0 && Math.hypot(rel[0] - down[0] * out, rel[1] - down[1] * out, rel[2] - down[2] * out) < 3;
+        };
+        const panel = lvl.surfaces.find((q): q is QuadSurface => q.kind === 'quad' && q.role === 'panel' && under(q));
+        expect(panel, `L${lvl.number} ${s.role} without a panel`).toBeDefined();
+        // The slot between the roof and the panel's top edge: room for a car on its wheels, and no more than a jump's reach.
+        const gap = dot3([panel!.center[0] - top[0], panel!.center[1] - top[1], panel!.center[2] - top[2]], down) - panel!.halfV;
+        expect(gap, `L${lvl.number} slot`).toBeGreaterThan(5);
+        expect(gap, `L${lvl.number} slot`).toBeLessThan(12);
+      }
+    }
+  });
+
+  /** The panels that stand beside a wall or a turning wall: each with the piece its arrow points at and the slot between the two. */
+  const wallPanels = (lvl: { surfaces: readonly Surface[] }): { panel: QuadSurface; host: Surface; slot: number }[] => lvl.surfaces.flatMap((q) => {
+    if (q.kind !== 'quad' || q.role !== 'panel' || !q.arrow) return [];
+    const edge: Vec3 = [q.center[0] + q.arrow[0] * q.halfV, q.center[1] + q.arrow[1] * q.halfV, q.center[2] + q.arrow[2] * q.halfV];
+    for (const host of lvl.surfaces) {
+      if (!(host.role === 'wall' || (host.kind === 'arc' && host.role === 'curve' && Math.abs(host.axis[1]) > 0.99))) continue;
+      const at = sampleSurface(host, edge);
+      if (at.edge < 1 && at.d > 0 && at.d < 14) return [{ panel: q, host, slot: at.d }];
+    }
+    return [];
+  });
+
+  it('stands a panel out from the face of every wall and turning wall, so the piece is the way on and not a thing to fly past', () => {
+    let walls = 0;
+    for (const lvl of course) {
+      const line = gauntletLine(lvl.number);
+      // Every one of them, in every level: a wall to ride with no panel beside it is a wall to fly past.
+      const hosts = lvl.surfaces.filter((h) => h.role === 'wall' || (h.kind === 'arc' && h.role === 'curve' && Math.abs(h.axis[1]) > 0.99));
+      const shut = new Set(wallPanels(lvl).map((w) => w.host));
+      for (const h of hosts) expect(shut.has(h), `L${lvl.number} ${h.role} #${lvl.surfaces.indexOf(h)}`).toBe(true);
+      walls += hosts.length;
+      for (const { panel, host, slot } of wallPanels(lvl)) {
+        const tag = `L${lvl.number} ${host.role}`;
+        // The slot between the face and the panel's near edge: room for a car on its wheels, and no more.
+        expect(slot, tag).toBeGreaterThan(5);
+        expect(slot, tag).toBeLessThan(12);
+        // Where a straight stretch crosses the panel's plane, in the panel's own frame: along its width, and out from its middle toward the piece.
+        const crossing = (a: Vec3, b: Vec3): { p: Vec3; across: number; toward: number; off: number } | null => {
+          const da = dot3([a[0] - panel.center[0], a[1] - panel.center[1], a[2] - panel.center[2]], panel.n);
+          const db = dot3([b[0] - panel.center[0], b[1] - panel.center[1], b[2] - panel.center[2]], panel.n);
+          if (da * db > 0 || da === db) return null;
+          const t = da / (da - db);
+          const at: Vec3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+          const rel: Vec3 = [at[0] - panel.center[0], at[1] - panel.center[1], at[2] - panel.center[2]];
+          return { p: at, across: dot3(rel, panel.u), toward: dot3(rel, panel.arrow!), off: Math.hypot(rel[0], rel[1], rel[2]) };
+        };
+        const nearest = (pts: readonly Vec3[]) => {
+          let best: ReturnType<typeof crossing> = null;
+          for (let i = 1; i < pts.length; i++) {
+            const c = crossing(pts[i - 1], pts[i]);
+            if (c && (!best || c.off < best.off)) best = c;
+          }
+          return best;
+        };
+        // The written line passes the panel on the piece's side: on the face, in the slot.
+        const on = nearest(line);
+        expect(on, tag).not.toBeNull();
+        expect(on!.toward, tag).toBeGreaterThan(panel.halfV);
+        expect(sampleSurface(host, on!.p).d, tag).toBeLessThan(slot);
+        // The straight way from the ring before the piece to the ring after it is shut: it runs into the panel,
+        // or into the piece, or so close along the face that it is in the slot.
+        const way = nearest(lvl.rings.map((r) => r.center));
+        expect(way, tag).not.toBeNull();
+        const intoPanel = Math.abs(way!.across) <= panel.halfU && Math.abs(way!.toward) <= panel.halfV;
+        expect(intoPanel || sampleSurface(host, way!.p).d < slot + 0.5, tag).toBe(true);
+      }
+    }
+    expect(walls).toBeGreaterThan(40);
+  });
+
+  it('bars more rings as the course goes on, in open air and no smaller than a gate', () => {
     const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     course.forEach((lvl, i) => {
       const beams = lvl.hazards.filter((h) => h.role === 'beam');
       const barred = lvl.rings.filter((r) => beams.some((h) => dist(h.center, r.center) < r.radius));
       // Two beams to a ring, and every beam belongs to one.
       expect(beams.length, `L${lvl.number}`).toBe(barred.length * 2);
-      if (i < 4) return;
-      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(1);
-      // A level with a whole run of gates has eight of them; any other has one in the second world and two after it.
-      if (barred.length < 8) expect(barred.length, `L${lvl.number}`).toBe(i < 8 ? 1 : 2);
+      // One and more in every level of the first world, two and more in the second, three and more after it.
+      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(i < 5 ? 1 : i < 10 ? 2 : 3);
       for (const r of barred) {
         expect(r.radius, `L${lvl.number}`).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * 0.5 - 1e-9);
         expect(r.isCheckpoint).toBe(false);
@@ -379,17 +584,23 @@ describe('Gauntlet: the twenty levels', () => {
       const span = (k: number) => Math.max(...c.map((q) => q[k])) - Math.min(...c.map((q) => q[k]));
       expect(span(0), `L${lvl.number} width`).toBeGreaterThan(300);
       expect(span(1), `L${lvl.number} height`).toBeGreaterThan(30);
-      // And never comes back across itself: its pieces are solid.
-      for (let i = 0; i < c.length; i++) for (let j = i + 4; j < c.length; j++) expect(dist(c[i], c[j]), `L${lvl.number} rings ${i} and ${j}`).toBeGreaterThan(150);
+      // And never comes back through itself: its pieces are solid. Where the line comes round over its own way in
+      // (a circle, a winding pipe) the two passes are a storey and more apart.
+      for (let i = 0; i < c.length; i++) for (let j = i + 4; j < c.length; j++) {
+        if (Math.abs(c[i][1] - c[j][1]) >= 40) continue;
+        expect(dist(c[i], c[j]), `L${lvl.number} rings ${i} and ${j}`).toBeGreaterThan(145);
+      }
     });
   });
 
   it('puts more pieces in a level as the course goes on', () => {
-    const pieces = (from: number, to: number) => course.slice(from, to).reduce((n, l) => n + l.surfaces.length, 0);
+    // A bent pipe is one piece, however many lengths it is made of.
+    const count = (l: { surfaces: readonly Surface[] }) => l.surfaces.filter((s) => s.role !== 'tube').length + pipesOf(l).length;
+    const pieces = (from: number, to: number) => course.slice(from, to).reduce((n, l) => n + count(l), 0);
     expect(pieces(5, 10)).toBeGreaterThan(pieces(0, 5));
     expect(pieces(10, 20) / 2).toBeGreaterThan(pieces(0, 5));
     // From level 13 on there is always a row of pieces to take one after another.
-    course.slice(12).forEach((lvl) => expect(lvl.surfaces.length, `L${lvl.number}`).toBeGreaterThanOrEqual(6));
+    course.slice(12).forEach((lvl) => expect(count(lvl), `L${lvl.number}`).toBeGreaterThanOrEqual(6));
   });
 
   it('uses every piece of the vocabulary somewhere in the course', () => {
@@ -485,6 +696,53 @@ describe('Gauntlet: the twenty levels', () => {
         expect(dist(to.hazards[k].center, to.rings[0].center)).toBeCloseTo(dist(h.center, from.rings[0].center), 6);
         expect(dist(hazardPose(to.hazards[k], 1.3).center, to.rings[0].center)).toBeCloseTo(dist(hazardPose(h, 1.3).center, from.rings[0].center), 6);
       });
+    }
+  });
+
+  it('keeps every level clear of the floor in Endless, where each one starts at the height the last one ended', () => {
+    // A level alone is lifted until its lowest point clears the floor; joined to the run it is not, so its own shape has to.
+    const lowest = (s: Surface): number => {
+      if (s.kind === 'quad') return s.center[1] - Math.abs(s.u[1]) * s.halfU - Math.abs(s.v[1]) * s.halfV;
+      const e1 = cross3(s.axis, s.e0);
+      let low = Infinity;
+      for (let k = 0; k <= 24; k++) {
+        const a = (s.sweep * k) / 24;
+        for (const end of [-1, 1]) low = Math.min(low, s.origin[1] + s.axis[1] * s.halfLen * end + s.radius * (Math.cos(a) * s.e0[1] + Math.sin(a) * e1[1]));
+      }
+      return low;
+    };
+    for (const lvl of getEndlessCourse('gauntlet')) {
+      for (const r of lvl.rings) expect(r.center[1] - r.radius, `L${lvl.number} ring ${r.index + 1}`).toBeGreaterThan(RING_GEOM.waterY + 10);
+      for (const p of lvl.platforms) expect(p.surfaceY, `L${lvl.number} pad`).toBeGreaterThan(RING_GEOM.waterY + 20);
+      for (const s of lvl.surfaces) expect(lowest(s), `L${lvl.number} ${s.role}`).toBeGreaterThan(RING_GEOM.waterY + 10);
+    }
+  });
+
+  it('opens level 19 with a ramp straight off its pad and a column of rings over it, so its long way down starts from a pad no higher than any other', () => {
+    const lvl = course[18];
+    // The pad stands where Endless puts every level's: at the first level's height.
+    expect(lvl.startPlatform.surfaceY).toBe(course[0].startPlatform.surfaceY);
+    // The ramp's run-in is the pad's deck carried on: it begins at the pad's front edge, at its height.
+    const runIn = lvl.surfaces[0];
+    expect(runIn.kind === 'quad' && runIn.role === 'floor').toBe(true);
+    if (runIn.kind !== 'quad') return;
+    expect(runIn.center[1]).toBeCloseTo(lvl.startPlatform.surfaceY, 6);
+    expect(runIn.center[2] - runIn.halfU).toBeCloseTo(lvl.startPlatform.center[2] + lvl.startPlatform.halfLength, 6);
+    const ramp = lvl.surfaces[1];
+    expect(ramp.kind === 'arc' && ramp.role === 'ramp' && ramp.sweep * DEG > 78).toBe(true);
+    // The column over it climbs: its rings stand one over the other, well over the pad.
+    expect(lvl.rings[0].center[1]).toBeGreaterThan(lvl.startPlatform.surfaceY + 30);
+    expect(lvl.rings[1].center[1]).toBeGreaterThan(lvl.rings[0].center[1] + 30);
+    // A car driven off the pad and up the ramp, the stick left alone, goes through both: boosting all the way, or only once it is in the air.
+    for (const boostOnGround of [false, true]) {
+      const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 19 });
+      const off: number[] = [];
+      for (let tick = 0; tick < 120 * 8 && off.length < 2; tick++) {
+        sim.stepTick({ ...GAS, boost: boostOnGround || (!sim.state.grounded && tick > 60) ? 1 : 0 });
+        for (const ev of sim.drainEvents()) if (ev.type === 'ring_pass') off.push(ev.centerDist / lvl.rings[ev.ringIndex].radius);
+      }
+      expect(off.length, `boost on the ground ${boostOnGround}`).toBe(2);
+      for (const k of off) expect(k, `boost on the ground ${boostOnGround}`).toBeLessThan(0.6);
     }
   });
 });
@@ -690,7 +948,8 @@ describe('The column: a row of rings over a ramp that climbs to nearly upright',
     }
     return off;
   };
-  const steep = (l: { surfaces: readonly Surface[] }) => l.surfaces.some((s) => s.kind === 'arc' && s.role === 'ramp' && s.sweep * DEG > 78);
+  // A column stands in the middle of a level, after a pad (level 19's opening ramp is as steep, off the start pad: it has its own test).
+  const steep = (l: { surfaces: readonly Surface[] }) => l.surfaces.some((s, i) => i > 1 && s.kind === 'arc' && s.role === 'ramp' && s.sweep * DEG > 78);
 
   it('is in three levels, and a car driven straight up the ramp under boost goes through the whole row near the middle', () => {
     const levels = getRingsCourse('gauntlet').filter(steep).map((l) => l.number);
