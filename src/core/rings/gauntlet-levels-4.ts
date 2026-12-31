@@ -37,15 +37,36 @@ const windPipe = (turn: number, rise: number, parts: 2 | 3 | 4, fans: readonly n
 }, turn + sum(shape.lead?.[1]) + sum(shape.tail?.[1]));
 
 /**
+ * A quarter pipe straight off the pad, a column of rings over it flown on boost, and at the top the
+ * mouth of a pipe that winds `turn` degrees and ends `rise` higher (or lower), a fan in its first and
+ * last bends. The level wins its height here, at its start: what follows is the way down from it, so
+ * a level that dives far stays clear of the floor with its start pad no higher than any other's.
+ */
+const towerPipe = (turn: number, rise: number, tail: Chain): Run => looping((b, s) => {
+  b.ramp(80, { radius: 28, runIn: 40 });
+  for (const up of TOWER.rises) b.boostUp(up).ringArc(s);
+  b.go(70, TOWER.over).ring(0.86, 0.4);
+  b.go(SPACE.before + 10, 0, 0, false);
+  for (let i = 0; i < 3; i++) {
+    b.bend(turn / 3, { radius: BENT, bend: 100, rise: rise / 3, fans: i === 1 ? [] : [0.5] });
+    if (i < 2) b.ring(INSIDE);
+  }
+  b.go(SPACE.after * 0.7, rise * 0.1).ring(big(s, 1.2));
+  chainOf(b, s, tail[0], tail[1]);
+}, turn + sum(tail[1]));
+/** The tower's column: how far over the ramp's lip each of its rings stands above the last, and the climb out over its top. */
+const TOWER = { rises: [18, 46], over: 34 } as const;
+
+/**
  * A full circle on two walls, each a half turn, with a climb between them, so the line comes round
  * a storey over its own way in. The climb is gentle enough to be made from the wheels' speed.
  */
 const roundabout = (hand: 1 | -1): Run => looping((b, s) => {
   chainOf(b, s, [1]);
-  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 60, height: 34 });
+  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 60, height: 34, block: true });
   b.go(90, 15, 0, false).ring(big(s, 1.5), 0.12);
   b.go(G, 17, 0, false).ring(big(s), 0.14);
-  b.go(SPACE.before + 14, 2, 0, false).curve(180 * hand, { radius: 60, height: 34 });
+  b.go(SPACE.before + 14, 2, 0, false).curve(180 * hand, { radius: 60, height: 34, block: true });
   b.go(90, 12, 0, false).ring(big(s, 1.5), 0.1);
   chainOf(b, s, [10, 8, -12, -14], [14 * hand, 16 * hand, -16 * hand, -16 * hand]);
 }, 358 * hand);
@@ -175,7 +196,7 @@ const curvePipe = (curveTurn: number, pipeTurn: number, rise: number): Run => lo
  */
 const clockTower = (turn: number, periodSec: number): Run => looping((b, s) => {
   chainOf(b, s, [3, 4]);
-  b.go(SPACE.before + 14).curve(turn, { radius: 100, height: 34 });
+  b.go(SPACE.before + 14).curve(turn, { radius: 100, height: 34, block: true });
   b.go(76, -20).ring(big(s, 1.5), -0.2);
   b.go(SPACE.before + 10, -4);
   b.slope(44, 16);
@@ -193,7 +214,7 @@ const wallForge = (side: Side, periodSec: number): Run => gentle((b, s) => {
   b.fly(56).ringArc(big(s));
   b.fly(20);
   meet(b, side);
-  b.wall(side, 110, { lean: 35, height: 40 }).go(110, 0, 0, false);
+  b.wall(side, 110, { lean: 35, height: 40, block: true }).go(110, 0, 0, false);
   b.go(SPACE.before + 30, -19);
   b.slope(56, -16);
   b.go(SPACE.before + 20, -6).ring(big(s, 1.5), -0.15);
@@ -213,11 +234,11 @@ const wallSwing = (first: Side): Run => looping((b, s) => {
   b.fly(56).ringArc(big(s));
   b.fly(20);
   meet(b, first);
-  b.wall(first, 80, { lean: 35, height: 40 }).go(80, 0, 0, false);
+  b.wall(first, 80, { lean: 35, height: 40, block: true }).go(80, 0, 0, false);
   b.go(60).ring(big(s, 1.3));
   meet(b, other);
   b.go(SPACE.before);
-  b.wall(other, 80, { lean: 35, height: 40 }).go(80, 0, 0, false);
+  b.wall(other, 80, { lean: 35, height: 40, block: true }).go(80, 0, 0, false);
   b.go(SPACE.before + 30, -19);
   b.slope(56, -16);
   b.go(SPACE.before + 20, -6).ring(s, -0.15);
@@ -242,7 +263,8 @@ export const LEVELS_4: readonly LevelSpec[] = [
   },
   {
     en: 'Clockwork', es: 'Relojería',
-    runs: [windPipe(-84, -18, 3, [0, 2], { tail: [[-8, -14, -10], [-9, -10, -8]] }), hammerWeave(3, 1), clockTower(-80, 3.2), windPipe(360, 90, 4, [1, 3]), RUN.coveDrop('left')],
+    drivesOff: true,
+    runs: [towerPipe(-84, -18, [[-9, -12], [-13, -14]]), hammerWeave(3, 1), clockTower(-80, 3.2), windPipe(360, 90, 4, [1, 3]), RUN.coveDrop('left')],
     bars: [[5, 'h'], [20, 'v'], [21, 'h'], [22, 'v'], [37, 'h']],
   },
   {

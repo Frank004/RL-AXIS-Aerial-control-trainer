@@ -70,7 +70,7 @@ const slopeToWall = (side: Side): Run => (b, s) => {
   b.fly(56).ringArc(big(s));
   b.fly(20);
   meet(b, side);
-  b.wall(side, 100, { lean: 30, height: 40 }).go(100, 0, 0, false);
+  b.wall(side, 100, { lean: 30, height: 40, block: true }).go(100, 0, 0, false);
   b.go(SPACE.after, -4).ring(big(s, 1.3));
   chainOf(b, s, [-6, -6, -4, -2], times([10, 12, -10, -12], hand));
 };

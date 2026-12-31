@@ -58,6 +58,14 @@ export const PIECE = {
    */
   roofSlot: 8,
   roofPanel: 44,
+  /** Beside a wall or a turning wall with a panel: how far along the piece the panel stands, as a share of its length. The car is on the wall before it. */
+  wallBlockAt: 0.62,
+  /**
+   * A turning wall's panel closes the straight way from this far before the wall to this far after it
+   * (a ring stands about there on either side), and reaches this much past that way.
+   */
+  blockLead: 70,
+  blockPast: 14,
 } as const;
 
 /**
@@ -131,6 +139,16 @@ export class LevelBuilder {
     this.h += turnDeg;
     this.p = this.at(dist, 0, dy);
     this.line.push(this.p);
+    return this;
+  }
+
+  /**
+   * Brings the cursor down onto the start pad's deck, at its front edge: for a level whose first
+   * piece is driven onto straight off the pad, not flown to.
+   */
+  deck(): this {
+    this.p = [this.p[0], this.startY + REST, this.p[2]];
+    this.line[this.line.length - 1] = this.p;
     return this;
   }
 
@@ -242,7 +260,7 @@ export class LevelBuilder {
   }
 
   /** A wall beside the line, to ride with the wheels on it. The cursor stays. */
-  wall(side: Side, len: number, o: { start?: number; offset?: number; height?: number; lean?: number } = {}): this {
+  wall(side: Side, len: number, o: { start?: number; offset?: number; height?: number; lean?: number; block?: boolean } = {}): this {
     const s = side === 'right' ? 1 : -1;
     const offset = o.offset ?? PIECE.wallOffset;
     const start = o.start ?? 0;
@@ -255,6 +273,9 @@ export class LevelBuilder {
       u: this.f, v: cross3(n, this.f), n,
       halfU: len / 2, halfV: (o.height ?? PIECE.wallHeight) / 2,
     });
+    // `block` stands a panel out from the wall's face, across the air beside it: the way on is the slot
+    // between the two, wheels on the wall, and not the flight past it.
+    if (o.block) this.hang(this.at(start + len * PIECE.wallBlockAt, s * offset), cross3(n, this.f), n, (o.height ?? PIECE.wallHeight) / 2);
     this.line.push(this.at(start + len * 0.45, s * (offset - REST * Math.cos(lean)), REST * Math.sin(lean)), this.at(start + len * 0.85, s * (offset - REST * Math.cos(lean)), REST * Math.sin(lean)));
     return this;
   }
@@ -284,19 +305,21 @@ export class LevelBuilder {
    * A panel hung under a roof, square across the line: it shuts the way under the roof and leaves a
    * slot between its top edge and the roof, so the roof is the way through and not a thing to pass
    * under. `roof` is a point of the roof's face, `across` the level direction in that face and
-   * `down` the way out of it (its normal). The cursor stays; the line is the caller's to write.
+   * `down` the way out of it (its normal). A wall's panel is the same thing turned on its side: it
+   * stands out from the wall's face. `along` is the way the car travels there, where that is not the
+   * cursor's heading. The cursor stays; the line is the caller's to write.
    */
-  private hang(roof: Vec3, across: Vec3, down: Vec3, halfWidth: number): void {
-    const back: Vec3 = [-this.f[0], 0, -this.f[2]];
+  private hang(roof: Vec3, across: Vec3, down: Vec3, halfWidth: number, along: Vec3 = this.f, reach: number = PIECE.roofPanel): void {
+    const back: Vec3 = [-along[0], 0, -along[2]];
     // Square to the line whatever the roof's tilt: the panel's own up, in its plane and across `across`.
     const v = cross3(back, across);
-    const drop = PIECE.roofSlot + PIECE.roofPanel / 2;
+    const drop = PIECE.roofSlot + reach / 2;
     // `v` points up or down with the hand of `across`: take the panel down from the roof either way.
     const sign = dot3(v, down) > 0 ? 1 : -1;
     this.surfaces.push({
       kind: 'quad', role: 'panel', drivable: false,
       center: addScaled3(roof, v, sign * drop),
-      u: across, v, n: back, halfU: halfWidth, halfV: PIECE.roofPanel / 2,
+      u: across, v, n: back, halfU: halfWidth, halfV: reach / 2,
       arrow: [-sign * v[0], -sign * v[1], -sign * v[2]],
     });
   }
@@ -330,7 +353,7 @@ export class LevelBuilder {
    * The line comes in a margin inside the wall's start, meets the wall as it curves in, follows it
    * and leaves the same margin inside its end. The cursor moves to the exit, turned.
    */
-  curve(turnDeg: number, o: { radius?: number; height?: number } = {}): this {
+  curve(turnDeg: number, o: { radius?: number; height?: number; block?: boolean } = {}): this {
     const radius = o.radius ?? PIECE.curveRadius;
     const toRight = turnDeg > 0;
     const f = this.f;
@@ -350,7 +373,27 @@ export class LevelBuilder {
       halfLen: (o.height ?? PIECE.wallHeight) / 2,
     });
     const onArc = (a: number, r: number): Vec3 => addScaled3(addScaled3(c, e0, Math.cos(a) * r), f, Math.sin(a) * r);
-    this.line.push(onArc(attack + (sweep - attack) * 0.3, radius - REST), onArc(attack + (sweep - attack) * 0.8, radius - REST));
+    this.line.push(onArc(attack + (sweep - attack) * 0.3, radius - REST));
+    if (o.block) {
+      // A panel standing in from the wall's face, across the inside of the turn: the way round is the slot
+      // between the two, wheels on the wall, and not the cut across the corner. The line is pinned to the wall there.
+      const a = attack + (sweep - attack) * PIECE.wallBlockAt;
+      const out: Vec3 = addScaled3([e0[0] * Math.cos(a), 0, e0[2] * Math.cos(a)], f, Math.sin(a));
+      const along: Vec3 = addScaled3([-e0[0] * Math.sin(a), 0, -e0[2] * Math.sin(a)], f, Math.cos(a));
+      // The cut it has to close runs straight from a ring before the wall to one after it, and the tighter
+      // and longer the turn the further in from the wall that is (across a half turn it passes the far side
+      // of the wall's centre): the panel reaches in past it.
+      const exit = onArc(sweep, inner);
+      const from = addScaled3(this.p, f, -PIECE.blockLead);
+      const to = addScaled3(exit, addScaled3([-e0[0] * Math.sin(sweep), 0, -e0[2] * Math.sin(sweep)], f, Math.cos(sweep)), PIECE.blockLead);
+      const side = (q: Vec3): number => (q[0] - c[0]) * along[0] + (q[2] - c[2]) * along[2];
+      const t = side(from) / (side(from) - side(to) || 1);
+      const cut = (from[0] + (to[0] - from[0]) * t - c[0]) * out[0] + (from[2] + (to[2] - from[2]) * t - c[2]) * out[2];
+      const reach = Math.max(PIECE.roofPanel, radius - PIECE.roofSlot - cut + PIECE.blockPast);
+      this.hang(onArc(a, radius), UP, [-out[0], 0, -out[2]], (o.height ?? PIECE.wallHeight) / 2, along, reach);
+      this.line.push(onArc(a, radius - REST));
+    }
+    this.line.push(onArc(attack + (sweep - attack) * 0.8, radius - REST));
     this.p = onArc(sweep, inner);
     this.h += turnDeg;
     this.line.push(this.p);
@@ -829,11 +872,11 @@ export const RUN = {
     b.fly(56).ringArc(big(s));
     b.fly(20);
     meet(b, first);
-    b.wall(first, len, { lean, height: 40 }).go(len, 0, 0, false);
+    b.wall(first, len, { lean, height: 40, block: true }).go(len, 0, 0, false);
     b.go(60).ring(big(s, 1.3));
     meet(b, other);
     b.go(SPACE.before);
-    b.wall(other, len, { lean, height: 40 }).go(len, 0, 0, false);
+    b.wall(other, len, { lean, height: 40, block: true }).go(len, 0, 0, false);
     b.go(SPACE.before + 30, -19);
     b.slope(56, -16);
     b.go(SPACE.before + 20, -6).ring(s, -0.15);
@@ -1048,5 +1091,7 @@ export interface LevelSpec {
   en: string;
   es: string;
   runs: readonly Run[];
+  /** The first run begins on the start pad's deck, with a piece to drive onto, and not in the air off the pad. */
+  drivesOff?: boolean;
   bars?: readonly (readonly [ring: number, beams: 'v' | 'h'])[];
 }

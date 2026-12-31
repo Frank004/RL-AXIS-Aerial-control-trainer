@@ -482,6 +482,64 @@ describe('Gauntlet: the twenty levels', () => {
     }
   });
 
+  /** The panels that stand beside a wall or a turning wall: each with the piece its arrow points at and the slot between the two. */
+  const wallPanels = (lvl: { surfaces: readonly Surface[] }): { panel: QuadSurface; host: Surface; slot: number }[] => lvl.surfaces.flatMap((q) => {
+    if (q.kind !== 'quad' || q.role !== 'panel' || !q.arrow) return [];
+    const edge: Vec3 = [q.center[0] + q.arrow[0] * q.halfV, q.center[1] + q.arrow[1] * q.halfV, q.center[2] + q.arrow[2] * q.halfV];
+    for (const host of lvl.surfaces) {
+      if (!(host.role === 'wall' || (host.kind === 'arc' && host.role === 'curve' && Math.abs(host.axis[1]) > 0.99))) continue;
+      const at = sampleSurface(host, edge);
+      if (at.edge < 1 && at.d > 0 && at.d < 14) return [{ panel: q, host, slot: at.d }];
+    }
+    return [];
+  });
+
+  it('stands a panel out from the face of some walls and turning walls, so the piece is the way on and not a thing to fly past', () => {
+    const perWorld = [0, 0, 0, 0];
+    for (const lvl of course) {
+      const line = gauntletLine(lvl.number);
+      for (const { panel, host, slot } of wallPanels(lvl)) {
+        perWorld[Math.floor((lvl.number - 1) / 5)]++;
+        const tag = `L${lvl.number} ${host.role}`;
+        // The slot between the face and the panel's near edge: room for a car on its wheels, and no more.
+        expect(slot, tag).toBeGreaterThan(5);
+        expect(slot, tag).toBeLessThan(12);
+        // Where a straight stretch crosses the panel's plane, in the panel's own frame: along its width, and out from its middle toward the piece.
+        const crossing = (a: Vec3, b: Vec3): { p: Vec3; across: number; toward: number; off: number } | null => {
+          const da = dot3([a[0] - panel.center[0], a[1] - panel.center[1], a[2] - panel.center[2]], panel.n);
+          const db = dot3([b[0] - panel.center[0], b[1] - panel.center[1], b[2] - panel.center[2]], panel.n);
+          if (da * db > 0 || da === db) return null;
+          const t = da / (da - db);
+          const at: Vec3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+          const rel: Vec3 = [at[0] - panel.center[0], at[1] - panel.center[1], at[2] - panel.center[2]];
+          return { p: at, across: dot3(rel, panel.u), toward: dot3(rel, panel.arrow!), off: Math.hypot(rel[0], rel[1], rel[2]) };
+        };
+        const nearest = (pts: readonly Vec3[]) => {
+          let best: ReturnType<typeof crossing> = null;
+          for (let i = 1; i < pts.length; i++) {
+            const c = crossing(pts[i - 1], pts[i]);
+            if (c && (!best || c.off < best.off)) best = c;
+          }
+          return best;
+        };
+        // The written line passes the panel on the piece's side: on the face, in the slot.
+        const on = nearest(line);
+        expect(on, tag).not.toBeNull();
+        expect(on!.toward, tag).toBeGreaterThan(panel.halfV);
+        expect(sampleSurface(host, on!.p).d, tag).toBeLessThan(slot);
+        // The straight way from the ring before the piece to the ring after it is shut: it runs into the panel,
+        // or into the piece, or so close along the face that it is in the slot.
+        const way = nearest(lvl.rings.map((r) => r.center));
+        expect(way, tag).not.toBeNull();
+        const intoPanel = Math.abs(way!.across) <= panel.halfU && Math.abs(way!.toward) <= panel.halfV;
+        expect(intoPanel || sampleSurface(host, way!.p).d < slot + 0.5, tag).toBe(true);
+      }
+    }
+    // Some in every world, and no fewer world by world.
+    expect(perWorld[0]).toBeGreaterThan(0);
+    for (let w = 1; w < 4; w++) expect(perWorld[w], `world ${w + 1}`).toBeGreaterThanOrEqual(perWorld[w - 1]);
+  });
+
   it('bars more rings as the course goes on, in open air and no smaller than a gate', () => {
     const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     course.forEach((lvl, i) => {
@@ -636,6 +694,53 @@ describe('Gauntlet: the twenty levels', () => {
         expect(dist(to.hazards[k].center, to.rings[0].center)).toBeCloseTo(dist(h.center, from.rings[0].center), 6);
         expect(dist(hazardPose(to.hazards[k], 1.3).center, to.rings[0].center)).toBeCloseTo(dist(hazardPose(h, 1.3).center, from.rings[0].center), 6);
       });
+    }
+  });
+
+  it('keeps every level clear of the floor in Endless, where each one starts at the height the last one ended', () => {
+    // A level alone is lifted until its lowest point clears the floor; joined to the run it is not, so its own shape has to.
+    const lowest = (s: Surface): number => {
+      if (s.kind === 'quad') return s.center[1] - Math.abs(s.u[1]) * s.halfU - Math.abs(s.v[1]) * s.halfV;
+      const e1 = cross3(s.axis, s.e0);
+      let low = Infinity;
+      for (let k = 0; k <= 24; k++) {
+        const a = (s.sweep * k) / 24;
+        for (const end of [-1, 1]) low = Math.min(low, s.origin[1] + s.axis[1] * s.halfLen * end + s.radius * (Math.cos(a) * s.e0[1] + Math.sin(a) * e1[1]));
+      }
+      return low;
+    };
+    for (const lvl of getEndlessCourse('gauntlet')) {
+      for (const r of lvl.rings) expect(r.center[1] - r.radius, `L${lvl.number} ring ${r.index + 1}`).toBeGreaterThan(RING_GEOM.waterY + 10);
+      for (const p of lvl.platforms) expect(p.surfaceY, `L${lvl.number} pad`).toBeGreaterThan(RING_GEOM.waterY + 20);
+      for (const s of lvl.surfaces) expect(lowest(s), `L${lvl.number} ${s.role}`).toBeGreaterThan(RING_GEOM.waterY + 10);
+    }
+  });
+
+  it('opens level 19 with a ramp straight off its pad and a column of rings over it, so its long way down starts from a pad no higher than any other', () => {
+    const lvl = course[18];
+    // The pad stands where Endless puts every level's: at the first level's height.
+    expect(lvl.startPlatform.surfaceY).toBe(course[0].startPlatform.surfaceY);
+    // The ramp's run-in is the pad's deck carried on: it begins at the pad's front edge, at its height.
+    const runIn = lvl.surfaces[0];
+    expect(runIn.kind === 'quad' && runIn.role === 'floor').toBe(true);
+    if (runIn.kind !== 'quad') return;
+    expect(runIn.center[1]).toBeCloseTo(lvl.startPlatform.surfaceY, 6);
+    expect(runIn.center[2] - runIn.halfU).toBeCloseTo(lvl.startPlatform.center[2] + lvl.startPlatform.halfLength, 6);
+    const ramp = lvl.surfaces[1];
+    expect(ramp.kind === 'arc' && ramp.role === 'ramp' && ramp.sweep * DEG > 78).toBe(true);
+    // The column over it climbs: its rings stand one over the other, well over the pad.
+    expect(lvl.rings[0].center[1]).toBeGreaterThan(lvl.startPlatform.surfaceY + 30);
+    expect(lvl.rings[1].center[1]).toBeGreaterThan(lvl.rings[0].center[1] + 30);
+    // A car driven off the pad and up the ramp, the stick left alone, goes through both: boosting all the way, or only once it is in the air.
+    for (const boostOnGround of [false, true]) {
+      const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 19 });
+      const off: number[] = [];
+      for (let tick = 0; tick < 120 * 8 && off.length < 2; tick++) {
+        sim.stepTick({ ...GAS, boost: boostOnGround || (!sim.state.grounded && tick > 60) ? 1 : 0 });
+        for (const ev of sim.drainEvents()) if (ev.type === 'ring_pass') off.push(ev.centerDist / lvl.rings[ev.ringIndex].radius);
+      }
+      expect(off.length, `boost on the ground ${boostOnGround}`).toBe(2);
+      for (const k of off) expect(k, `boost on the ground ${boostOnGround}`).toBeLessThan(0.6);
     }
   });
 });
@@ -841,7 +946,8 @@ describe('The column: a row of rings over a ramp that climbs to nearly upright',
     }
     return off;
   };
-  const steep = (l: { surfaces: readonly Surface[] }) => l.surfaces.some((s) => s.kind === 'arc' && s.role === 'ramp' && s.sweep * DEG > 78);
+  // A column stands in the middle of a level, after a pad (level 19's opening ramp is as steep, off the start pad: it has its own test).
+  const steep = (l: { surfaces: readonly Surface[] }) => l.surfaces.some((s, i) => i > 1 && s.kind === 'arc' && s.role === 'ramp' && s.sweep * DEG > 78);
 
   it('is in three levels, and a car driven straight up the ramp under boost goes through the whole row near the middle', () => {
     const levels = getRingsCourse('gauntlet').filter(steep).map((l) => l.number);

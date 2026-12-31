@@ -62,8 +62,10 @@ function composed(number: number) {
   const rises = RISES[(number - 1 + Math.floor((number - 1) / RISES.length)) % RISES.length];
   const write = (startY: number, bias = 0) => {
     const b = new LevelBuilder(startY, bias);
-    // A straight stretch off the start pad, to take off along before the first run begins to turn.
-    b.go(50, 4, 0, false);
+    // A straight stretch off the start pad, to take off along before the first run begins to turn; or none,
+    // when the first run is driven onto from the pad.
+    if (spec.drivesOff) b.deck();
+    else b.go(50, 4, 0, false);
     spec.runs.forEach((run, i) => {
       const m = measure(run, s);
       // A run's own circle or hairpin is kept: only the rest of its turning is made up to the level's sweep.

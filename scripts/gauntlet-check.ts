@@ -6,6 +6,7 @@
 // first level that breaks one; this goes on and reports each level on its own, which is what is
 // wanted while a level is being laid out.
 import { getRingsCourse } from '../src/core/rings/course.ts';
+import { getEndlessCourse } from '../src/core/rings/endless.ts';
 import { RING_GEOM } from '../src/core/rings/constants.ts';
 import { gauntletLine } from '../src/core/rings/gauntlet.ts';
 import { hazardReach } from '../src/core/rings/hazards.ts';
@@ -174,6 +175,16 @@ for (const lvl of getRingsCourse('gauntlet')) {
       const at = sampleSurface(s, r.center);
       if (at.edge === 0 && s.role !== 'tube' && Math.abs(at.d) <= 8) bad.push(`ring ${r.index} is within 8 of a ${s.role}`);
     }
+  }
+
+  // In Endless the level starts where the one before it ended, at the first level's height, whatever it is
+  // lifted to on its own: its rings and pads have to clear the floor from there.
+  {
+    const joined = getEndlessCourse('gauntlet')[lvl.number - 1];
+    const lowRing = Math.min(...joined.rings.map((r) => r.center[1] - r.radius)) - RING_GEOM.waterY;
+    const lowPad = Math.min(...joined.platforms.map((q) => q.surfaceY)) - RING_GEOM.waterY;
+    if (lowRing <= 10) bad.push(`in Endless a ring comes down to ${lowRing.toFixed(0)} over the floor (more than 10)`);
+    if (lowPad <= 20) bad.push(`in Endless a pad comes down to ${lowPad.toFixed(0)} over the floor (more than 20)`);
   }
 
   let length = 0;
