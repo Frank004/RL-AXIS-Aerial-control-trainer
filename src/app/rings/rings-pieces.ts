@@ -3,16 +3,18 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
 import { SURFACE, type ArcSurface, type QuadSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
-import { worldAt, type GauntletWorld, type GauntletWorldId, type HazardSkin, type PiecePalette } from './gauntlet-worlds.ts';
+import { worldAt, type BarSkin, type GauntletWorld, type GauntletWorldId, type HazardSkin, type PiecePalette } from './gauntlet-worlds.ts';
 
 /**
  * The Gauntlet's course pieces, in the colours of the world they stand in: slabs to drive on, panels
  * with an arrow, and the hazards that knock the car about. A piece is built like a block from a toy
  * construction kit: a bright face to drive on, a plain body behind it and a pale line round its edge.
  *
- * Whatever the world, a hazard is red: no world's pieces or scenery are. It is painted in stripes,
- * red wound with a second colour, so a bar reads as a thing to keep off and not as part of the
- * course. Its shape is the same in every world; the skin is the world's own (`HazardSkin`).
+ * A hammer and a fan are red whatever the world: no world's pieces or scenery are. They are painted
+ * in stripes, red wound with a second colour, so they read as things to keep off and not as part of
+ * the course; their shape is the same in every world and the skin is the world's own (`HazardSkin`).
+ * The bars across a ring are a thing of their world instead (`BarSkin`): a pipe, a stone column, a
+ * log; where a world names none they are the striped rod too.
  */
 const CANDY = {
   /** Share of a stripe's repeat that is red: the larger part, so a bar far off still reads red. */
@@ -270,6 +272,8 @@ function painted(g: THREE.BufferGeometry, u: number): THREE.BufferGeometry {
 }
 
 const BAR_SIDES = 10;
+/** A shaped bar's body, as a share of the half width of the square bar the car hits: round, and through that square's corners or nearly. */
+const BAR_GIRTH = 1.3;
 
 /**
  * A round bar along local X with the stripes wound round it at 45 degrees. The winding is worked
@@ -322,8 +326,82 @@ function hammerHead(radius: number, halfLen: number): THREE.BufferGeometry {
   return g;
 }
 
-/** A hazard's shape, in its own frame (local X, Y, Z are its `u`, `v`, `n`). */
-function hazardGeometry(h: Hazard): THREE.BufferGeometry {
+const tint = new THREE.Color();
+
+/** Gives every point of `g` the one colour, for a material that reads its colours from the shape. */
+function tinted(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  tint.setHex(hex);
+  const n = g.attributes.position.count, c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { c[i * 3] = tint.r; c[i * 3 + 1] = tint.g; c[i * 3 + 2] = tint.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
+/** A length of round stock about local X: from `x0` to `x1` along it. */
+function drum(x0: number, x1: number, radius: number, sides: number, hex: number, open = true): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(radius, radius, Math.abs(x1 - x0), sides, 1, open);
+  g.rotateZ(-Math.PI / 2);
+  g.translate((x0 + x1) / 2, 0, 0);
+  return tinted(g, hex);
+}
+
+/**
+ * A ring's bar in the shape its world gives it, along local X from `-half` to `half`, `radius`
+ * thick: the car hits a square bar of that half width, and the body here is no thicker than a round
+ * one drawn over it, so what is seen is what is hit. The collars, plinths and ropes stand a little
+ * proud of it, as trim does.
+ */
+function shapedBar(half: number, radius: number, skin: BarSkin): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  if (skin.shape === 'pipe') {
+    // A length of pipe with a collar at each end and a seam where each collar begins.
+    const sides = 14, collar = Math.min(radius * 2.4, half * 0.3), seam = radius * 0.35;
+    parts.push(drum(-half + collar, half - collar, radius, sides, skin.body));
+    for (const end of [-1, 1]) {
+      parts.push(drum(end * (half - collar), end * half, radius * 1.42, sides, skin.trim, false));
+      parts.push(drum(end * (half - collar - seam), end * (half - collar), radius * 1.14, sides, skin.accent));
+    }
+  } else if (skin.shape === 'column') {
+    // A column lying or standing between two square plinths: drums of stone with a joint between each, one in three mossy.
+    const sides = 8, plinth = Math.min(radius * 1.5, half * 0.2), neck = plinth * 0.55;
+    const shaft = half - plinth - neck, count = Math.max(2, Math.round((shaft * 2) / (radius * 3.4))), each = (shaft * 2) / count, joint = radius * 0.22;
+    parts.push(drum(-shaft, shaft, radius * 0.86, sides, skin.trim));
+    for (let k = 0; k < count; k++) {
+      const x0 = -shaft + k * each;
+      parts.push(drum(x0 + joint / 2, x0 + each - joint / 2, radius, sides, k % 3 === 1 ? skin.accent : skin.body, false));
+    }
+    for (const end of [-1, 1]) {
+      parts.push(drum(end * shaft, end * (shaft + neck), radius * 1.28, sides, skin.body, false));
+      const block = new THREE.BoxGeometry(plinth, radius * 3.1, radius * 3.1);
+      block.translate(end * (half - plinth / 2), 0, 0);
+      parts.push(tinted(block, skin.trim));
+    }
+  } else {
+    // A log: bark in ridges, a cut end at each side, two lashings of rope and the stump of a branch.
+    const sides = 10;
+    const bark = drum(-half, half, radius, sides, skin.body);
+    // Every other line along the bark is darker: ridges, without a texture.
+    const c = bark.attributes.color;
+    for (let i = 0; i < c.count; i++) if ((i % (sides + 1)) % 2 === 1) c.setXYZ(i, c.getX(i) * 0.62, c.getY(i) * 0.62, c.getZ(i) * 0.62);
+    parts.push(bark);
+    for (const end of [-1, 1]) {
+      const cut = new THREE.CircleGeometry(radius, sides);
+      cut.rotateY((end * Math.PI) / 2);
+      cut.translate(end * half, 0, 0);
+      parts.push(tinted(cut, skin.trim));
+      const rope = Math.min(radius * 1.1, half * 0.16), at = half * 0.66;
+      parts.push(drum(end * at - rope / 2, end * at + rope / 2, radius * 1.24, sides, skin.accent, false));
+    }
+    const stump = new THREE.CylinderGeometry(radius * 0.42, radius * 0.5, radius * 0.9, 6);
+    stump.translate(half * 0.18, radius * 1.2, 0);
+    parts.push(tinted(stump, skin.trim));
+  }
+  // Every part with the same make-up, so they join into one shape: no index, as a box and a tube differ in theirs.
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)), false);
+}
+
+/** A hazard's shape, in its own frame (local X, Y, Z are its `u`, `v`, `n`). `bar` is what its world makes of a ring's bar, if anything. */
+function hazardGeometry(h: Hazard, bar?: BarSkin): THREE.BufferGeometry {
   // A bar is drawn round and a little wider than the square the car hits, so its corners do not stand outside it.
   const round = 1.12;
   switch (h.role) {
@@ -336,7 +414,7 @@ function hazardGeometry(h: Hazard): THREE.BufferGeometry {
       return mergeGeometries([bar, boss(h.half[0], h.half[1] * 3.2, h.half[1] * 2.2)], false);
     }
     case 'rotor': return mergeGeometries([stripedBar(h.half[0] * 2, h.half[1] * round), boss(0, h.half[1] * 2.4, h.half[2] * 1.6)], false);
-    case 'beam': return stripedBar(h.half[0] * 2, h.half[1] * round);
+    case 'beam': return bar ? shapedBar(h.half[0], h.half[1] * BAR_GIRTH, bar) : stripedBar(h.half[0] * 2, h.half[1] * round);
   }
 }
 
@@ -361,7 +439,8 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
         rim: new THREE.LineBasicMaterial({ color: pal.trim }),
         panel: new THREE.MeshStandardMaterial({ color: pal.panel, roughness: 0.85, metalness: 0.05 }),
         panelRim: new THREE.LineBasicMaterial({ color: pal.arrow }),
-        arrow: new THREE.MeshBasicMaterial({ color: pal.arrow, side: THREE.DoubleSide }),
+        // The arrow lies a hair off its panel's face: from far off the two would be at one depth and flicker, so it is drawn as the nearer.
+        arrow: new THREE.MeshBasicMaterial({ color: pal.arrow, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
         shell: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.5, metalness: 0.05, side: THREE.BackSide, transparent: true, opacity: 0.4, depthWrite: false }),
         shellBack: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.2, depthWrite: false }),
         hoop: new THREE.MeshBasicMaterial({ color: pal.trim }),
@@ -378,6 +457,16 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
       const map = hazardMap(m.world.id, m.world.hazard);
       mat = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: CANDY.glow, roughness: m.world.hazard.roughness, metalness: 0.1 });
       hazardMats.set(m, mat);
+    }
+    return mat;
+  };
+  // And one for the bars across its rings, in a world that makes them a thing of its own: its colours are in the shape.
+  const barMats = new Map<PieceMats, THREE.Material>();
+  const barMatOf = (m: PieceMats, bar: BarSkin): THREE.Material => {
+    let mat = barMats.get(m);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: bar.roughness, metalness: 0.05, flatShading: bar.shape === 'column', emissive: bar.body, emissiveIntensity: CANDY.glow * 0.6 });
+      barMats.set(m, mat);
     }
     return mat;
   };
@@ -419,7 +508,9 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
   for (const h of level.hazards) {
     // A hazard wears the skin of the world it stands in, as the pieces wear its colours. A moving one is placed by
     // its pivot, which a hammer's head and its handle share: one hammer is never in two skins.
-    const obj = new THREE.Mesh(hazardGeometry(h), hazardMatOf(matsAt(progressAt(h.motion ? h.motion.pivot : h.center))));
+    const m = matsAt(progressAt(h.motion ? h.motion.pivot : h.center));
+    const bar = h.role === 'beam' ? m.world.hazard.bar : undefined;
+    const obj = new THREE.Mesh(hazardGeometry(h, bar), bar ? barMatOf(m, bar) : hazardMatOf(m));
     obj.position.set(h.center[0], h.center[1], h.center[2]);
     orient(obj, h.u, h.v, h.n);
     target.add(obj);
