@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
-import { SURFACE, type Surface } from '../../core/rings/surfaces.ts';
+import { SURFACE, type ArcSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
 import { worldAt, type PiecePalette } from './gauntlet-worlds.ts';
 
@@ -60,7 +60,7 @@ function arrowGeometry(): THREE.ShapeGeometry {
 }
 
 /** The materials of one world's pieces. */
-interface PieceMats { top: THREE.Material; side: THREE.Material; panel: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; pal: PiecePalette }
+interface PieceMats { top: THREE.Material; side: THREE.Material; panel: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
 
 function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
   const g = new THREE.Group();
@@ -89,25 +89,9 @@ function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
     return g;
   }
   // An arc: a strip of a cylinder, its inside the driven face. Local Y is the axis, angle 0 on local Z turning toward local X.
-  const whole = s.sweep >= Math.PI * 2 - 1e-6;
+  // (A whole tube is not built here: a pipe's lengths are drawn together, see `buildPipe`.)
   const segs = Math.max(8, Math.ceil((s.sweep / (Math.PI * 2)) * 48));
-  if (whole) {
-    // A tube is seen through, so what is inside it can be read from outside: two thin shells and hoops along its length.
-    const inner = new THREE.CylinderGeometry(s.radius, s.radius, s.halfLen * 2, segs, 1, true, 0, s.sweep);
-    const outer = new THREE.CylinderGeometry(s.radius + SURFACE.thickness, s.radius + SURFACE.thickness, s.halfLen * 2, segs, 1, true, 0, s.sweep);
-    g.add(
-      new THREE.Mesh(inner, m.shell),
-      new THREE.Mesh(outer, m.shellBack),
-    );
-    // A hoop every 25 or so; a short length (one of a bent pipe's) has the one at its near end, which is the joint.
-    const hoops = Math.max(1, Math.round((s.halfLen * 2) / 25));
-    for (let k = 0; k <= (s.halfLen * 2 < 40 ? 0 : hoops); k++) {
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(s.radius, 0.18, 6, 40), new THREE.MeshBasicMaterial({ color: m.pal.trim }));
-      hoop.rotation.x = Math.PI / 2;
-      hoop.position.y = -s.halfLen + (k / hoops) * s.halfLen * 2;
-      g.add(hoop);
-    }
-  } else {
+  {
     // A curved slab, closed on every side like the flat ones: the ring sector between the driven
     // face and the back of the slab, drawn in the plane across the axis and pushed along it.
     const sector = new THREE.Shape();
@@ -131,12 +115,53 @@ function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
   }
   g.position.set(s.origin[0], s.origin[1], s.origin[2]);
   // CylinderGeometry's angle 0 is local +Z and grows toward local +X: local Z = e0, local X = axis × e0, local Y = axis.
-  const e1: [number, number, number] = [
+  orient(g, e1Of(s), s.axis, s.e0);
+  return g;
+}
+
+function e1Of(s: ArcSurface): [number, number, number] {
+  return [
     s.axis[1] * s.e0[2] - s.axis[2] * s.e0[1],
     s.axis[2] * s.e0[0] - s.axis[0] * s.e0[2],
     s.axis[0] * s.e0[1] - s.axis[1] * s.e0[0],
   ];
-  orient(g, e1, s.axis, s.e0);
+}
+
+const isTube = (s: Surface): s is ArcSurface => s.kind === 'arc' && s.sweep >= Math.PI * 2 - 1e-6;
+
+/**
+ * A pipe: one length of tube, or the many short ones a bent pipe is made of, drawn as three meshes
+ * however many lengths there are (its inside, its outside and its hoops). A tube is seen through, so
+ * what is inside it can be read from outside: two thin shells, and a hoop every so often and at every joint.
+ */
+function buildPipe(tubes: readonly ArcSurface[], m: PieceMats): THREE.Object3D {
+  const inner: THREE.BufferGeometry[] = [], outer: THREE.BufferGeometry[] = [], hoops: THREE.BufferGeometry[] = [];
+  const place = new THREE.Matrix4();
+  const turnTo = (a: ArcSurface, b: ArcSurface | undefined): number =>
+    b ? Math.acos(Math.min(1, a.axis[0] * b.axis[0] + a.axis[1] * b.axis[1] + a.axis[2] * b.axis[2])) : 0;
+  tubes.forEach((s, i) => {
+    const e1 = e1Of(s);
+    place.makeBasis(vx.set(e1[0], e1[1], e1[2]), vy.set(s.axis[0], s.axis[1], s.axis[2]), vz.set(s.e0[0], s.e0[1], s.e0[2])).setPosition(s.origin[0], s.origin[1], s.origin[2]);
+    // Where the pipe bends, each length is drawn on to meet the next on the outside of the bend, so no wedge is left open there.
+    const before = s.radius * Math.tan(turnTo(s, tubes[i - 1]) / 2), after = s.radius * Math.tan(turnTo(s, tubes[i + 1]) / 2);
+    const len = s.halfLen * 2 + before + after, mid = (after - before) / 2;
+    for (const [list, r] of [[inner, s.radius], [outer, s.radius + SURFACE.thickness]] as const) {
+      const shell = new THREE.CylinderGeometry(r, r, len, 48, 1, true);
+      shell.translate(0, mid, 0);
+      list.push(shell.applyMatrix4(place));
+    }
+    // A hoop every 25 or so along a long length, and one at each end of the pipe and at every joint.
+    const n = Math.max(1, Math.round((s.halfLen * 2) / 25));
+    for (let k = 0; k <= n; k++) {
+      if (k === n && i < tubes.length - 1) continue;
+      const hoop = new THREE.TorusGeometry(s.radius, 0.18, 4, 32);
+      hoop.rotateX(Math.PI / 2);
+      hoop.translate(0, -s.halfLen + (k / n) * s.halfLen * 2, 0);
+      hoops.push(hoop.applyMatrix4(place));
+    }
+  });
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeGeometries(inner, false), m.shell), new THREE.Mesh(mergeGeometries(outer, false), m.shellBack), new THREE.Mesh(mergeGeometries(hoops, false), m.hoop));
   return g;
 }
 
@@ -268,6 +293,7 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
         panel: new THREE.MeshStandardMaterial({ color: pal.panel, roughness: 0.85, metalness: 0.05 }),
         shell: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.5, metalness: 0.05, side: THREE.BackSide, transparent: true, opacity: 0.4, depthWrite: false }),
         shellBack: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.2, depthWrite: false }),
+        hoop: new THREE.MeshBasicMaterial({ color: pal.trim }),
       };
       mats.set(world.id, m);
     }
@@ -278,8 +304,24 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     ? new THREE.MeshStandardMaterial({ map: candyMap(), emissive: 0xffffff, emissiveMap: candyMap(), emissiveIntensity: CANDY.glow, roughness: 0.4, metalness: 0.1 })
     : null;
 
-  // Pieces are listed in the order the level is flown, so their place in the list is their place in the level.
-  level.surfaces.forEach((s, i) => target.add(buildSurface(s, matsAt(i / Math.max(1, level.surfaces.length - 1)))));
+  // A piece takes the colours of the world it stands in: how far along the level it is, by the ring nearest to it.
+  const progressOf = (s: Surface): number => {
+    const p = s.kind === 'quad' ? s.center : s.origin;
+    let best = 0, bestD = Infinity;
+    level.rings.forEach((r, i) => {
+      const d = (r.center[0] - p[0]) ** 2 + (r.center[1] - p[1]) ** 2 + (r.center[2] - p[2]) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    return best / Math.max(1, level.rings.length - 1);
+  };
+  for (let i = 0; i < level.surfaces.length; i++) {
+    const s = level.surfaces[i];
+    if (!isTube(s)) { target.add(buildSurface(s, matsAt(progressOf(s)))); continue; }
+    // The lengths of one pipe follow one another in the list: they are drawn together.
+    const tubes = [s];
+    while (i + 1 < level.surfaces.length && isTube(level.surfaces[i + 1])) tubes.push(level.surfaces[++i] as ArcSurface);
+    target.add(buildPipe(tubes, matsAt(progressOf(tubes[tubes.length >> 1]))));
+  }
 
   const moving: { hazard: Hazard; obj: THREE.Object3D }[] = [];
   for (const h of level.hazards) {
