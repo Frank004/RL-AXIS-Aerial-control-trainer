@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { buildCoursePieces } from '../src/app/rings/rings-pieces.ts';
 import { getRingsCourse } from '../src/core/rings/index.ts';
+import { GAUNTLET_WORLDS } from '../src/app/rings/gauntlet-worlds.ts';
 import { hazardPose, type Hazard } from '../src/core/rings/hazards.ts';
 import type { Surface } from '../src/core/rings/surfaces.ts';
 
@@ -34,13 +35,13 @@ function reach(mesh: THREE.Mesh) {
 }
 
 describe('Hazards as drawn: red wound with white, one mesh each', () => {
-  it('draws every hazard of a level as one mesh, all with the one striped material', () => {
-    for (const n of [5, 16, 19, 20]) {
+  it('draws every hazard of a level as one mesh, all in the one striped material of the world they stand in', () => {
+    for (const n of [3, 16, 19, 20]) {
       const { meshes } = built(n);
       expect(meshes, `L${n}`).toHaveLength(level(n).hazards.length);
       expect(new Set(meshes.map((m) => m.material)).size, `L${n}`).toBe(1);
     }
-    // The same paint in every level: built once, not once a level.
+    // The same paint in every level of a world: built once, not once a level.
     const a = built(16).meshes[0].material as THREE.MeshStandardMaterial, b = built(19).meshes[0].material as THREE.MeshStandardMaterial;
     expect(a).not.toBe(b);
     expect(a.map).toBe(b.map);
@@ -49,17 +50,54 @@ describe('Hazards as drawn: red wound with white, one mesh each', () => {
     // Far off the stripes are finer than a pixel: they blend to one colour instead of crawling.
     expect(a.map!.generateMipmaps).toBe(true);
     expect(a.map!.minFilter).toBe(THREE.LinearMipmapLinearFilter);
-    // The map carries the colours: a tint over it would turn the white stripes red.
+    // The map carries the colours: a tint over it would turn the pale stripes red.
     expect(a.color.getHex()).toBe(0xffffff);
   });
 
-  it('paints more red than white, so a bar far off still reads as a hazard', () => {
-    const map = (built(16).meshes[0].material as THREE.MeshStandardMaterial).map!;
-    const px = (map.image as { data: Uint8Array }).data;
-    let red = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i + 1] < 128) red++;
-    expect(red / (px.length / 4)).toBeGreaterThan(0.5);
-    expect(red / (px.length / 4)).toBeLessThan(0.75);
+  /** The colours of a paint's row, texel by texel. */
+  const rowOf = (m: THREE.Material): number[] => {
+    const px = ((m as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array }).data;
+    const row: number[] = [];
+    for (let i = 0; i < px.length; i += 4) row.push((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
+    return row;
+  };
+
+  it('gives each world its own skin for the same shapes, and leads every one with red', () => {
+    // One level in each world: the hazards' shapes are built by the same code, the paint is the world's.
+    const skins = [3, 8, 13, 18].map((n) => rowOf(built(n).meshes[0].material as THREE.Material));
+    expect(new Set(skins.map((row) => row.join(','))).size).toBe(4);
+    GAUNTLET_WORLDS.forEach((world, i) => {
+      const row = skins[i];
+      // Red is the larger part of the stripe, so a bar far off still reads as a hazard; the second colour is the world's.
+      const red = row.filter((c) => c === world.hazard.red).length / row.length;
+      expect(red, world.id).toBeGreaterThan(0.5);
+      expect(red, world.id).toBeLessThan(0.75);
+      expect(row.filter((c) => c === world.hazard.second).length / row.length, world.id).toBeGreaterThan(0.25);
+      // Red in every world, whatever it is wound with: strong in red and weak in green and blue.
+      const r = world.hazard.red >> 16, g = (world.hazard.red >> 8) & 255, b = world.hazard.red & 255;
+      expect(r, world.id).toBeGreaterThan(220);
+      expect(Math.max(g, b), world.id).toBeLessThan(90);
+      // The plain parts read the middle of each band: neither falls on the fine line.
+      expect(row[Math.floor(row.length * 0.3)], world.id).toBe(world.hazard.red);
+      expect(row[Math.floor(row.length * 0.8)], world.id).toBe(world.hazard.second);
+    });
+  });
+
+  it('paints a hazard in the skin of the world it stands in where a level crosses from one world to the next', () => {
+    // Level 15 begins in the jungle and ends in the dream: it has hazards in both, and no hammer in two skins.
+    const { meshes } = built(15);
+    const lvl = level(15);
+    const mats = [...new Set(meshes.map((m) => m.material))];
+    expect(mats).toHaveLength(2);
+    const jungle = rowOf(mats[0] as THREE.Material), dream = rowOf(mats[1] as THREE.Material);
+    expect(jungle).toContain(GAUNTLET_WORLDS[2].hazard.second);
+    expect(dream).toContain(GAUNTLET_WORLDS[3].hazard.second);
+    lvl.hazards.forEach((h, i) => {
+      if (h.role !== 'arm') return;
+      const head = lvl.hazards.findIndex((q) => q.role === 'hammer' && q.motion?.pivot === h.motion?.pivot);
+      expect(head).toBeGreaterThanOrEqual(0);
+      expect(meshes[i].material).toBe(meshes[head].material);
+    });
   });
 
   it('makes no hazard material in a level without hazards', () => {

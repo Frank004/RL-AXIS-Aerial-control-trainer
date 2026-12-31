@@ -3,25 +3,26 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
 import { SURFACE, type ArcSurface, type QuadSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
-import { worldAt, type PiecePalette } from './gauntlet-worlds.ts';
+import { worldAt, type GauntletWorld, type GauntletWorldId, type HazardSkin, type PiecePalette } from './gauntlet-worlds.ts';
 
 /**
  * The Gauntlet's course pieces, in the colours of the world they stand in: slabs to drive on, panels
  * with an arrow, and the hazards that knock the car about. A piece is built like a block from a toy
  * construction kit: a bright face to drive on, a plain body behind it and a pale line round its edge.
  *
- * Whatever the world, a hazard is red: no world's pieces or scenery are. It is painted like a stick
- * of rock, red wound with white, so a bar reads as a thing to keep off and not as part of the course.
+ * Whatever the world, a hazard is red: no world's pieces or scenery are. It is painted in stripes,
+ * red wound with a second colour, so a bar reads as a thing to keep off and not as part of the
+ * course. Its shape is the same in every world; the skin is the world's own (`HazardSkin`).
  */
 const CANDY = {
-  red: 0xff3b30,
-  white: 0xfff3e6,
   /** Share of a stripe's repeat that is red: the larger part, so a bar far off still reads red. */
   redShare: 0.6,
+  /** How many texels of the paint's row the fine line takes at each place the two colours meet. */
+  line: 2,
   /** How much of its own colour a hazard gives off, to stand out in a dim world. */
   glow: 0.22,
 } as const;
-/** Where the two colours are read on the paint (see `candyMap`): the middle of each band. */
+/** Where the two colours are read on the paint (see `hazardMap`): the middle of each band. */
 const PAINT = { red: CANDY.redShare / 2, white: (1 + CANDY.redShare) / 2 } as const;
 
 /** The moving hazards of a level in the scene, to place each frame. */
@@ -56,7 +57,7 @@ function arrowGeometry(): THREE.ShapeGeometry {
 }
 
 /** The materials of one world's pieces. */
-interface PieceMats { top: THREE.Material; side: THREE.Material; rim: THREE.Material; panel: THREE.Material; panelRim: THREE.Material; arrow: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
+interface PieceMats { world: GauntletWorld; top: THREE.Material; side: THREE.Material; rim: THREE.Material; panel: THREE.Material; panelRim: THREE.Material; arrow: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
 
 /** The part of `geo` that is in the given groups, as a geometry of its own. `geo` has no index. */
 function partOf(geo: THREE.BufferGeometry, groups: readonly number[]): THREE.BufferGeometry {
@@ -227,19 +228,23 @@ function buildPipe(tubes: readonly ArcSurface[], m: PieceMats): THREE.Object3D {
   return g;
 }
 
-let paint: THREE.DataTexture | null = null;
+const paints = new Map<GauntletWorldId, THREE.DataTexture>();
 
 /**
- * The hazards' paint: one row of texels, red then white. A bar winds it round itself as stripes
- * (`stripedBar`); a plain part reads one colour of it (`painted`), so every hazard is drawn with the
- * one material. Built in code, so there is no file to load, and kept for the page like the
- * roughness map: it is 64 texels.
+ * A world's paint for its hazards: one row of texels, red then the world's second colour, with the
+ * world's fine line at the end of each band. A bar winds it round itself as stripes (`stripedBar`);
+ * a plain part reads one colour of it (`painted`), so every hazard of a world is drawn with the one
+ * material, and the shapes need not know which world they are in. Built in code, so there is no
+ * file to load, and kept for the page like the roughness map: it is 64 texels a world.
  */
-function candyMap(): THREE.DataTexture {
-  if (paint) return paint;
+function hazardMap(world: GauntletWorldId, skin: HazardSkin): THREE.DataTexture {
+  const kept = paints.get(world);
+  if (kept) return kept;
   const n = 64, data = new Uint8Array(n * 4);
+  const split = Math.round(n * CANDY.redShare);
   for (let x = 0; x < n; x++) {
-    const c = (x + 0.5) / n < CANDY.redShare ? CANDY.red : CANDY.white;
+    const band = x < split ? skin.red : skin.second;
+    const c = (x < split ? x >= split - CANDY.line : x >= n - CANDY.line) ? skin.line : band;
     data[x * 4] = c >> 16;
     data[x * 4 + 1] = (c >> 8) & 255;
     data[x * 4 + 2] = c & 255;
@@ -253,7 +258,7 @@ function candyMap(): THREE.DataTexture {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
-  paint = t;
+  paints.set(world, t);
   return t;
 }
 
@@ -349,6 +354,7 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     if (!m) {
       const pal = world.pieces;
       m = {
+        world,
         pal,
         top: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.35, metalness: 0.05 }),
         side: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.75, metalness: 0.05 }),
@@ -364,14 +370,20 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     }
     return m;
   };
-  // One material for every hazard of the level; a level with none makes none.
-  const hazardMat = level.hazards.length
-    ? new THREE.MeshStandardMaterial({ map: candyMap(), emissive: 0xffffff, emissiveMap: candyMap(), emissiveIntensity: CANDY.glow, roughness: 0.4, metalness: 0.1 })
-    : null;
+  // One material for the hazards of each world in the level, in that world's skin; a level with no hazard makes none.
+  const hazardMats = new Map<PieceMats, THREE.Material>();
+  const hazardMatOf = (m: PieceMats): THREE.Material => {
+    let mat = hazardMats.get(m);
+    if (!mat) {
+      const map = hazardMap(m.world.id, m.world.hazard);
+      mat = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: CANDY.glow, roughness: m.world.hazard.roughness, metalness: 0.1 });
+      hazardMats.set(m, mat);
+    }
+    return mat;
+  };
 
   // A piece takes the colours of the world it stands in: how far along the level it is, by the ring nearest to it.
-  const progressOf = (s: Surface): number => {
-    const p = s.kind === 'quad' ? s.center : s.origin;
+  const progressAt = (p: readonly number[]): number => {
     let best = 0, bestD = Infinity;
     level.rings.forEach((r, i) => {
       const d = (r.center[0] - p[0]) ** 2 + (r.center[1] - p[1]) ** 2 + (r.center[2] - p[2]) ** 2;
@@ -379,6 +391,7 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     });
     return best / Math.max(1, level.rings.length - 1);
   };
+  const progressOf = (s: Surface): number => progressAt(s.kind === 'quad' ? s.center : s.origin);
   // The slabs and the panels, world by world (a level that crosses from one world to the next has some in each).
   const slabs = new Map<PieceMats, Surface[]>();
   const panels = new Map<PieceMats, QuadSurface[]>();
@@ -404,7 +417,9 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
 
   const moving: { hazard: Hazard; obj: THREE.Object3D }[] = [];
   for (const h of level.hazards) {
-    const obj = new THREE.Mesh(hazardGeometry(h), hazardMat!);
+    // A hazard wears the skin of the world it stands in, as the pieces wear its colours. A moving one is placed by
+    // its pivot, which a hammer's head and its handle share: one hammer is never in two skins.
+    const obj = new THREE.Mesh(hazardGeometry(h), hazardMatOf(matsAt(progressAt(h.motion ? h.motion.pivot : h.center))));
     obj.position.set(h.center[0], h.center[1], h.center[2]);
     orient(obj, h.u, h.v, h.n);
     target.add(obj);

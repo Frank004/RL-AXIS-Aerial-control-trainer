@@ -19,10 +19,25 @@ export interface PiecePalette {
   arrow: number;
 }
 
+/**
+ * A world's paint for the hazards (the bars across a ring, the hammers, the fans). Their shapes are
+ * the same in every world; their skin is the world's own. Every skin leads with red, the colour no
+ * world's pieces or scenery wear, so a hazard reads as one wherever it stands: what changes is the
+ * colour it is wound with, the fine line between the two, and how the paint shines.
+ */
+export interface HazardSkin {
+  red: number;
+  second: number;
+  /** The fine line where the two colours meet; the second colour itself where there is none. */
+  line: number;
+  roughness: number;
+}
+
 export interface GauntletWorld {
   id: GauntletWorldId;
   theme: RingsWorldTheme;
   pieces: PiecePalette;
+  hazard: HazardSkin;
 }
 
 export const LEVELS_PER_WORLD = 5;
@@ -44,6 +59,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xffffff, particleRise: 0.25,
     },
     pieces: { top: 0x3fa9f5, side: 0xa3acb6, trim: 0xffffff, panel: 0x35506b, arrow: 0xffe066 },
+    // A stick of rock: red wound with white, glossy.
+    hazard: { red: 0xff3b30, second: 0xfff3e6, line: 0xfff3e6, roughness: 0.4 },
   },
   {
     id: 'grove',
@@ -57,6 +74,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xd8ffb0, particleRise: 0.5,
     },
     pieces: { top: 0x2fb5a0, side: 0x9a917f, trim: 0xeafff2, panel: 0x2e4a3c, arrow: 0xd6ff7a },
+    // A painted post: red paint on pale oak, a dark groove between, matt like old wood.
+    hazard: { red: 0xe5352b, second: 0xc08a48, line: 0x3a2414, roughness: 0.78 },
   },
   {
     id: 'jungle',
@@ -70,6 +89,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xfff0a0, particleRise: -0.4,
     },
     pieces: { top: 0x6fbf3b, side: 0x9a6532, trim: 0xfff3c4, panel: 0x4a3420, arrow: 0xffe14a },
+    // A coral snake: red and black bands with a yellow ring between.
+    hazard: { red: 0xff3b30, second: 0x1e1712, line: 0xffd23a, roughness: 0.55 },
   },
   {
     id: 'dream',
@@ -83,6 +104,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xfffbd0, particleRise: 0.6,
     },
     pieces: { top: 0x9c8cff, side: 0xfff0d6, trim: 0xffffff, panel: 0x5a4a8a, arrow: 0xfff06a },
+    // A boiled sweet: red and mint with a white line between, the glossiest of the four.
+    hazard: { red: 0xff3b4e, second: 0x9ff2dc, line: 0xffffff, roughness: 0.3 },
   },
 ];
 
