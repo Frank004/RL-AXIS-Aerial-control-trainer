@@ -331,7 +331,14 @@ describe('Gauntlet: the twenty levels', () => {
     lvl.hazards.some((h) => h.role === 'rotor' && lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0));
   const hammersOf = (lvl: { hazards: readonly Hazard[] }): number => lvl.hazards.filter((h) => h.role === 'hammer').length;
 
-  it('has twenty levels of forty rings, each with faces to drive on, and hazards in every world, lighter early and heavier late', () => {
+  /** What a level asks of the car besides flying: its barred rings, its hammers and the bars of its fans. */
+  const loadOf = (lvl: { rings: readonly { center: Vec3; radius: number }[]; hazards: readonly Hazard[] }): number => {
+    const beams = lvl.hazards.filter((h) => h.role === 'beam');
+    const barred = lvl.rings.filter((r) => beams.some((h) => Math.hypot(h.center[0] - r.center[0], h.center[1] - r.center[1], h.center[2] - r.center[2]) < r.radius));
+    return barred.length + hammersOf(lvl) + lvl.hazards.filter((h) => h.role === 'rotor').length;
+  };
+
+  it('has twenty levels of forty rings, each with faces to drive on and something to get past from the first level on', () => {
     expect(course).toHaveLength(GAUNTLET_LEVELS);
     expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
     expect(ringsLevelCount('beach')).toBe(20);
@@ -341,24 +348,35 @@ describe('Gauntlet: the twenty levels', () => {
       expect(lvl.mapId).toBe('gauntlet');
       expect(lvl.rings).toHaveLength(40);
       expect(lvl.surfaces.length).toBeGreaterThanOrEqual(3);
-      // The first level is for learning the pieces: nothing in it knocks the car about.
-      if (i === 0) expect(lvl.hazards).toHaveLength(0);
-      // Before the last world the only thing that moves is a fan in a pipe: hammers come with level 16.
-      if (i < 15) expect(lvl.hazards.every((h) => h.role === 'beam' || h.role === 'rotor'), `L${lvl.number}`).toBe(true);
+      // The map is rated six stars: every level has a hazard, the first one too.
+      expect(lvl.hazards.length, `L${lvl.number} hazards`).toBeGreaterThan(0);
       // From level 16 on a hammer swings somewhere in every level.
-      else expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(1);
+      if (i >= 15) expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(1);
       // A fan turns in a pipe and nowhere else.
       for (const h of lvl.hazards) if (h.role === 'rotor') expect(lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0), `L${lvl.number} rotor in a pipe`).toBe(true);
     });
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
   });
 
-  it('puts a pipe with fans in every world, and more hammers and more pipes in the last two levels', () => {
-    for (let world = 0; world < 4; world++) {
-      expect(course.slice(world * 5, world * 5 + 5).some(hasFanPipe), `world ${world + 1}`).toBe(true);
-    }
-    // The first world's pipe comes once the pieces are known, not in its first two levels.
-    expect(course.slice(0, 2).some(hasFanPipe)).toBe(false);
+  it('shares every obstacle and every kind of platform among the four worlds, with more of them world by world', () => {
+    const worlds = [0, 1, 2, 3].map((w) => course.slice(w * 5, w * 5 + 5));
+    worlds.forEach((levels, w) => {
+      const tag = `world ${w + 1}`;
+      // Every obstacle: a barred ring in every level, a hammer, a pipe with fans.
+      expect(levels.some(hasFanPipe), `${tag} fan pipe`).toBe(true);
+      expect(levels.some((l) => hammersOf(l) > 0), `${tag} hammer`).toBe(true);
+      expect(levels.every((l) => l.hazards.some((h) => h.role === 'beam')), `${tag} barred rings`).toBe(true);
+      // Every kind of platform: pad, launch ramp, straight slope, wall to ride, wall that turns the car, cove or arch, panel, pipe.
+      const surfaces = levels.flatMap((l) => l.surfaces);
+      for (const role of ['floor', 'wall', 'panel', 'ramp', 'curve', 'tube'] as const) expect(surfaces.some((s) => s.role === role), `${tag} ${role}`).toBe(true);
+      expect(surfaces.some((s) => s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) > 0.99), `${tag} turning wall`).toBe(true);
+      // A cove or an arch: a strip of a cylinder that lies along the ground.
+      expect(surfaces.some((s) => s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) < 0.01), `${tag} cove or arch`).toBe(true);
+      expect(surfaces.some((s) => s.kind === 'quad' && s.role === 'floor' && s.n[1] < 0.995), `${tag} slope`).toBe(true);
+    });
+    // What changes from world to world is how many and how often.
+    const load = worlds.map((levels) => levels.reduce((n, l) => n + loadOf(l), 0));
+    for (let w = 1; w < 4; w++) expect(load[w], `world ${w + 1} against world ${w}: ${load.join(', ')}`).toBeGreaterThan(load[w - 1]);
     for (const lvl of course.slice(18)) {
       expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(3);
       expect(pipesOf(lvl).length, `L${lvl.number} pipes`).toBeGreaterThanOrEqual(2);
@@ -404,11 +422,8 @@ describe('Gauntlet: the twenty levels', () => {
       const barred = lvl.rings.filter((r) => beams.some((h) => dist(h.center, r.center) < r.radius));
       // Two beams to a ring, and every beam belongs to one.
       expect(beams.length, `L${lvl.number}`).toBe(barred.length * 2);
-      // None in the first level, one and more to the end of the first world, two and more in the second, three and more after it.
-      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(i === 0 ? 0 : i < 5 ? 1 : i < 10 ? 2 : 3);
-      if (i === 0) expect(barred).toHaveLength(0);
-      // The first world keeps them few: they are shown, not piled up.
-      if (i < 5) expect(barred.length, `L${lvl.number}`).toBeLessThanOrEqual(2);
+      // One and more in every level of the first world, two and more in the second, three and more after it.
+      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(i < 5 ? 1 : i < 10 ? 2 : 3);
       for (const r of barred) {
         expect(r.radius, `L${lvl.number}`).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * 0.5 - 1e-9);
         expect(r.isCheckpoint).toBe(false);

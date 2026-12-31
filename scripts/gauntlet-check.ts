@@ -25,7 +25,30 @@ function distToSegment(p: Vec3, a: Vec3, b: Vec3): number {
   return dist(p, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]);
 }
 
+/** What each world has of the things every world must have, and its load: barred rings, hammers and fan bars together. */
+const worlds = [0, 1, 2, 3].map(() => ({ load: 0, has: new Set<string>() }));
+const WORLD_NEEDS = ['fan pipe', 'hammer', 'pad', 'launch ramp', 'slope', 'wall', 'turning wall', 'cove or arch', 'panel', 'pipe'];
+/** The load a world is meant to carry, so that each has more than the one before it. */
+const WORLD_LOAD = ['12 to 20', '24 to 32', '36 to 46', '50 and more'];
+
 for (const lvl of getRingsCourse('gauntlet')) {
+  const world = worlds[Math.floor((lvl.number - 1) / 5)];
+  {
+    const beams = lvl.hazards.filter((h) => h.role === 'beam');
+    const rotors = lvl.hazards.filter((h) => h.role === 'rotor');
+    world.load += lvl.rings.filter((r) => beams.some((h) => dist(h.center, r.center) < r.radius)).length + lvl.hazards.filter((h) => h.role === 'hammer').length + rotors.length;
+    if (rotors.some((h) => lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0))) world.has.add('fan pipe');
+    if (lvl.hazards.some((h) => h.role === 'hammer')) world.has.add('hammer');
+    world.has.add('pad');
+    for (const s of lvl.surfaces) {
+      if (s.kind === 'quad' && s.role === 'floor' && s.n[1] < 0.995) world.has.add('slope');
+      if (s.role === 'ramp') world.has.add('launch ramp');
+      if (s.role === 'wall') world.has.add('wall');
+      if (s.role === 'panel') world.has.add('panel');
+      if (s.role === 'tube') world.has.add('pipe');
+      if (s.kind === 'arc' && s.role === 'curve') world.has.add(Math.abs(s.axis[1]) > 0.99 ? 'turning wall' : 'cove or arch');
+    }
+  }
   if (lvl.number < fromLevel || lvl.number > toLevel) continue;
   const i = lvl.number - 1;
   const bad: string[] = [];
@@ -49,16 +72,13 @@ for (const lvl of getRingsCourse('gauntlet')) {
 
   // The rules.
   if (lvl.rings.length !== 40) bad.push(`${lvl.rings.length} rings, not 40`);
-  if (i === 0 && lvl.hazards.length) bad.push('level 1 has hazards');
-  if (i < 15 && hammers) bad.push('a hammer before level 16');
+  if (!lvl.hazards.length) bad.push('no hazard at all (every level has one, the first too)');
   if (i >= 15 && hammers < 1) bad.push('no hammer (one and more from level 16)');
   if (i >= 18 && hammers < 3) bad.push(`${hammers} hammers (three and more in levels 19 and 20)`);
   if (i >= 18 && pipes.length < 2) bad.push(`${pipes.length} pipes (two and more in levels 19 and 20)`);
-  if (i < 2 && fanPipes) bad.push('a fan pipe in the first two levels');
   for (const h of rotors) if (!lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0)) bad.push('a rotor outside a pipe');
-  const wantBars = i === 0 ? 0 : i < 5 ? 1 : i < 10 ? 2 : 3;
+  const wantBars = i < 5 ? 1 : i < 10 ? 2 : 3;
   if (barred.length < wantBars) bad.push(`${barred.length} barred rings (${wantBars} and more)`);
-  if (i < 5 && barred.length > 2) bad.push(`${barred.length} barred rings (two at most in the first world)`);
   if (beams.length !== barred.length * 2) bad.push('a beam that belongs to no ring');
   for (const r of barred) {
     if (r.isCheckpoint) bad.push(`ring ${r.index} is barred and is the level's last`);
@@ -172,3 +192,10 @@ for (const lvl of getRingsCourse('gauntlet')) {
   }
   console.log(bad.length ? `  BREAKS: ${[...new Set(bad)].join('; ')}` : '  keeps every rule');
 }
+
+// World by world: every world has every obstacle and every kind of platform, and each carries more than the one before.
+worlds.forEach((w, k) => {
+  const missing = WORLD_NEEDS.filter((n) => !w.has.has(n));
+  const more = k === 0 || w.load > worlds[k - 1].load;
+  console.log(`World ${k + 1} (levels ${k * 5 + 1} to ${k * 5 + 5}): load ${w.load} (meant: ${WORLD_LOAD[k]})${more ? '' : ' NOT MORE THAN THE WORLD BEFORE'}${missing.length ? ` | MISSING: ${missing.join(', ')}` : ' | has every obstacle and platform'}`);
+});
