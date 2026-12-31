@@ -1,7 +1,8 @@
 import { test, expect } from '../helpers/fixtures.ts';
 import type { Page } from '@playwright/test';
-import { act, openApp, openSettings, startRings } from '../helpers/app.ts';
-import { frames } from '../helpers/gamepad.ts';
+import { act, openApp, openSettings, setShortTimer, startMatch, startRings, waitForResult } from '../helpers/app.ts';
+import { BTN, frames } from '../helpers/gamepad.ts';
+import { en } from '../helpers/i18n.ts';
 import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
 
 /**
@@ -192,3 +193,209 @@ for (const [name, viewport] of Object.entries(SIZES)) {
     });
   });
 }
+
+/** Is the control that has the focus in sight: inside the window, and the thing a tap on it would hit? */
+function focusInSight(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const a = document.activeElement as HTMLElement | null;
+    if (!a || a === document.body) return 'nothing has the focus';
+    const r = a.getBoundingClientRect();
+    const name = a.dataset.act ? `${a.dataset.act}${a.dataset.v ? `=${a.dataset.v}` : ''}` : (a.dataset.in ?? a.tagName);
+    if (r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1) return `${name} is outside the window`;
+    for (const [x, y] of [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3], [r.right - 3, r.bottom - 3]]) {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !(hit === a || a.contains(hit) || (hit instanceof HTMLLabelElement && hit.htmlFor === a.id))) return `${name} is under ${hit ? hit.tagName.toLowerCase() : 'nothing'}`;
+    }
+    return '';
+  });
+}
+const focusedAct = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a?.dataset.act ? `${a.dataset.act}${a.dataset.v ? `=${a.dataset.v}` : ''}` : (a?.dataset.in ?? a?.tagName ?? ''); });
+
+test.describe('sizes between the usual ones', () => {
+  test.beforeEach(async ({ page }) => { await openApp(page); });
+
+  for (const viewport of [{ width: 600, height: 960 }, { width: 640, height: 960 }, { width: 700, height: 1000 }, { width: 744, height: 1133 }, { width: 320, height: 568 }]) {
+    test.describe(`${viewport.width}x${viewport.height}`, () => {
+      test.use({ viewport });
+      test('the Rings setup: every map shows its whole name', async ({ page }) => {
+        await act(page, 'menu', 'rings').click();
+        await expect(page.locator('#overlay .rings-map-head')).toHaveCount(RINGS_MAPS.length);
+        const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#overlay .rings-map-head')].filter((h) => {
+          const r = h.getBoundingClientRect(), card = h.closest('button')!.getBoundingClientRect();
+          return h.scrollWidth > h.clientWidth + 1 || r.left < card.left || r.right > card.right + 0.5;
+        }).map((h) => h.textContent));
+        expect(cut).toEqual([]);
+        expect(await unreachable(page, 'overlay')).toEqual([]);
+      });
+    });
+  }
+
+  test.describe('320x568, the narrowest phone', () => {
+    test.use({ viewport: { width: 320, height: 568 } });
+    test('Settings does not scroll sideways, and no word of a binding is broken in two', async ({ page }) => {
+      await openSettings(page, 'controls');
+      for (const tab of ['gameplay', 'camera', 'controls', 'interface'] as const) {
+        await act(page, 'overlay', 'set-tab', tab).click();
+        expect(await page.evaluate(() => { const c = document.querySelector('#overlay .card')!; return c.scrollWidth - c.clientWidth; }), `Settings › ${tab}`).toBeLessThanOrEqual(1);
+      }
+      await act(page, 'overlay', 'set-tab', 'controls').click();
+      const broken = await page.evaluate(() => {
+        const out: string[] = [];
+        for (const k of document.querySelectorAll('#overlay .bind-btn .kbd')) for (const n of k.childNodes) {
+          if (n.nodeType !== 3) continue;
+          for (const m of (n.textContent ?? '').matchAll(/[\p{L}\p{N}]{3,}/gu)) {
+            const range = document.createRange(); range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length);
+            if (new Set([...range.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1) out.push(m[0]);
+          }
+        }
+        return out;
+      });
+      expect(broken).toEqual([]);
+    });
+  });
+
+  test.describe('a phone with no controller and no keyboard', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    test('a tap on a binding starts the wait, and a tap anywhere ends it: the page is never stuck', async ({ page }) => {
+      await openSettings(page, 'controls');
+      const status = page.locator('#cap-status');
+      for (const slot of ['bind-pad', 'bind-key'] as const) {
+        await act(page, 'overlay', slot, 'boost').tap();
+        await expect(status).toHaveClass(/\bwarn\b/);
+        await expect(status).toContainText(en('set.capture.cancel'));
+        await status.tap();
+        await expect(status).not.toHaveClass(/\bwarn\b/);
+        await expect(status).toHaveText(en('set.keys'));
+      }
+      // the tap that ends the wait does nothing else; the next one works
+      await act(page, 'overlay', 'bind-pad', 'boost').tap();
+      await page.locator('#overlay [data-act="close"]').tap();
+      await expect(page.locator('#overlay')).toBeVisible();
+      await page.locator('#overlay [data-act="close"]').tap();
+      await expect(page.locator('#overlay')).toBeHidden();
+    });
+  });
+
+  test.describe('in play', () => {
+    for (const viewport of [{ width: 1101, height: 700 }, { width: 1112, height: 834 }, { width: 1116, height: 834 }, { width: 932, height: 430 }]) {
+      test.describe(`${viewport.width}x${viewport.height}`, () => {
+        test.use({ viewport });
+        test('ball touches in Spanish, the longest counters: pause stays inside the window and nothing overlaps', async ({ page }) => {
+          await openSettings(page, 'interface');
+          await act(page, 'overlay', 'lang').click();
+          await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+          await page.locator('#overlay [data-act="close"]').click();
+          await act(page, 'menu', 'touch').click();
+          await act(page, 'overlay', 'touch-go').click();
+          await expect(page.locator('#hud .hud-top')).toBeVisible();
+          await frames(page, 40);
+          const hud = await boxes(page, '#hud .stat, #hud .clock > b, #hud .hud-btn, #padpanel .pad');
+          expect(overlaps(hud)).toEqual([]);
+          for (const b of hud) expect(inside(b, viewport.width, viewport.height), `${b.name} inside the window`).toBe(true);
+        });
+      });
+    }
+
+    for (const viewport of [{ width: 800, height: 600 }, { width: 720, height: 540 }, { width: 667, height: 375 }]) {
+      test.describe(`${viewport.width}x${viewport.height}`, () => {
+        test.use({ viewport });
+        test('with the result card up, the pause button can still be pressed', async ({ page }) => {
+          await setShortTimer(page);
+          await startMatch(page);
+          await waitForResult(page);
+          const pause = act(page, 'hud', 'pause');
+          expect(await pause.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit); })).toBe(true);
+          const card = (await boxes(page, '#result .card'))[0], btn = (await boxes(page, '#hud .hud-btn'))[0];
+          expect(overlaps([card, btn])).toEqual([]);
+          expect(inside(card, viewport.width, viewport.height)).toBe(true);
+          await expect(act(page, 'result', 'next')).toBeVisible();
+        });
+      });
+    }
+  });
+});
+
+test.describe('a controller in the menus', () => {
+  test.beforeEach(async ({ page, pad }) => { await openApp(page); await pad.connect(); });
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 768, height: 1024 }]) {
+    test.describe(`${viewport.width}x${viewport.height}`, () => {
+      test.use({ viewport });
+      test('Settings › Controls, bottom to top: the control in focus is never left under the header', async ({ page, pad }) => {
+        await openSettings(page, 'controls');
+        const stops = await page.locator('#overlay .tabpage').evaluate((p) => p.querySelectorAll('.field, .bindrow:not(.bindhead), .row').length);
+        // From the tabs, up is the close button and then round to the last row.
+        for (let i = 0; i < 3 && (await focusedAct(page)) !== 'reset-profile'; i++) await pad.tap(BTN.UP);
+        expect(await focusedAct(page)).toBe('reset-profile');
+        const hidden: string[] = [];
+        for (let i = 0; i < stops + 4; i++) {
+          const at = await focusInSight(page);
+          if (at) hidden.push(at);
+          if ((await focusedAct(page)).startsWith('set-tab')) break;
+          await pad.tap(BTN.UP);
+        }
+        expect(hidden).toEqual([]);
+        expect(await focusedAct(page)).toMatch(/^set-tab/);
+      });
+    });
+  }
+
+  test.describe('the bindings', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+    test('are a table: down from a keyboard slot stays in the keyboard column', async ({ page, pad }) => {
+      await openSettings(page, 'controls');
+      await act(page, 'overlay', 'bind-key', 'boost').focus();
+      await pad.tap(BTN.DOWN);
+      expect(await focusedAct(page)).toMatch(/^bind-key=/);
+      await pad.tap(BTN.RIGHT);
+      expect(await focusedAct(page)).toMatch(/^clear-key=/);
+      await pad.tap(BTN.UP);
+      expect(await focusedAct(page)).toBe('clear-key=boost');
+    });
+  });
+
+  test.describe('the Rings page in two columns', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+    test('up and down stay in their column; left and right cross to the other one', async ({ page, pad }) => {
+      await act(page, 'menu', 'rings').click();
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      const last = RINGS_MAPS[RINGS_MAPS.length - 1];
+      await act(page, 'overlay', 'rings-map', last).focus();
+      await pad.tap(BTN.DOWN); // under the last map is the launch bar, not the top of the other column
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      await pad.tap(BTN.UP); // Play is on the right: over it are the options
+      await expect(act(page, 'overlay', 'rings-boost')).toBeFocused();
+      await pad.tap(BTN.DOWN);
+      await pad.tap(BTN.LEFT); // the launch bar as it is seen: Controls on the left of Play
+      await expect(act(page, 'overlay', 'rings-controls')).toBeFocused();
+      await pad.tap(BTN.UP); // over it are the maps: the chosen one
+      await expect(act(page, 'overlay', 'rings-map', RINGS_MAPS[0])).toBeFocused();
+      await act(page, 'overlay', 'rings-map', RINGS_MAPS[2]).focus();
+      await pad.tap(BTN.RIGHT); // the end of the line of maps: the option beside it
+      await expect(act(page, 'overlay', 'rings-route', 'course')).toBeFocused();
+      await pad.tap(BTN.LEFT);
+      await expect(act(page, 'overlay', 'rings-map', RINGS_MAPS[2])).toBeFocused();
+      await pad.tap(BTN.A); // and what is in focus is what A chooses
+      await expect(act(page, 'overlay', 'rings-map', RINGS_MAPS[2])).toHaveAttribute('aria-pressed', 'true');
+      await pad.tap(BTN.B);
+      await expect(page.locator('#overlay')).toBeHidden();
+    });
+  });
+
+  test.describe('the Rings page on an upright tablet', () => {
+    test.use({ viewport: { width: 800, height: 1280 } });
+    test('the options sit two by two: down goes to the one under, not the one beside', async ({ page, pad }) => {
+      await act(page, 'menu', 'rings').click();
+      await act(page, 'overlay', 'rings-route', 'course').focus();
+      await pad.tap(BTN.DOWN);
+      await expect(page.locator('#rings-lvl-btn')).toBeFocused();
+      await pad.tap(BTN.DOWN);
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      await act(page, 'overlay', 'rings-route', 'endless').focus();
+      await pad.tap(BTN.RIGHT);
+      expect(await focusedAct(page)).toMatch(/^rings-mode=/);
+      await pad.tap(BTN.DOWN);
+      await expect(act(page, 'overlay', 'rings-boost')).toBeFocused();
+    });
+  });
+});

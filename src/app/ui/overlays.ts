@@ -7,7 +7,7 @@ import { S } from '../state.ts';
 import { StickWidget } from '../stick.ts';
 import { store, BALL_SKINS } from '../store.ts';
 import { recordTag, settingsView, touchKind } from '../ui-views.ts';
-import { $, show, focusFirst } from './dom-util.ts';
+import { $, show, focusFirst, menuItems } from './dom-util.ts';
 import { ICONS } from './icons.ts';
 import { processInput } from '../../core/input.ts';
 import { LEVEL_CONFIG } from '../../core/scoring.ts';
@@ -82,7 +82,11 @@ export function renderOverlay() {
   S.diagStick = top === 'settings' && document.getElementById('diag-stick') ? new StickWidget($<HTMLCanvasElement>('diag-stick')) : null; // only the Controls tab has the canvas
   const kept = keepIdx >= 0 ? el.querySelectorAll<HTMLElement>(NAV)[keepIdx] : null;
   if (keepScroll) { el.scrollTop = keepScroll[0]; const inner = scroller(); if (inner) inner.scrollTop = keepScroll[1]; }
-  if (kept) kept.focus({ preventScroll: true }); else focusFirst(el);
+  if (kept) kept.focus({ preventScroll: true });
+  // The same overlay drawn again with the focus nowhere (a tap on a switch in Safari gives it none): the default
+  // option takes the focus for the controller, and the page stays where it was scrolled to.
+  else if (same) (el.querySelector<HTMLElement>('[data-focus]') ?? menuItems(el)[0])?.focus({ preventScroll: true });
+  else focusFirst(el);
 }
 
 export function updateSettingsDiag() {

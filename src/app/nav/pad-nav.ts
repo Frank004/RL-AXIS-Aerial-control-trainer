@@ -46,8 +46,10 @@ export function activate(el: HTMLElement) {
 /**
  * One settings row is one choice. Up and down jump to the next row and land on
  * the option already selected there. Left and right stay inside the row.
- * A dropdown is its own row (left and right change it). A vertical stack is
- * one button per press, because each option already sits on its own line.
+ * A dropdown alone in its row is changed with left and right. Dropdowns side by side
+ * (the stick and its two axes) are one row like any other: left and right go from one to
+ * the next, and confirm changes the one in focus. A vertical stack is one button per
+ * press, because each option already sits on its own line.
  */
 export function groupKey(el: HTMLElement): HTMLElement {
   const tabs = el.closest<HTMLElement>('.tabs');
@@ -55,7 +57,7 @@ export function groupKey(el: HTMLElement): HTMLElement {
   const bind = el.closest<HTMLElement>('.bindrow');
   if (bind) return bind;
   const field = el.closest<HTMLElement>('.field');
-  if (field) return el instanceof HTMLSelectElement ? el : field;
+  if (field) return el instanceof HTMLSelectElement && field.querySelectorAll('select').length === 1 ? el : field;
   const row = el.closest<HTMLElement>('.row');
   if (row) return row;
   return el;
@@ -82,9 +84,13 @@ export function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert
   const here = cur;
   let gi = here ? groups.findIndex((g) => g.includes(here)) : -1;
   if (vert) {
+    const from = gi >= 0 ? groups[gi] : null;
     if (gi < 0) gi = vert > 0 ? -1 : 0;
     gi = (gi + vert + groups.length) % groups.length;
-    cur = groupFocus(groups[gi]);
+    const to = groups[gi];
+    // The bindings are a table: down from a keyboard slot stays in the keyboard column.
+    const col = here && from && here.closest('.bindrow') && to[0].closest('.bindrow') && from.length === to.length ? from.indexOf(here) : -1;
+    cur = col >= 0 ? to[col] : groupFocus(to);
     markNav(cur);
   } else if (!cur) {
     gi = 0;
@@ -92,8 +98,9 @@ export function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert
     markNav(cur);
   }
   if (!cur || !horiz) return cur;
-  if (nudge(cur, horiz)) return cur;
   const g = (gi >= 0 ? groups[gi] : null) ?? [cur];
+  const beside = g.length > 1 && cur instanceof HTMLSelectElement; // dropdowns side by side: crossed, not changed
+  if (!beside && nudge(cur, horiz)) return cur;
   if (g.length > 1) {
     const i = Math.max(0, g.indexOf(cur));
     cur = g[(i + horiz + g.length) % g.length];
@@ -105,6 +112,9 @@ export function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert
   }
   return cur;
 }
+
+/** Two controls closer than this to the same line count as being on it (px). */
+const SAME_LINE = 10;
 
 /** The Rings control a button belongs to. Anything else is its own stop. */
 function ringsBand(el: HTMLElement): HTMLElement {
@@ -172,10 +182,69 @@ function ringsLand(group: HTMLElement[], from: HTMLElement | null, fromGroup: HT
   return groupFocus(group);
 }
 
+interface Box { left: number; top: number; right: number; bottom: number }
+
+/** Where a control is on the page, or null when nothing is laid out (a test with no renderer). */
+function boxOf(el: HTMLElement): Box | null {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? r : null;
+}
+
+/** The part of the Rings page a control is in: the bar at the top (-1), the page that scrolls (0), the launch bar (1). */
+function ringsZone(el: HTMLElement): number {
+  return el.closest('.rings-top') ? -1 : el.closest('.rings-setup-foot') ? 1 : 0;
+}
+
+/** The box around a line of controls. */
+function lineBox(line: HTMLElement[]): Box | null {
+  let out: Box | null = null;
+  for (const el of line) {
+    const b = boxOf(el);
+    if (!b) return null;
+    out = out ? { left: Math.min(out.left, b.left), top: Math.min(out.top, b.top), right: Math.max(out.right, b.right), bottom: Math.max(out.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+  }
+  return out;
+}
+
+/**
+ * The line a press up or down goes to, by where the lines are on the page. The Rings page has its maps on
+ * one side and the run's options on the other where the window is wide, and the options two by two on an
+ * upright tablet: the order the lines are written in is then not the order they are seen in.
+ *
+ * The next line of the same grid comes first (a last line that is not full is still the line below). Otherwise
+ * the nearest line that way, and of those the one under or over this control; past the last line it goes round.
+ * Null when nothing is laid out: the caller then follows the written order.
+ */
+function ringsLineToward(groups: HTMLElement[][], gi: number, cur: HTMLElement, vert: number): number | null {
+  const here = boxOf(cur);
+  const raw = groups.map(lineBox);
+  if (!here || raw.some((b) => !b)) return null;
+  // The bars do not scroll and the page between them does: a line scrolled out of sight is, by its numbers, over
+  // the top bar or under the launch bar. The top bar is over everything and the launch bar under everything.
+  const lift = (el: HTMLElement, b: Box): Box => { const d = ringsZone(el) * 1e6; return { left: b.left, right: b.right, top: b.top + d, bottom: b.bottom + d }; };
+  const from = lift(cur, here);
+  const boxes = groups.map((g, i) => lift(g[0], raw[i]!));
+  const band = ringsBand(cur);
+  const beside = groups[gi + vert];
+  if (beside && ringsBand(beside[0]) === band) return gi + vert;
+  let best = -1, bestRank = Infinity;
+  for (let i = 0; i < groups.length; i++) {
+    const b = boxes[i]!;
+    if (i === gi || ringsBand(groups[i][0]) === band) continue;
+    const gap = vert > 0 ? b.top - from.bottom : from.top - b.bottom;
+    if (gap < -SAME_LINE) continue; // beside this control or behind it
+    const aside = b.right < from.left ? from.left - b.right : b.left > from.right ? b.left - from.right : 0;
+    const rank = (aside > 0 ? 1e6 + aside : 0) + Math.max(0, gap); // a line in this column before a nearer one in another
+    if (rank < bestRank) { bestRank = rank; best = i; }
+  }
+  return best >= 0 ? best : (gi + vert + groups.length) % groups.length;
+}
+
 /**
  * Same idea as settings: up and down jump a whole line, left and right stay on it.
  * A line of maps or levels is one press, so holding down crosses the menu a row at a time.
- * Entering a section lands on the option already chosen there.
+ * Entering a section lands on the option already chosen there. Where the page has two columns, up and down
+ * stay in the column, and left or right past the end of a line goes to the control beside it in the other.
  */
 export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: number, horiz: number): HTMLElement | null {
   const groups = ringsGroups(items);
@@ -183,10 +252,11 @@ export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: n
   const here = cur;
   let gi = here ? groups.findIndex((g) => g.includes(here)) : -1;
   if (vert) {
+    const toward = here && gi >= 0 ? ringsLineToward(groups, gi, here, vert) : null;
     if (gi < 0) gi = vert > 0 ? -1 : 0;
     const from = cur;
     const fromGroup = gi >= 0 ? groups[gi] : null;
-    let next = (gi + vert + groups.length) % groups.length;
+    let next = toward ?? (gi + vert + groups.length) % groups.length;
     const fromBand = from ? ringsBand(from) : null;
     const destBand = ringsBand(groups[next][0]);
     if (fromBand !== destBand) {
@@ -205,16 +275,18 @@ export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: n
   if (!cur || !horiz) return cur;
   if (nudge(cur, horiz)) return cur;
   const g = (gi >= 0 ? groups[gi] : null) ?? [cur];
-  if (g.length > 1) {
-    const i = Math.max(0, g.indexOf(cur));
-    cur = g[(i + horiz + g.length) % g.length];
-    markNav(cur);
-  }
+  // The line as it is seen: the launch bar shows its buttons in another order than it is written in.
+  const laid = g.every((e) => boxOf(e));
+  const line = laid ? [...g].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left) : g;
+  const i = Math.max(0, line.indexOf(cur));
+  const here2 = cur;
+  let to: HTMLElement | null = line[i + horiz] ?? null;
+  // Past the end of the line: the control beside it in the other column, if the page has one there.
+  if (!to && laid) to = spatialNext(items.filter((e) => !g.includes(e) && ringsZone(e) === ringsZone(here2)), here2, 0, horiz); // never to a line scrolled under a bar
+  if (!to && line.length > 1) to = line[(i + horiz + line.length) % line.length];
+  if (to && to !== cur) { cur = to; markNav(cur); }
   return cur;
 }
-
-/** Two controls closer than this to the same line count as being on it (px). */
-const SAME_LINE = 10;
 
 /**
  * The control that lies nearest in the direction pressed, by where the controls are on screen.

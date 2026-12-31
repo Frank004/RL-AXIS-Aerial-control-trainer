@@ -15,8 +15,8 @@ export const ICONS = {
   reset: () => html`<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 7.5a4.8 4.8 0 1 1 1.2 3.7"/><path d="M2.2 4.3v3.3h3.3"/></svg>`,
   /** A film camera: the camera that follows the car. */
   cam: () => html`<svg class="ico ico-cam-chase" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 4.75h7.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="m10.75 7.2 3.5-2v5.6l-3.5-2"/></svg>`,
-  /** A target: the camera that keeps the next ring in view. */
-  camRing: () => html`<svg class="ico ico-cam-ring" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><circle cx="8" cy="8" r="1.6"/><path d="M8 .9v2M8 13.1v2M.9 8h2M13.1 8h2"/></svg>`,
+  /** The same camera, smaller, looking at a ring: the camera that keeps the next ring in view. */
+  camRing: () => html`<svg class="ico ico-cam-ring" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5.25h4.75A1.25 1.25 0 0 1 7.5 6.5v3a1.25 1.25 0 0 1-1.25 1.25H1.5A1.25 1.25 0 0 1 .25 9.5v-3A1.25 1.25 0 0 1 1.5 5.25Z"/><path d="m7.5 7.4 2.3-1.4v4L7.5 8.6"/><ellipse cx="13.1" cy="8" rx="2.1" ry="3.9"/></svg>`,
   /** A chevron to the left: back. */
   back: () => html`<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>`,
   /** A game controller: the bindings. */

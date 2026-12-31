@@ -98,8 +98,12 @@ test.describe('Rings is fetched after the menu', () => {
 
   test('Retry itself loads the chunk once the network is back', async ({ page, guard }) => {
     guard.allow(...PROVOKED);
+    const requests = chunkRequests(page);
     await page.route(CHUNK, (route) => route.abort('failed'));
     await openApp(page);
+    // The background fetch first (a 200 ms timer where there is no requestIdleCallback): if it were still to come
+    // when the network is back, it would load Rings by itself and take the Retry button away before it is pressed.
+    await expect.poll(() => requests.length).toBe(1);
     await act(page, 'menu', 'rings').click();
     const retry = act(page, 'overlay', 'rings-retry');
     await expect(retry).toBeFocused();

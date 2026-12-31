@@ -181,8 +181,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 }
 
 /* result */
-#result { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); width: min(340px, calc(100vw - 36px)); }
-#result .card { padding: 18px; gap: 10px; border-left: 4px solid var(--fail); }
+/* in the middle of the room under the HUD row: it never covers the counters or the pause button, and scrolls inside when the window is short */
+#result { position: absolute; right: 18px; top: 72px; bottom: 14px; width: min(340px, calc(100vw - 36px)); display: grid; align-content: center; }
+#result .card { padding: 18px; gap: 10px; border-left: 4px solid var(--fail); max-height: 100%; }
 #result .card.hit { border-left-color: var(--pass); }
 .verdict { font: 700 34px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--fail); }
 .hit .verdict { color: var(--pass); }
@@ -281,7 +282,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-banner { width: min(92vw, 620px); pointer-events: none; }
 .rings-banner small { letter-spacing: .12em; margin-top: 4px; line-height: 1.35; }
 .rings-banner .rings-ask { color: var(--amber); }
-.rings-banner[data-kind="ready"] { top: auto; bottom: max(26px, calc(var(--sab) + 18px)); padding: 10px 18px; border-radius: 8px; background: rgba(10, 14, 28, .78); border: 1px solid rgba(79, 227, 255, .3); backdrop-filter: blur(4px); font-size: 26px; letter-spacing: .08em; text-shadow: none; }
+.rings-banner[data-kind="ready"] { width: min(92vw, 620px, calc(100vw - 300px)); top: auto; bottom: max(26px, calc(var(--sab) + 18px)); padding: 10px 18px; border-radius: 8px; background: rgba(10, 14, 28, .78); border: 1px solid rgba(79, 227, 255, .3); backdrop-filter: blur(4px); font-size: 26px; letter-spacing: .08em; text-shadow: none; }
 .rings-banner[data-kind="ready"] small { font: 500 13.5px var(--body); letter-spacing: .01em; text-transform: none; color: var(--ink); opacity: .92; }
 /* Rings setup: a page of its own. It takes the whole window (the overlay under it drops its backdrop and its
    padding), scrolls as one piece when it has to, and keeps the title bar and the launch bar in reach. Maps on one
@@ -292,12 +293,13 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-top h2 { font-size: 28px; }
 .rings-top .back-btn { order: -1; }
 /* the part that scrolls: the bars above and under it never move, and a control brought into view is never under one of them */
-.rings-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.rings-body { width: 100%; max-width: 1360px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 20px 32px; align-items: start; align-content: start; padding: 20px max(24px, var(--sar)) 20px max(24px, var(--sal)); }
+.rings-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+/* with room to spare the page sits in the middle of it, not against the top */
+.rings-body { flex: none; width: 100%; max-width: 1360px; margin: auto; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 20px 32px; align-items: start; align-content: start; padding: 20px max(24px, var(--sar)) 20px max(24px, var(--sal)); }
 .rings-pane { min-width: 0; display: grid; gap: 14px; align-content: start; }
 .rings-pane-opts { gap: 16px; }
-/* as many columns as fit: the grid takes any number of maps, and a last line that is not full */
-.rings-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+/* three maps a line: pictures big enough to tell the maps apart; the grid takes any number of them, and a last line that is not full */
+.rings-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .rings-map-btn { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0; overflow: hidden; border-radius: 8px; background: var(--hull-2); transition: border-color .15s, box-shadow .15s, transform .15s; }
 .rings-map-shot { position: relative; display: block; aspect-ratio: 16 / 9; background: color-mix(in srgb, var(--map-accent, var(--ghost)) 22%, var(--void)); overflow: hidden; }
 .rings-map-shot img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(.85) brightness(.88); transition: filter .2s, transform .3s; }
@@ -308,8 +310,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-map-check svg { width: 13px; height: 13px; fill: none; stroke: #0a0e1c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .rings-map-btn.sel .rings-map-check { display: grid; }
 .rings-stars { position: absolute; top: 7px; right: 7px; z-index: 1; padding: 2px 6px; border-radius: 99px; background: rgba(10, 14, 28, .72); color: var(--map-accent, var(--amber)); font-size: 10px; letter-spacing: .04em; white-space: nowrap; }
-.rings-map-info { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 9px 11px 10px; min-width: 0; }
-.rings-map-head { font: 700 17px var(--display); letter-spacing: .06em; text-transform: uppercase; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-map-info { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; padding: 9px 11px 10px; min-width: 0; }
+.rings-map-head { font: 700 17px var(--display); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .rings-map-count { font-size: 11px; color: var(--dim); letter-spacing: .03em; white-space: nowrap; }
 .rings-map-btn.sel .rings-map-count { color: var(--map-accent, var(--ghost)); }
 /* the chosen map, in words: its name, how hard it is, how many rings a level, and what it is like */
@@ -333,7 +335,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
 .rings-switch.on .rings-switch-track { background: rgba(255, 178, 56, .22); border-color: var(--amber); }
 .rings-switch.on .rings-switch-knob { transform: translateX(18px); background: var(--amber); }
-.rings-switch-name { flex: 1 1 auto; text-align: left; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+.rings-switch-name { flex: 1 1 auto; text-align: left; min-width: 0; overflow-wrap: break-word; line-height: 1.2; }
 .rings-switch.on .rings-switch-state { color: var(--amber); }
 .rings-boost-desc { color: var(--ink); }
 .rings-lvl-trigger { width: 100%; min-width: 0; padding: 10px 12px; gap: 10px; }
@@ -343,17 +345,25 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-lvl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--void); }
 .rings-lvl-opt { justify-content: flex-start; gap: 8px; padding: 7px 10px; text-align: left; min-width: 0; }
 .rings-lvl-num { color: var(--ghost); min-width: 18px; flex: none; }
-.rings-lvl-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+.rings-lvl-name { min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
 .rings-controls-msg { margin: 0; }
 .rings-clock b.held { opacity: .55; }
 .rings-setup-foot { flex: none; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px max(24px, var(--sar)) max(12px, var(--sab)) max(24px, var(--sal)); background: rgba(10, 14, 28, .95); border-top: 1px solid rgba(44, 55, 101, .6); }
 .rings-launch-btn { order: 2; flex: 0 1 340px; justify-content: center; gap: 8px; font-weight: 700; padding: 13px 18px; font-size: 16px; }
 .rings-controls-btn { flex: none; justify-content: center; gap: 8px; }
 .rings-summary-actions .rings-again-btn { justify-content: center; }
+/* a large screen: the page grows with it instead of sitting small in the middle */
+@media (min-width: 1700px) {
+  .rings-body { max-width: 1600px; gap: 24px 44px; } .rings-maps { gap: 16px; }
+  .rings-map-head { font-size: 20px; } .rings-map-count { font-size: 12.5px; }
+  .rings-opt h3 { font-size: 14px; } .rings-opt .msg { font-size: 14.5px; }
+  .rings-modes .btn, .rings-lvl-trigger, .rings-switch { min-height: 48px; font-size: 16px; }
+  .rings-map-blurb { font-size: 15px; } .rings-map-detail-name { font-size: 24px; }
+}
 
 /* A window too narrow for one row of counters (a tablet held sideways, a small laptop): three groups, so the
    counters take a second line under themselves and nothing is pushed off the right edge. */
-@media (min-width: 861px) and (max-width: 1100px) {
+@media (min-width: 861px) and (max-width: 1240px) {
   .hud-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 16px; }
   .hud-stats { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 18px; min-width: 0; }
   .hud-side { display: flex; justify-content: flex-end; align-items: flex-start; gap: 18px; min-width: 0; }
@@ -361,6 +371,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .stat b.touch { min-width: 0; }
   .rings-hud-top { display: flex; gap: 18px; }
   .rings-hud-top > .rings-clock { margin: 0 auto; }
+  #result { top: 104px; } /* the counters can take two lines here */
+  .banner.side { top: 64px; font-size: 32px; }
 }
 
 /* ---------- small screens ----------
@@ -417,7 +429,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .pad .legend > span { display: none; }
   .chip { padding: 5px 7px; font-size: 12px; }
   /* result: a sheet from the bottom, over the guide; the car stays in view above it */
-  #result { left: 0; right: 0; bottom: 0; top: auto; width: 100%; transform: none; }
+  #result { left: 0; right: 0; bottom: 0; top: auto; width: 100%; display: block; }
+  #ui:has(#result:not([hidden])) #padpanel { visibility: hidden; }
   #result .card { width: 100%; border-radius: 10px 10px 0 0; border-left: 0; border-top: 4px solid var(--fail); max-height: 62dvh; padding: 14px max(14px, var(--sar)) max(14px, var(--sab)) max(14px, var(--sal)); grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   #result .card.hit { border-top-color: var(--pass); }
   #result .card > :not(.verdict):not(.bigpct) { grid-column: 1 / -1; }
@@ -484,7 +497,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .bindrow .slot { min-width: 0; gap: 4px; }
   .btn.bind-btn { flex: 1 1 auto; gap: 6px; padding-left: 8px; padding-right: 6px; }
   .bind-btn .bind-word { display: none; }
-  .bind-btn .kbd { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 12.5px; overflow-wrap: anywhere; line-height: 1.15; }
+  .bind-btn .kbd { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 12.5px; line-height: 1.15; }
   .slot-dev { display: inline-flex; }
   /* menu: the ways to play take a full line each; the car and the settings share the last one */
   .menu-col nav { grid-template-columns: 1fr 1fr; }
@@ -546,6 +559,15 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .tabs { gap: 3px; } .tabs .tab { font-size: 11.5px; letter-spacing: .02em; padding-left: 0; padding-right: 0; }
 }
 
+/* the narrowest phones (320px): the tabs and the bindings give up a little size to stay whole */
+@media (max-width: 340px) and (orientation: portrait) {
+  .tabs { gap: 2px; } .tabs .tab { font-size: 10.5px; letter-spacing: 0; }
+  .bindrow { gap: 6px; } .bindrow .slot { gap: 3px; }
+  .btn.bind-btn { gap: 4px; padding-left: 5px; padding-right: 3px; }
+  .bind-btn .kbd { font-size: 11px; }
+  .slot-dev .ico { width: 14px; height: 14px; }
+}
+
 /* upright tablet: the phone's stack, with room. Cards and the menu keep a width that reads well. */
 @media (min-width: 600px) and (max-width: 860px) and (orientation: portrait) {
   #menu { padding: max(32px, var(--sat)) max(36px, var(--sar)) max(20px, var(--sab)) max(36px, var(--sal)); }
@@ -565,16 +587,30 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-boost-meter { width: 104px; height: 104px; right: max(18px, var(--sar)); bottom: max(22px, calc(var(--sab) + 14px)); }
   .rings-boost-meter b { font-size: 28px; } .rings-boost-meter.inf b { font-size: 34px; } .rings-boost-meter label { font-size: 8px; bottom: 9px; }
   .rings-banner[data-kind="ready"] { left: 50%; right: auto; transform: translateX(-50%); width: min(calc(100vw - 280px), 520px); bottom: max(26px, calc(var(--sab) + 18px)); font-size: 24px; }
-  /* Rings setup: four maps a line; the options pair up under them */
+  /* Rings setup: three maps a line; the options pair up under them */
   .rings-body { padding-top: 20px; gap: 20px; }
   .rings-top, .rings-body, .rings-setup-foot { padding-left: max(24px, var(--sal)); padding-right: max(24px, var(--sar)); }
-  .rings-maps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .rings-pane-opts { grid-template-columns: 1fr 1fr; gap: 18px 24px; }
   .rings-options { display: contents; }
   .rings-lvl-list, .rings-controls-msg { grid-column: 1 / -1; }
   .rings-opt-boost { padding-top: 0; border-top: 0; }
   .rings-launch-btn { flex: 0 1 340px; }
   .rings-setup-foot .rings-btn-full { display: inline; } .rings-setup-foot .rings-btn-short { display: none; }
+}
+
+/* wider than tall, too tall for the sideways layout and too narrow for the desktop one (a folded-out phone on
+   its side, a small window): in free practice the options keep the left and the guide becomes a column on the right */
+@media (max-width: 860px) and (min-height: 521px) and (orientation: landscape) {
+  #practice .panel { width: 250px; }
+  #practice:not([hidden]) ~ #padpanel { left: auto; right: 14px; top: 50%; bottom: auto; transform: translateY(-50%); }
+  #practice:not([hidden]) ~ #padpanel .pad { flex-direction: column; gap: 10px; width: 200px; padding: 12px; }
+  #practice:not([hidden]) ~ #padpanel .pad .info { min-width: 0; width: 100%; }
+  #practice:not([hidden]) ~ #padpanel .pad .chips { flex-direction: column; flex-wrap: nowrap; }
+  #practice:not([hidden]) ~ #padpanel .pad .chip { justify-content: space-between; }
+  #practice .live { right: 244px; }
+  #practice .demo { right: auto; left: 278px; width: 200px; } #practice .demo .vp { height: 110px; }
+  /* the result card stands where the guide is: the guide is put away while it is up */
+  #ui:has(#result:not([hidden])) #padpanel { visibility: hidden; }
 }
 
 /* sideways phone: little height, so panels go to the sides and the middle stays for the car */
@@ -605,31 +641,40 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .hud-side { display: flex; justify-content: flex-end; align-items: center; gap: 12px; min-width: 0; }
   .stat label { font-size: 9.5px; letter-spacing: .1em; white-space: nowrap; } .stat b { font-size: 15px; } .stat b.touch { font-size: 14px; min-width: 0; }
   .clock { min-width: 100px; margin: 0; } .clock b { font-size: 26px; }
-  .banner { font-size: 26px; top: 22%; } .banner.side { top: 72px; font-size: 24px; }
-  /* guide: a narrow column on one side, whatever Settings says */
-  #padpanel { top: calc(max(6px, var(--sat)) + 54px); bottom: max(8px, var(--sab)); left: auto; right: max(8px, var(--sar)); transform: none; width: auto; display: flex; align-items: center; } /* under the HUD row, never over it */
-  .pad { max-height: 100%; overflow: hidden; }
+  .banner { font-size: 26px; top: 22%; }
+  /* the round's banner in ball touches: on the side the guide is not on, under the counters */
+  .banner.side { left: max(12px, var(--sal)); right: auto; top: 92px; text-align: left; font-size: 22px; }
+  [data-guide=left] .banner.side { left: auto; right: max(12px, var(--sar)); top: 62px; text-align: right; }
+  /* guide: a narrow column on one side, whatever Settings says. A phone on its side can be wider than 860px,
+     where the desktop's rules for a guide on the left or the right apply too: `:root` gives these the same
+     weight, and coming later they win. */
+  :root #padpanel { top: calc(max(6px, var(--sat)) + 62px); bottom: max(8px, var(--sab)); left: auto; right: max(8px, var(--sar)); transform: none; width: auto; display: flex; align-items: center; } /* under the HUD row, never over it */
+  :root .pad { max-height: 100%; overflow: hidden; }
   [data-guide=left] #padpanel { right: auto; left: max(8px, var(--sal)); top: calc(max(6px, var(--sat)) + 70px); } /* on this side the counters can take two lines */
-  .pad { flex-direction: column; gap: 6px; width: 176px; padding: 10px; }
-  .pad canvas { width: 92px; height: 92px; }
-  .pad .info { min-width: 0; width: 100%; gap: 5px; }
-  .pad .phase { min-height: 0; line-height: 18px; font-size: 12px; }
-  .pad .text { font-size: 14px; min-height: 60px; line-height: 20px; }
-  .pad .chips { flex-direction: column; flex-wrap: nowrap; gap: 4px; } .pad .chip { justify-content: space-between; padding: 4px 7px; font-size: 12px; }
-  .pad .legend > span { display: none; }
+  :root .pad { flex-direction: column; gap: 6px; width: 176px; padding: 10px; }
+  :root .pad canvas { width: 92px; height: 92px; }
+  :root .pad .info { min-width: 0; width: 100%; gap: 5px; }
+  :root .pad .phase { min-height: 0; line-height: 18px; font-size: 12px; }
+  :root .pad .text { font-size: 14px; min-height: 60px; line-height: 20px; }
+  :root .pad .chips { flex-direction: column; flex-wrap: nowrap; gap: 4px; } :root .pad .chip { justify-content: space-between; padding: 4px 7px; font-size: 12px; }
+  :root .pad .legend > span { display: none; }
   /* free practice: options left, guide right either way */
-  [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: max(8px, var(--sar)); top: calc(max(6px, var(--sat)) + 54px); }
+  [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: max(8px, var(--sar)); top: calc(max(6px, var(--sat)) + 62px); }
   #practice .panel { left: max(8px, var(--sal)); top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); width: 210px; max-height: none; padding: 10px 12px; }
   #practice .panel.collapsed { bottom: auto; }
   #practice .panel.collapsed > :not(.phead) { display: none; }
   #practice .panel .phead .btn { display: flex; }
   #practice .panel h2 { font-size: 18px; }
-  #practice .live { right: 200px; top: max(8px, var(--sat)); } #practice .live b { font-size: 26px; }
+  #practice .live { right: calc(max(8px, var(--sar)) + 210px); top: max(8px, var(--sat)); } #practice .live b { font-size: 26px; }
   #practice .demo { right: auto; left: 50%; transform: translateX(-50%); bottom: max(8px, var(--sab)); width: 190px; padding: 6px; }
   #practice .demo .vp { height: 80px; } #practice .demo .drow canvas { width: 48px; height: 48px; }
   /* result: a column on the side the guide is not on, scrolling inside */
-  #result { top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); right: auto; left: max(8px, var(--sal)); transform: none; width: min(300px, 46vw); display: grid; align-content: center; }
-  [data-guide=left] #result { left: auto; right: max(8px, var(--sar)); }
+  #result { top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); right: auto; left: max(8px, var(--sal)); width: clamp(220px, calc(50vw - 64px), 300px); }
+  /* it takes the counters' side, to the clock: they are put away while it is up, not left to show through its edge */
+  #ui:has(#result:not([hidden])) .hud-stats { visibility: hidden; }
+  /* on the other side it would cover the pause button: it starts under it */
+  [data-guide=left] #result { left: auto; right: max(8px, var(--sar)); top: calc(max(6px, var(--sat)) + 54px); }
+  [data-guide=left] #ui:has(#result:not([hidden])) .hud-stats { visibility: visible; }
   #result .card { max-height: 100%; padding: 12px 14px; gap: 6px; grid-template-columns: 1fr 1fr; }
   #result .card > :not(.verdict):not(.bigpct) { grid-column: 1 / -1; }
   .verdict { font-size: 24px; align-self: center; } .bigpct { font-size: 28px; text-align: right; align-self: center; }
@@ -649,6 +694,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-body { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 10px 18px; padding: 10px max(14px, var(--sar)) 10px max(14px, var(--sal)); }
   .rings-pane { gap: 8px; } .rings-pane-opts { gap: 8px; }
   .rings-maps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .rings-modes .btn { padding-left: 2px; padding-right: 2px; font-size: clamp(11px, 2vw, 13px); }
   .rings-map-info { padding: 3px 6px 4px; }
   .rings-map-head { font-size: 12.5px; }
   .rings-map-count, .rings-stars { display: none; }
@@ -690,6 +736,13 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-summary-tiles .rings-tile-hero { grid-column: auto; text-align: left; }
   .rings-summary-actions { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; }
   .rings-summary-actions .btn { justify-content: center; text-align: center; padding: 8px 10px; font-size: 13.5px; }
+}
+
+/* the smallest phones on their side (568px wide): the three checkpoint modes need every pixel of their line */
+@media (max-height: 520px) and (max-width: 640px) and (orientation: landscape) {
+  .rings-opt:not(.rings-opt-endless) { grid-template-columns: 60px minmax(0, 1fr); gap: 2px 6px; }
+  .rings-opt h3 { font-size: 9.5px; letter-spacing: .03em; }
+  .rings-modes { gap: 4px; } .rings-modes .btn { padding-left: 1px; padding-right: 1px; font-size: 11px; letter-spacing: 0; }
 }
 
 /* the shortest phones: a smaller stick so the three roll chips still fit beside the car */

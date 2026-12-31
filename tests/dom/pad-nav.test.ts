@@ -3,7 +3,8 @@
 // Moving through a menu by where its controls are on screen (pad-nav.ts, `spatialNext`). There is no
 // layout here, so each control is given the box it would have.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { spatialNext } from '../../src/app/nav/pad-nav.ts';
+import { moveRings, moveSettings, spatialNext } from '../../src/app/nav/pad-nav.ts';
+import { markNav } from '../../src/app/ui/dom-util.ts';
 
 /** Give `el` a box, as a browser would after layout. */
 function place(el: HTMLElement, x: number, y: number, w: number, h: number) {
@@ -70,5 +71,124 @@ describe('moving by position', () => {
     const items = Object.values(b);
     place(b.top, 0, 0, 200, 44); place(b.hidden, 0, 50, 0, 0); place(b.bottom, 0, 100, 200, 44);
     expect(spatialNext(items, b.top, 1, 0)).toBe(b.bottom);
+  });
+});
+
+describe('the Rings page, by where its lines are', () => {
+  /** The page as it is on a wide window: maps on the left (three a line), the options on the right, two bars. */
+  function page() {
+    document.body.innerHTML = `
+      <div class="rings-top"><button data-act="close"></button></div>
+      <div class="rings-maps">${['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'retro'].map((m) => `<button data-act="rings-map" data-v="${m}"${m === 'ice' ? ' class="sel"' : ''}></button>`).join('')}</div>
+      <div class="rings-modes" id="route"><button data-act="rings-route" data-v="course" class="sel"></button><button data-act="rings-route" data-v="endless"></button></div>
+      <div class="rings-modes" id="mode"><button data-act="rings-mode" data-v="normal"></button><button data-act="rings-mode" data-v="hard" class="sel"></button><button data-act="rings-mode" data-v="impossible"></button></div>
+      <button data-act="rings-lvl-open"></button>
+      <button data-act="rings-boost"></button>
+      <div class="rings-setup-foot"><button data-act="rings-go"></button><button data-act="rings-controls"></button></div>`;
+    const items = [...document.body.querySelectorAll<HTMLElement>('button')];
+    const get = (act: string, v?: string) => items.find((b) => b.dataset.act === act && (v === undefined || b.dataset.v === v))!;
+    place(get('close'), 20, 10, 90, 40);
+    ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'retro'].forEach((m, i) => place(get('rings-map', m), 20 + (i % 3) * 220, 80 + Math.floor(i / 3) * 170, 210, 160));
+    place(get('rings-route', 'course'), 720, 100, 230, 44); place(get('rings-route', 'endless'), 960, 100, 230, 44);
+    place(get('rings-mode', 'normal'), 720, 200, 150, 44); place(get('rings-mode', 'hard'), 880, 200, 150, 44); place(get('rings-mode', 'impossible'), 1040, 200, 150, 44);
+    place(get('rings-lvl-open'), 720, 300, 470, 50);
+    place(get('rings-boost'), 720, 420, 470, 50);
+    // the launch bar is written Play first and shown Play last
+    place(get('rings-go'), 900, 720, 340, 50); place(get('rings-controls'), 20, 725, 200, 44);
+    return { items, get };
+  }
+  const focused = () => document.activeElement as HTMLElement;
+
+  it('down stays in its column: past the last map comes the launch bar, not the top of the other column', () => {
+    const { items, get } = page();
+    moveRings(items, get('rings-map', 'jungle'), 1, 0);
+    expect(focused()).toBe(get('rings-map', 'retro')); // the last line of the grid, though it is not full
+    moveRings(items, get('rings-map', 'retro'), 1, 0);
+    expect(focused()).toBe(get('rings-go'));
+    moveRings(items, get('rings-route', 'course'), 1, 0);
+    expect(focused()).toBe(get('rings-mode', 'hard')); // the chosen one of the line below
+    moveRings(items, get('rings-boost'), 1, 0);
+    expect(focused()).toBe(get('rings-go'));
+  });
+
+  it('up stays in its column too, and into the maps it lands on the chosen one', () => {
+    const { items, get } = page();
+    moveRings(items, get('rings-go'), -1, 0);
+    expect(focused()).toBe(get('rings-boost'));
+    moveRings(items, get('rings-controls'), -1, 0);
+    expect(focused()).toBe(get('rings-map', 'ice'));
+    moveRings(items, get('rings-route', 'endless'), -1, 0);
+    expect(focused()).toBe(get('close')); // nothing over it in its column: the bar at the top
+    moveRings(items, get('rings-map', 'fire'), -1, 0);
+    expect(focused()).toBe(get('rings-map', 'beach'));
+  });
+
+  it('left and right past the end of a line cross to the control beside it', () => {
+    const { items, get } = page();
+    moveRings(items, get('rings-map', 'forest'), 0, 1);
+    expect(focused()).toBe(get('rings-route', 'course'));
+    moveRings(items, get('rings-route', 'course'), 0, -1);
+    expect(focused()).toBe(get('rings-map', 'forest'));
+    moveRings(items, get('rings-map', 'beach'), 0, 1);
+    expect(focused()).toBe(get('rings-map', 'ice'));
+    // the launch bar is crossed as it is seen
+    moveRings(items, get('rings-controls'), 0, 1);
+    expect(focused()).toBe(get('rings-go'));
+    moveRings(items, get('rings-go'), 0, -1);
+    expect(focused()).toBe(get('rings-controls'));
+  });
+
+  it('on an upright tablet the options sit two by two: down goes to the one under, not the one beside', () => {
+    const { items, get } = page();
+    // maps across the top, then Route | Mode on one line, Level | Boost on the next
+    ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'retro'].forEach((m, i) => place(get('rings-map', m), 20 + (i % 3) * 250, 80 + Math.floor(i / 3) * 190, 240, 180));
+    place(get('rings-route', 'course'), 20, 700, 180, 44); place(get('rings-route', 'endless'), 205, 700, 180, 44);
+    place(get('rings-mode', 'normal'), 400, 700, 120, 44); place(get('rings-mode', 'hard'), 525, 700, 120, 44); place(get('rings-mode', 'impossible'), 650, 700, 120, 44);
+    place(get('rings-lvl-open'), 20, 800, 365, 50);
+    place(get('rings-boost'), 400, 800, 370, 50);
+    place(get('rings-go'), 430, 1200, 340, 50); place(get('rings-controls'), 20, 1205, 200, 44);
+    moveRings(items, get('rings-route', 'course'), 1, 0);
+    expect(focused()).toBe(get('rings-lvl-open'));
+    moveRings(items, get('rings-mode', 'hard'), 1, 0);
+    expect(focused()).toBe(get('rings-boost'));
+    moveRings(items, get('rings-route', 'endless'), 0, 1);
+    expect(focused()).toBe(get('rings-mode', 'normal'));
+    moveRings(items, get('rings-boost'), -1, 0);
+    expect(focused()).toBe(get('rings-mode', 'hard'));
+  });
+});
+
+describe('Settings', () => {
+  it('the table of bindings is crossed by its columns', () => {
+    document.body.innerHTML = ['boost', 'jump', 'gas'].map((a) => `<div class="bindrow"><button data-act="bind-pad" data-v="${a}"></button><button data-act="clear-pad" data-v="${a}"></button><button data-act="bind-key" data-v="${a}"></button><button data-act="clear-key" data-v="${a}"></button></div>`).join('')
+      + '<div class="field"><input type="checkbox" id="x"></div>';
+    const items = [...document.body.querySelectorAll<HTMLElement>('button, input')];
+    const get = (act: string, v: string) => items.find((b) => b.dataset.act === act && b.dataset.v === v)!;
+    moveSettings(items, get('bind-key', 'boost'), 1, 0);
+    expect(document.activeElement).toBe(get('bind-key', 'jump'));
+    moveSettings(items, get('clear-key', 'gas'), -1, 0);
+    expect(document.activeElement).toBe(get('clear-key', 'jump'));
+    // out of the table: the row's first control, as everywhere else
+    moveSettings(items, get('bind-key', 'gas'), 1, 0);
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    moveSettings(items, items[items.length - 1], -1, 0);
+    expect(document.activeElement).toBe(get('bind-pad', 'gas'));
+  });
+
+  it('a control brought into view going up is not left under the header that stays at the top of the card', () => {
+    document.body.innerHTML = '<div class="card"><header><button data-act="close"></button></header><div class="field"><button id="a"></button></div></div>';
+    const card = document.querySelector<HTMLElement>('.card')!, head = card.querySelector<HTMLElement>('header')!, a = document.getElementById('a')!;
+    card.scrollTop = 300;
+    Object.defineProperty(card, 'scrollTop', { value: 300, writable: true });
+    place(head, 0, 0, 400, 110); // stuck at the top
+    place(a, 20, 70, 200, 44); // scrollIntoView stopped here: inside the card, under the header
+    markNav(a);
+    expect(card.scrollTop).toBe(300 - (110 + 8 - 70));
+    // a control clear of the header is left alone, and so is one inside it
+    place(a, 20, 140, 200, 44);
+    markNav(a);
+    expect(card.scrollTop).toBe(252);
+    markNav(head.querySelector('button')!);
+    expect(card.scrollTop).toBe(252);
   });
 });

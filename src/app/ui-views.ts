@@ -108,11 +108,12 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     const dupP = controller.duplicatesOf(a, 'pad'), dupK = controller.duplicatesOf(a, 'key');
     const dups = [...new Set([...dupP, ...dupK])];
     // One button per slot: it shows what is bound and a press on it binds again. Where the row is narrow the
-    // word "Assign" is left out and the device's drawing stands in for the column heading.
+    // word "Assign" is left out and the device's drawing stands in for the column heading. Its name for a screen
+    // reader says the action, the device, what is bound now, and what a press does.
     const name = t(`act.${a}` as Key);
     return html`<div class="bindrow"><b>${name}</b>
-      <span class="slot" data-dev="pad"><button class="btn small bind-btn" data-act="bind-pad" data-v="${a}" aria-label="${name}: ${t('set.assign')} (${t('set.pad')})"><span class="slot-dev" aria-hidden="true">${ICONS.pad()}</span><span class="kbd">${padL ?? '—'}</span><span class="bind-word">${t('set.assign')}</span></button><button class="btn small ghost bind-clear" data-act="clear-pad" data-v="${a}" aria-label="${name}: ${t('set.clear')} (${t('set.pad')})">${ICONS.clear()}</button></span>
-      <span class="slot" data-dev="key"><button class="btn small bind-btn" data-act="bind-key" data-v="${a}" aria-label="${name}: ${t('set.assign')} (${t('set.key')})"><span class="slot-dev" aria-hidden="true">${ICONS.keys()}</span><span class="kbd">${keyLabel(pr.keys[a]) ?? '—'}</span><span class="bind-word">${t('set.assign')}</span></button><button class="btn small ghost bind-clear" data-act="clear-key" data-v="${a}" aria-label="${name}: ${t('set.clear')} (${t('set.key')})">${ICONS.clear()}</button></span>
+      <span class="slot" data-dev="pad"><button class="btn small bind-btn" data-act="bind-pad" data-v="${a}" aria-label="${name}, ${t('set.pad')}: ${padL ?? '—'}. ${t('set.assign')}"><span class="slot-dev" aria-hidden="true">${ICONS.pad()}</span><span class="kbd">${padL ?? '—'}</span><span class="bind-word">${t('set.assign')}</span></button><button class="btn small ghost bind-clear" data-act="clear-pad" data-v="${a}" aria-label="${name}: ${t('set.clear')} (${t('set.pad')})">${ICONS.clear()}</button></span>
+      <span class="slot" data-dev="key"><button class="btn small bind-btn" data-act="bind-key" data-v="${a}" aria-label="${name}, ${t('set.key')}: ${keyLabel(pr.keys[a]) ?? '—'}. ${t('set.assign')}"><span class="slot-dev" aria-hidden="true">${ICONS.keys()}</span><span class="kbd">${keyLabel(pr.keys[a]) ?? '—'}</span><span class="bind-word">${t('set.assign')}</span></button><button class="btn small ghost bind-clear" data-act="clear-key" data-v="${a}" aria-label="${name}: ${t('set.clear')} (${t('set.key')})">${ICONS.clear()}</button></span>
       ${dups.length ? html`<span class="msg warn span-all">${t('set.dup', dups.map((d) => t(`act.${d}` as Key)).join(', '))}</span>` : ''}</div>`;
   };
   const lv = LEVELS.map((l) => `${t(`level.${l}` as Key)} ${LEVEL_CONFIG[l].arrivalSec} s`).join(' · ');

@@ -115,8 +115,13 @@ Things to know about the defaults:
   B / ○ confirm and go back in menus whatever is bound to them for play.
 - In Settings and in the Rings setup, up and down jump a whole row and land on the option already
   chosen there. Left and right stay on that row, so a grid of maps or levels is crossed a row at a time.
+  Where the Rings setup has two columns (maps on one side, options on the other), up and down stay
+  in the column and left or right past the end of a row goes to the control beside it. The bindings
+  in Settings are a table: down from a keyboard slot stays in the keyboard column. A slider and the
+  number box beside it are one setting; the D-pad stops on the slider and changes it there.
   The other menus are crossed by where their buttons are on the screen: on a phone held sideways the
   main menu has two columns, and down keeps the column.
+- While Settings waits for a button or a key to bind, Esc or a tap anywhere gives it up.
 - On a phone or a tablet the layout follows how it is held. The Rings setup is a page of its own that
   fills the screen; in play the buttons of the HUD (camera, reset, pause) show a drawing instead of a
   word; and the explanations a control already gives are left out where every line counts.
