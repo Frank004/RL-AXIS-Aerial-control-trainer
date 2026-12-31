@@ -62,8 +62,11 @@ describe('Hazards as drawn: red wound with white, one mesh each', () => {
   });
 
   it('makes no hazard material in a level without hazards', () => {
-    expect(level(1).hazards).toHaveLength(0);
-    expect(built(1).meshes).toHaveLength(0);
+    // Every level of the course has a hazard: take one and leave its hazards out.
+    const group = new THREE.Group();
+    buildCoursePieces({ ...level(1), hazards: [] }, group);
+    expect(group.children.length).toBeGreaterThan(0);
+    expect(group.children.filter((o) => o instanceof THREE.Mesh && !!(o.material as THREE.MeshStandardMaterial).map)).toHaveLength(0);
   });
 
   it('winds the stripes as wide on a long bar as on a short one', () => {
