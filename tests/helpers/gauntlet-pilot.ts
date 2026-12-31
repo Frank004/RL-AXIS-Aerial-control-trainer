@@ -27,6 +27,9 @@ export interface PilotTuning {
   damper: number;
 }
 
+/** The longest the pilot is given for a level, seconds: the levels' stretches may be long. */
+export const PILOT_MAX_SEC = 150;
+
 export const PILOT_DEFAULT: PilotTuning = { cruise: 50, lookSec: 0.45, lookMin: 14, lookMax: 30, spring: 4.5, damper: 3.2 };
 
 /** A polyline with distance along it. */

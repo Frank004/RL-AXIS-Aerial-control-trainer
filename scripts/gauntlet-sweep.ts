@@ -4,12 +4,12 @@
 //
 // tests/rings-gauntlet-pilot.test.ts keeps one set of settings per level as the proof that the
 // level can be finished. After a level is edited those settings may stop working: run this and
-// paste the line it prints for the level into the test. Settings are rounded to two decimals so
+// paste the line it prints for the level into its world's file (tests/helpers/gauntlet-clears-N.ts). Settings are rounded to two decimals so
 // that what is pasted flies exactly the run that was found.
 import { RingsSim } from '../src/core/rings/sim.ts';
 import { getRingsCourse } from '../src/core/rings/course.ts';
 import { gauntletLine } from '../src/core/rings/gauntlet.ts';
-import { PILOT_DEFAULT, runPilot, type PilotTuning } from '../tests/helpers/gauntlet-pilot.ts';
+import { PILOT_DEFAULT, PILOT_MAX_SEC, runPilot, type PilotTuning } from '../tests/helpers/gauntlet-pilot.ts';
 
 const tries = Number(process.argv[2]) || 400;
 const [fromLevel, toLevel] = (process.argv[3] ?? '').includes('-') ? process.argv[3].split('-').map(Number) : [Number(process.argv[3]) || 1, Number(process.argv[3]) || Infinity];
@@ -29,7 +29,7 @@ for (const level of getRingsCourse('gauntlet')) {
       cruise: between(38, 60), lookSec: between(0.3, 0.8), lookMin: between(8, 20), lookMax: between(22, 40), spring: between(2.5, 9), damper: between(2, 6),
     };
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: level.number });
-    const run = runPilot(sim, level, line, 110, tuning);
+    const run = runPilot(sim, level, line, PILOT_MAX_SEC, tuning);
     if (!run.cleared) {
       const where = `${run.failure} after ring ${run.ringsPassed}`;
       stops.set(where, (stops.get(where) ?? 0) + 1);

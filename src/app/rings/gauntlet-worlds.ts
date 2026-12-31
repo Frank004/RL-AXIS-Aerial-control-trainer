@@ -19,10 +19,45 @@ export interface PiecePalette {
   arrow: number;
 }
 
+/**
+ * A world's paint for the hazards (the bars across a ring, the hammers, the fans). Their shapes are
+ * the same in every world; their skin is the world's own. Every skin leads with red, the colour no
+ * world's pieces or scenery wear, so a hazard reads as one wherever it stands: what changes is the
+ * colour it is wound with, the fine line between the two, and how the paint shines.
+ */
+/**
+ * What a world's hazards are (its hammers, its fans and the bars across its rings): things of that
+ * world, not one shape in four paints.
+ */
+export type HazardSkin = StripedSkin | ShapedSkin;
+
+/** A rod, a drum and a boss painted in stripes: red wound with a second colour, a fine line where the two meet (the second colour itself where there is none). */
+export interface StripedSkin {
+  shape: 'rod';
+  red: number;
+  second: number;
+  line: number;
+  roughness: number;
+}
+
+/**
+ * A thing of the world: pipes with a collar at each end, columns of stone drums between two plinths,
+ * or logs lashed with rope; a hammer's head is a fat length of the same. `body` is most of it,
+ * `trim` its collars, joints or cut ends, `accent` the rest (a pipe's seam, a column's moss, a log's rope).
+ */
+export interface ShapedSkin {
+  shape: 'pipe' | 'column' | 'log';
+  body: number;
+  trim: number;
+  accent: number;
+  roughness: number;
+}
+
 export interface GauntletWorld {
   id: GauntletWorldId;
   theme: RingsWorldTheme;
   pieces: PiecePalette;
+  hazard: HazardSkin;
 }
 
 export const LEVELS_PER_WORLD = 5;
@@ -44,6 +79,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xffffff, particleRise: 0.25,
     },
     pieces: { top: 0x3fa9f5, side: 0xa3acb6, trim: 0xffffff, panel: 0x35506b, arrow: 0xffe066 },
+    // Green pipes, glossy: a lighter collar at each end and a dark seam under it.
+    hazard: { shape: 'pipe', body: 0x2bb24c, trim: 0x4fd66b, accent: 0x15702b, roughness: 0.28 },
   },
   {
     id: 'grove',
@@ -57,6 +94,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xd8ffb0, particleRise: 0.5,
     },
     pieces: { top: 0x2fb5a0, side: 0x9a917f, trim: 0xeafff2, panel: 0x2e4a3c, arrow: 0xd6ff7a },
+    // Old stone: pale drums, darker joints and plinths, moss on one drum in three.
+    hazard: { shape: 'column', body: 0xc4beae, trim: 0x8c8678, accent: 0x7c9a52, roughness: 0.92 },
   },
   {
     id: 'jungle',
@@ -70,6 +109,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xfff0a0, particleRise: -0.4,
     },
     pieces: { top: 0x6fbf3b, side: 0x9a6532, trim: 0xfff3c4, panel: 0x4a3420, arrow: 0xffe14a },
+    // Logs: brown bark in ridges, pale cut ends, lashings of rope.
+    hazard: { shape: 'log', body: 0x8a5a2e, trim: 0xe0bd86, accent: 0xd9c693, roughness: 0.88 },
   },
   {
     id: 'dream',
@@ -83,6 +124,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xfffbd0, particleRise: 0.6,
     },
     pieces: { top: 0x9c8cff, side: 0xfff0d6, trim: 0xffffff, panel: 0x5a4a8a, arrow: 0xfff06a },
+    // A boiled sweet: red and mint with a white line between, the glossiest of the four.
+    hazard: { shape: 'rod', red: 0xff3b4e, second: 0x9ff2dc, line: 0xffffff, roughness: 0.3 },
   },
 ];
 

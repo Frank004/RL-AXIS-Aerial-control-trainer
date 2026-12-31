@@ -45,6 +45,11 @@ export interface ArcSurface {
   /** Half the patch's length along the axis. */
   halfLen: number;
   drivable: true;
+  /**
+   * Drawn see-through: a curve that goes over the car's head, as the curve under an arena's roof is,
+   * so a car under it stays in sight from above and behind. It is as solid as any other slab.
+   */
+  glass?: true;
 }
 
 export type Surface = QuadSurface | ArcSurface;
