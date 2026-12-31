@@ -30,10 +30,10 @@ const CLEARS: readonly PilotTuning[] = [
   { cruise: 44.24, lookSec: 0.51, lookMin: 9.3, lookMax: 31.27, spring: 4.15, damper: 2.02 }, // 14: 97.1 s, on floor > ramp > wall > floor > floor > floor > floor > floor > ramp > curve > floor
   { cruise: 40.73, lookSec: 0.7, lookMin: 9.81, lookMax: 32.68, spring: 7.24, damper: 5.77 }, // 15: 101.0 s, on floor > ramp > floor > ramp
   { cruise: 43.67, lookSec: 0.76, lookMin: 8.08, lookMax: 26.97, spring: 3.46, damper: 2.19 }, // 16: 100.1 s, on wall > floor > floor > ramp > floor
-  { cruise: 47.67, lookSec: 0.74, lookMin: 15.08, lookMax: 24.49, spring: 2.72, damper: 3.54 }, // 17: 85.6 s, on floor > ramp > floor > ramp > curve > floor > floor > floor
+  { cruise: 47.68, lookSec: 0.69, lookMin: 12.68, lookMax: 37.04, spring: 3.47, damper: 2.62 }, // 17: 80.0 s, on floor > ramp > floor > floor > ramp > curve > floor > floor > floor > floor
   { cruise: 39.96, lookSec: 0.66, lookMin: 13.86, lookMax: 39.03, spring: 3.38, damper: 5.07 }, // 18: 105.0 s, on wall > wall > floor > ramp > curve
   { cruise: 44.47, lookSec: 0.73, lookMin: 9.89, lookMax: 24.59, spring: 4.35, damper: 3.65 }, // 19: 103.5 s, on floor > floor > floor > floor > ramp > curve
-  { cruise: 54.4, lookSec: 0.78, lookMin: 18.82, lookMax: 38.87, spring: 3.15, damper: 3.36 }, // 20: 93.0 s, on floor > ramp > wall > floor
+  { cruise: 41.19, lookSec: 0.48, lookMin: 10.8, lookMax: 30.19, spring: 2.86, damper: 3.19 }, // 20: 83.8 s, on floor > ramp > floor > floor > ramp > wall > floor
 ];
 
 const fly = (levelNumber: number, tuning: PilotTuning) => {

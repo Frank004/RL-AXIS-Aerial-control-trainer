@@ -480,6 +480,9 @@ function meet(b: LevelBuilder, side: Side, deg = 12): void {
   b.h += side === 'right' ? -deg : deg;
 }
 
+/** The slope under a steep dive: how far along and how far down from the dive's last ring it begins, its length over the ground, how much lower its far end is, its half width, and how far under its end the ring after it lies. */
+const DROP = { along: 30, down: 46, len: 70, fall: 20, halfWidth: 18, off: 12 } as const;
+
 const RUN = {
   /** A chain that weaves a little. */
   weave: (hand: 1 | -1 = 1): Run => (b, s) => chainOf(b, s, [2, 1, 1, 0, 0, -1, -1, -1], [0, 10, -10, -10, 10, 0, 10, -10].map((t) => t * hand)),
@@ -734,10 +737,15 @@ const RUN = {
     b.go(36, -6);
     // A steep dive, not a plumb one: each ring faces half down.
     for (let i = 0; i < 3; i++) b.go(30, -30).ring(big(s, 1.2), -1.0);
-    b.go(SPACE.before + 30, -19);
-    b.slope(56, -16);
-    b.go(SPACE.before + 20, -6).ring(s, -0.15);
-    chainOf(b, s, [0, 2]);
+    // The slope stands where a car that falls out of the last ring comes down: under the dive's own line and close
+    // after it, not out ahead. A slow dive (40 u/s) is 43 down after 30 along and lands on its near end; a fast one
+    // (80 u/s) is 33 down there and meets the slope some 15 further on.
+    b.go(DROP.along, -DROP.down);
+    b.slope(DROP.len, -DROP.fall, DROP.halfWidth);
+    // The next ring is larger and lies where the car goes as it runs off the slope's low end, still sinking.
+    b.go(SPACE.before + 20, -DROP.off).ring(big(s, 1.3), -0.25);
+    // Boost held straight up gains about 12 u/s² on gravity: the chain goes on down while the car stops sinking.
+    chainOf(b, s, [-22, -2]);
   },
 
   /** Four small rings dead straight and far apart, then a very large one. */
