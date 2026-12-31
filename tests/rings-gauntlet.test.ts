@@ -256,11 +256,11 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
     for (let i = 0; i < 600 && sim.phase !== 'ready'; i++) sim.stepTick(NEUTRAL);
     expect(sim.phase).toBe('ready');
   };
-  const land = (sim: RingsSim, ringIndex: number) => {
-    const lvl = sim.currentLevel;
-    const pad = lvl.platforms.find((p) => p.kind === 'break')!;
+  const breaks = (sim: RingsSim) => sim.currentLevel.platforms.filter((p) => p.kind === 'break');
+  /** Puts the car down on a pad inside the level (its first, if none is given), going for ring `ringIndex` (the first after the pad, if none is given). */
+  const land = (sim: RingsSim, ringIndex?: number, pad = breaks(sim)[0]) => {
     sim.stepTick({ ...NEUTRAL, gas: 1 });
-    sim.ringIndex = ringIndex;
+    sim.ringIndex = ringIndex ?? pad.ringsBefore ?? 5;
     sim.state.pos = [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]];
     sim.state.vel = [0, 0, 0];
     sim.state.grounded = true;
@@ -275,12 +275,13 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
 
   it('puts the car back on the pad, going for the same ring, with a death counted', () => {
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
-    const pad = land(sim, 3);
+    const pad = land(sim);
+    const next = pad.ringsBefore!;
     expect(sim.checkpoint?.pad).toBe(pad);
     fall(sim);
     expect(sim.deaths).toBe(1);
     expect(sim.level).toBe(1);
-    expect(sim.ringIndex).toBe(3);
+    expect(sim.ringIndex).toBe(next);
     expect(Math.abs(sim.state.pos[0] - pad.center[0])).toBeLessThan(pad.halfWidth);
     expect(Math.abs(sim.state.pos[2] - pad.center[2])).toBeLessThan(pad.halfLength);
     expect(sim.state.pos[1]).toBeCloseTo(pad.surfaceY + FLIGHT.carRestHeight, 6);
@@ -288,18 +289,66 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
     // and again from the same pad
     sim.stepTick({ ...NEUTRAL, gas: 1 });
     fall(sim);
-    expect(sim.ringIndex).toBe(3);
+    expect(sim.ringIndex).toBe(next);
+  });
+
+  it('knows, for every pad inside a level, how many rings come before it, alone and joined into Endless', () => {
+    for (const levels of [getRingsCourse('gauntlet'), getEndlessCourse('gauntlet')]) {
+      for (const lvl of levels) {
+        let last = 0;
+        for (const pad of lvl.platforms.filter((p) => p.kind === 'break')) {
+          const n = pad.ringsBefore!;
+          expect(n, `L${lvl.number}`).toBeGreaterThanOrEqual(last);
+          expect(n, `L${lvl.number}`).toBeLessThan(lvl.rings.length);
+          last = n;
+          if (n === 0) continue;
+          // The last of them stands before the pad's near edge: no ring over the pad or past it is asked for.
+          const r = lvl.rings[n - 1];
+          const yaw = (pad.yawDeg * Math.PI) / 180;
+          const along = (r.center[0] - pad.center[0]) * -Math.sin(yaw) + (r.center[2] - pad.center[2]) * Math.cos(yaw);
+          expect(along, `L${lvl.number} pad after ring ${n}`).toBeLessThanOrEqual(-pad.halfLength + 1e-6);
+        }
+      }
+    }
+  });
+
+  it('makes no checkpoint of a pad reached with a ring before it not passed, and makes it one once that ring is passed', () => {
+    for (const route of ['course', 'endless'] as const) {
+      const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route, startLevel: 1 });
+      const [first, second] = breaks(sim);
+      // One ring short of the first pad: a fall goes back to the start of the level.
+      land(sim, first.ringsBefore! - 1);
+      expect(sim.checkpoint, route).toBeNull();
+      // Still on the pad when that ring counts as passed: now it is the checkpoint.
+      sim.ringIndex = first.ringsBefore!;
+      sim.stepTick(NEUTRAL);
+      expect(sim.checkpoint?.pad, route).toBe(first);
+      // On to the second pad with a ring between the two skipped: the first stays the checkpoint, going for the skipped ring.
+      const skipped = second.ringsBefore! - 2;
+      expect(skipped).toBeGreaterThanOrEqual(first.ringsBefore!);
+      land(sim, skipped, second);
+      expect(sim.checkpoint?.pad, route).toBe(first);
+      fall(sim);
+      expect(Math.abs(sim.state.pos[0] - first.center[0]), route).toBeLessThan(first.halfWidth);
+      expect(Math.abs(sim.state.pos[2] - first.center[2]), route).toBeLessThan(first.halfLength);
+      expect(sim.ringIndex, route).toBe(first.ringsBefore!);
+    }
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
+    land(sim, breaks(sim)[0].ringsBefore! - 1);
+    fall(sim);
+    expect(sim.ringIndex).toBe(0);
+    expect(sim.state.pos[2]).toBeCloseTo(sim.currentLevel.spawnPos[2], 6);
   });
 
   it('keeps Hard and Impossible on their own rule, and the older maps without checkpoints', () => {
     const hard = new RingsSim({ mapId: 'gauntlet', mode: 'hard', startLevel: 2 });
-    land(hard, 4);
+    land(hard);
     fall(hard);
     expect(hard.level).toBe(1);
     expect(hard.ringIndex).toBe(0);
 
     const impossible = new RingsSim({ mapId: 'gauntlet', mode: 'impossible', startLevel: 1 });
-    land(impossible, 3);
+    land(impossible);
     fall(impossible);
     expect(impossible.ringIndex).toBe(0);
     expect(impossible.state.pos[2]).toBeCloseTo(impossible.currentLevel.spawnPos[2], 6);

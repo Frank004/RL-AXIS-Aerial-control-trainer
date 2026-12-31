@@ -26,6 +26,11 @@ export interface RingPlatform {
   halfWidth: number;
   halfLength: number;
   yawDeg: number;
+  /**
+   * For a pad inside a Gauntlet level: how many of the level's rings come before it. Landing on it
+   * with one of them not passed makes no checkpoint (see `RingsSim.noteCheckpoint`).
+   */
+  ringsBefore?: number;
 }
 
 export interface RingGate {
