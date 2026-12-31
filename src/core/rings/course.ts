@@ -87,7 +87,14 @@ interface LevelBlueprint {
   en: string;
   es: string;
   count: number;
+  /** The level's base distance from one ring to the next, along the ground. */
   spacing: number;
+  /**
+   * Opens or closes the path by stretch: the factor on `spacing` for the gap that leads to ring `i`
+   * (1 when absent). A level flows when its open stretches are longer than its technical ones.
+   * The take-off to ring 0 and the ring that follows a break pad keep their own fixed distances.
+   */
+  gap?: (i: number, n: number) => number;
   startY: number;
   scaleStart: number;
   scaleEnd: number;
@@ -99,6 +106,22 @@ interface LevelBlueprint {
   spires?: number;
   /** Ring indices after which a floating mid-course break/rest platform is placed. */
   breakAfter?: readonly number[];
+}
+
+/**
+ * A `gap` written as stretches: `[fromRing, factor]` pairs in ring order. The gap that leads to a
+ * ring takes the factor of the last pair at or before it, and 1 before the first pair.
+ * `stretches([1, 1.25], [6, 1], [11, 1.2])` flies open to ring 5, tight from 6 to 10, open again from 11.
+ */
+export function stretches(...parts: readonly (readonly [fromRing: number, factor: number])[]): (i: number) => number {
+  return (i) => {
+    let factor = 1;
+    for (const [from, f] of parts) {
+      if (i < from) break;
+      factor = f;
+    }
+    return factor;
+  };
 }
 
 // ---------- TIER 1: BEACH (Warmup / Wide Tropical Lagoon, kept 6-9 rings/level, 0.85x -> 0.50x) ----------
@@ -361,7 +384,7 @@ function buildLevel(mapId: GeneratedRingsMapId, bp: LevelBlueprint, index: numbe
     const step = bp.pattern(i, bp.count);
     if (i > 0) headingDeg += step.turnDeg;
     const hr = headingDeg * RAD;
-    const dist = i === 0 ? 44 : bp.spacing;
+    const dist = i === 0 ? 44 : bp.spacing * (bp.gap?.(i, bp.count) ?? 1);
     const dx = -Math.sin(hr) * dist;
     const dz = Math.cos(hr) * dist;
     const dy = i === 0 ? Math.max(-2, Math.min(6, step.dy * 0.5)) : step.dy;
