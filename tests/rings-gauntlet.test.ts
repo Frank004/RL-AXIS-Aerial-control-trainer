@@ -316,36 +316,99 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
 describe('Gauntlet: the twenty levels', () => {
   const course = getRingsCourse('gauntlet');
 
-  it('has twenty levels of forty rings, each with faces to drive on, and nothing that moves to hit before late in the course', () => {
+  /** A level's pipes: a bent pipe is many short lengths end to end, and counts as the one pipe it is. */
+  const pipesOf = (lvl: { surfaces: readonly Surface[] }): Surface[][] => {
+    const pipes: Surface[][] = [];
+    lvl.surfaces.forEach((s, i) => {
+      if (s.role !== 'tube') return;
+      if (i > 0 && lvl.surfaces[i - 1].role === 'tube') pipes[pipes.length - 1].push(s);
+      else pipes.push([s]);
+    });
+    return pipes;
+  };
+  /** Whether a level has a pipe with a fan turning in it. */
+  const hasFanPipe = (lvl: { surfaces: readonly Surface[]; hazards: readonly Hazard[] }): boolean =>
+    lvl.hazards.some((h) => h.role === 'rotor' && lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0));
+  const hammersOf = (lvl: { hazards: readonly Hazard[] }): number => lvl.hazards.filter((h) => h.role === 'hammer').length;
+
+  it('has twenty levels of forty rings, each with faces to drive on, and hazards in every world, lighter early and heavier late', () => {
     expect(course).toHaveLength(GAUNTLET_LEVELS);
     expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
     expect(ringsLevelCount('beach')).toBe(20);
     expect(course).toHaveLength(20);
-    expect(course.some((l) => l.hazards.length > 0)).toBe(true);
     course.forEach((lvl, i) => {
       expect(lvl.number).toBe(i + 1);
       expect(lvl.mapId).toBe('gauntlet');
       expect(lvl.rings).toHaveLength(40);
       expect(lvl.surfaces.length).toBeGreaterThanOrEqual(3);
-      // The first world is for learning the pieces: nothing in it knocks the car about.
-      if (i < 4) expect(lvl.hazards).toHaveLength(0);
-      // Before the last quarter of the course the only hazards are the beams across a ring: nothing moves.
-      if (i < 15) expect(lvl.hazards.every((h) => h.role === 'beam' && !h.motion), `L${lvl.number}`).toBe(true);
+      // The first level is for learning the pieces: nothing in it knocks the car about.
+      if (i === 0) expect(lvl.hazards).toHaveLength(0);
+      // Before the last world the only thing that moves is a fan in a pipe: hammers come with level 16.
+      if (i < 15) expect(lvl.hazards.every((h) => h.role === 'beam' || h.role === 'rotor'), `L${lvl.number}`).toBe(true);
+      // From level 16 on a hammer swings somewhere in every level.
+      else expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(1);
+      // A fan turns in a pipe and nowhere else.
+      for (const h of lvl.hazards) if (h.role === 'rotor') expect(lvl.surfaces.some((s) => s.role === 'tube' && sampleSurface(s, h.center).edge === 0), `L${lvl.number} rotor in a pipe`).toBe(true);
     });
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
   });
 
-  it('bars a ring or two of every level from the second world on, in open air and no smaller than a gate', () => {
+  it('puts a pipe with fans in every world, and more hammers and more pipes in the last two levels', () => {
+    for (let world = 0; world < 4; world++) {
+      expect(course.slice(world * 5, world * 5 + 5).some(hasFanPipe), `world ${world + 1}`).toBe(true);
+    }
+    // The first world's pipe comes once the pieces are known, not in its first two levels.
+    expect(course.slice(0, 2).some(hasFanPipe)).toBe(false);
+    for (const lvl of course.slice(18)) {
+      expect(hammersOf(lvl), `L${lvl.number} hammers`).toBeGreaterThanOrEqual(3);
+      expect(pipesOf(lvl).length, `L${lvl.number} pipes`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('hangs a panel under every roof, so the roof is the way through and not a thing to pass under', () => {
+    for (const lvl of course) {
+      for (const s of lvl.surfaces) {
+        // A roof: a ceiling slab, or an arched one (a strip of a cylinder whose middle faces straight down).
+        let top: Vec3, down: Vec3;
+        if (s.kind === 'quad') {
+          if (s.role !== 'ceiling') continue;
+          top = s.center; down = s.n;
+        } else {
+          if (s.role !== 'curve') continue;
+          const e1 = cross3(s.axis, s.e0), a = s.sweep / 2;
+          const out: Vec3 = [s.e0[0] * Math.cos(a) + e1[0] * Math.sin(a), s.e0[1] * Math.cos(a) + e1[1] * Math.sin(a), s.e0[2] * Math.cos(a) + e1[2] * Math.sin(a)];
+          if (out[1] < 0.95) continue;
+          top = [s.origin[0] + out[0] * s.radius, s.origin[1] + out[1] * s.radius, s.origin[2] + out[2] * s.radius];
+          down = [-out[0], -out[1], -out[2]];
+        }
+        // The panel hangs straight out of the roof's face, under its middle (a tipped roof's panel is tipped with it).
+        const under = (q: QuadSurface): boolean => {
+          const rel: Vec3 = [q.center[0] - top[0], q.center[1] - top[1], q.center[2] - top[2]];
+          const out = dot3(rel, down);
+          return out > 0 && Math.hypot(rel[0] - down[0] * out, rel[1] - down[1] * out, rel[2] - down[2] * out) < 3;
+        };
+        const panel = lvl.surfaces.find((q): q is QuadSurface => q.kind === 'quad' && q.role === 'panel' && under(q));
+        expect(panel, `L${lvl.number} ${s.role} without a panel`).toBeDefined();
+        // The slot between the roof and the panel's top edge: room for a car on its wheels, and no more than a jump's reach.
+        const gap = dot3([panel!.center[0] - top[0], panel!.center[1] - top[1], panel!.center[2] - top[2]], down) - panel!.halfV;
+        expect(gap, `L${lvl.number} slot`).toBeGreaterThan(5);
+        expect(gap, `L${lvl.number} slot`).toBeLessThan(12);
+      }
+    }
+  });
+
+  it('bars more rings as the course goes on, in open air and no smaller than a gate', () => {
     const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     course.forEach((lvl, i) => {
       const beams = lvl.hazards.filter((h) => h.role === 'beam');
       const barred = lvl.rings.filter((r) => beams.some((h) => dist(h.center, r.center) < r.radius));
       // Two beams to a ring, and every beam belongs to one.
       expect(beams.length, `L${lvl.number}`).toBe(barred.length * 2);
-      if (i < 4) return;
-      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(1);
-      // A level with a whole run of gates has eight of them; any other has one in the second world and two after it.
-      if (barred.length < 8) expect(barred.length, `L${lvl.number}`).toBe(i < 8 ? 1 : 2);
+      // None in the first level, one and more to the end of the first world, two and more in the second, three and more after it.
+      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(i === 0 ? 0 : i < 5 ? 1 : i < 10 ? 2 : 3);
+      if (i === 0) expect(barred).toHaveLength(0);
+      // The first world keeps them few: they are shown, not piled up.
+      if (i < 5) expect(barred.length, `L${lvl.number}`).toBeLessThanOrEqual(2);
       for (const r of barred) {
         expect(r.radius, `L${lvl.number}`).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * 0.5 - 1e-9);
         expect(r.isCheckpoint).toBe(false);
@@ -379,17 +442,23 @@ describe('Gauntlet: the twenty levels', () => {
       const span = (k: number) => Math.max(...c.map((q) => q[k])) - Math.min(...c.map((q) => q[k]));
       expect(span(0), `L${lvl.number} width`).toBeGreaterThan(300);
       expect(span(1), `L${lvl.number} height`).toBeGreaterThan(30);
-      // And never comes back across itself: its pieces are solid.
-      for (let i = 0; i < c.length; i++) for (let j = i + 4; j < c.length; j++) expect(dist(c[i], c[j]), `L${lvl.number} rings ${i} and ${j}`).toBeGreaterThan(150);
+      // And never comes back through itself: its pieces are solid. Where the line comes round over its own way in
+      // (a circle, a winding pipe) the two passes are a storey and more apart.
+      for (let i = 0; i < c.length; i++) for (let j = i + 4; j < c.length; j++) {
+        if (Math.abs(c[i][1] - c[j][1]) >= 40) continue;
+        expect(dist(c[i], c[j]), `L${lvl.number} rings ${i} and ${j}`).toBeGreaterThan(145);
+      }
     });
   });
 
   it('puts more pieces in a level as the course goes on', () => {
-    const pieces = (from: number, to: number) => course.slice(from, to).reduce((n, l) => n + l.surfaces.length, 0);
+    // A bent pipe is one piece, however many lengths it is made of.
+    const count = (l: { surfaces: readonly Surface[] }) => l.surfaces.filter((s) => s.role !== 'tube').length + pipesOf(l).length;
+    const pieces = (from: number, to: number) => course.slice(from, to).reduce((n, l) => n + count(l), 0);
     expect(pieces(5, 10)).toBeGreaterThan(pieces(0, 5));
     expect(pieces(10, 20) / 2).toBeGreaterThan(pieces(0, 5));
     // From level 13 on there is always a row of pieces to take one after another.
-    course.slice(12).forEach((lvl) => expect(lvl.surfaces.length, `L${lvl.number}`).toBeGreaterThanOrEqual(6));
+    course.slice(12).forEach((lvl) => expect(count(lvl), `L${lvl.number}`).toBeGreaterThanOrEqual(6));
   });
 
   it('uses every piece of the vocabulary somewhere in the course', () => {

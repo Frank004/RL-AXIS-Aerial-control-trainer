@@ -99,8 +99,9 @@ function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
       new THREE.Mesh(inner, m.shell),
       new THREE.Mesh(outer, m.shellBack),
     );
-    const hoops = 6;
-    for (let k = 0; k <= hoops; k++) {
+    // A hoop every 25 or so; a short length (one of a bent pipe's) has the one at its near end, which is the joint.
+    const hoops = Math.max(1, Math.round((s.halfLen * 2) / 25));
+    for (let k = 0; k <= (s.halfLen * 2 < 40 ? 0 : hoops); k++) {
       const hoop = new THREE.Mesh(new THREE.TorusGeometry(s.radius, 0.18, 6, 40), new THREE.MeshBasicMaterial({ color: m.pal.trim }));
       hoop.rotation.x = Math.PI / 2;
       hoop.position.y = -s.halfLen + (k / hoops) * s.halfLen * 2;
