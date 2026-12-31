@@ -103,6 +103,8 @@ const FINE_AHEAD = 1;
 /** The big surfaces are drawn after the other opaque things, so what those cover is never shaded. */
 const DECK_ORDER = 0.5;
 const FLOOR_ORDER = 0.6;
+/** How far back the floor is drawn from where it lies: by the slope of its depth across a pixel, and in the smallest steps of the depth buffer. */
+const FLOOR_BACK = { slope: 4, steps: 4 };
 const PARTICLE_COUNT = 140;
 const PARTICLE_SPAN = 180;
 const PARTICLE_HEIGHT = 95;
@@ -348,15 +350,20 @@ export class RingsWorld {
 
   private buildFloor(th: RingsWorldTheme): void {
     if (!this.floorMat) {
+      // The floor of the simulator room is one colour under its grid: no picture on it, in any detail.
+      // It is drawn a little further back than it lies, more so the flatter it is looked along: what is laid on it
+      // (its grid, the Gauntlet's painted shadows, the feet of the land) stands a hair above it, and far off, or seen
+      // from high up, a hair is less than the depth buffer can tell apart. Nothing is under the floor to be hidden by this.
       this.floorMat = new THREE.MeshStandardMaterial({
         color: th.floorColor,
         emissive: th.floorEmissive,
         roughness: th.floorRoughness,
-        roughnessMap: roughnessMap(),
         metalness: 0.2,
+        polygonOffset: true,
+        polygonOffsetFactor: FLOOR_BACK.slope,
+        polygonOffsetUnits: FLOOR_BACK.steps,
       });
-      // One repeat every 25 units: the floor follows the car in steps of 25, so the pattern stays put.
-      const plane = new THREE.Mesh(repeatUv(new THREE.PlaneGeometry(3600, 3600), 144, 144), this.floorMat);
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), this.floorMat);
       plane.rotation.x = -Math.PI / 2;
       plane.position.y = RING_GEOM.waterY;
       plane.renderOrder = FLOOR_ORDER;
@@ -382,6 +389,9 @@ export class RingsWorld {
     const gmat = grid.material as THREE.Material;
     gmat.transparent = true;
     gmat.opacity = 0.45;
+    // Its lines hide nothing: left in the depth buffer they stood between the floor and a shadow painted on it, and
+    // the shadow came and went along them.
+    gmat.depthWrite = false;
     this.floorGrid = grid;
     this.floorGroup.add(grid);
   }
@@ -403,7 +413,6 @@ export class RingsWorld {
   setLowDetail(low: boolean): void {
     if (low === this.lowDetail) return;
     this.lowDetail = low;
-    this.setRoughnessMap(this.floorMat);
     for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
     for (const seg of this.segments.values()) this.dress(seg.group);
   }

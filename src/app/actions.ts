@@ -44,6 +44,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   rings: () => openRingsSetup(),
   'rings-setup': () => openRingsSetup(),
   'rings-retry': () => { void S.rings.load(true); },
+  reload: () => { location.reload(); },
   'rings-controls': () => { S.settingsTab = 'controls'; openOverlay('settings'); },
   'rings-map': (el) => { const v = choice(el, RINGS_MAPS); if (!v) return; store.prefs.ringsMap = v; store.savePrefs(); renderOverlay(); },
   'rings-mode': (el) => { const v = choice(el, RINGS_MODES); if (!v) return; store.prefs.ringsMode = v; store.savePrefs(); renderOverlay(); },

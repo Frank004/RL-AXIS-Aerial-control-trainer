@@ -3,7 +3,7 @@ export type Lang = 'en' | 'es';
 const en = {
   'app.title': 'AXIS', 'app.subtitle': 'Aerial control trainer',
   'load.title': 'Loading', 'load.cars': 'Cars', 'load.arena': 'Arena', 'load.failed': 'Something did not load. Check your connection and try again.',
-  'load.retry': 'Retry',
+  'load.retry': 'Retry', 'load.slow': 'This is taking longer than it should. Reload the page to try again.', 'load.reload': 'Reload',
   'store.saveFailed': 'Could not save on this device. Your settings and records will last until you close the page.',
   'menu.endless': 'Endless run', 'sum.endless': 'Endless run summary', 'pause.endRun': 'End run and see summary',
   'hud.lives': 'Lives', 'hud.level': 'Level', 'hud.levelUp': 'Level up', 'sum.board': 'Top scores', 'sum.poses': 'Poses', 'sum.reached': 'Level reached',
@@ -175,7 +175,7 @@ export type Key = keyof typeof en;
 const es: Record<Key, string> = {
   'app.title': 'AXIS', 'app.subtitle': 'Entrenador de control aéreo',
   'load.title': 'Cargando', 'load.cars': 'Carros', 'load.arena': 'Arena', 'load.failed': 'Algo no cargó. Revisa tu conexión e inténtalo de nuevo.',
-  'load.retry': 'Reintentar',
+  'load.retry': 'Reintentar', 'load.slow': 'Está tardando más de lo normal. Recarga la página para intentarlo de nuevo.', 'load.reload': 'Recargar',
   'store.saveFailed': 'No se pudo guardar en este dispositivo. Tus ajustes y récords durarán hasta que cierres la página.',
   'menu.endless': 'Carrera sin fin', 'sum.endless': 'Resumen de la carrera sin fin', 'pause.endRun': 'Terminar y ver resumen',
   'hud.lives': 'Vidas', 'hud.level': 'Nivel', 'hud.levelUp': 'Sube el nivel', 'sum.board': 'Mejores puntuaciones', 'sum.poses': 'Poses', 'sum.reached': 'Nivel alcanzado',

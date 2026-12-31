@@ -11,11 +11,16 @@
  */
 import type * as THREE from 'three';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
+import { diagNote } from '../diag.ts';
 import { html } from '../dom.ts';
 import { t } from '../i18n.ts';
 import type { RingsRuntime } from './index.ts';
 
-export type RingsLoadState = 'idle' | 'loading' | 'ready' | 'failed';
+/** `stalled`: the fetch has gone on for longer than `STALL_MS` and is still awaited; it becomes `ready` if it arrives. */
+export type RingsLoadState = 'idle' | 'loading' | 'stalled' | 'ready' | 'failed';
+
+/** How long the mode's code is waited for before the card offers a way out (ms). A phone that left the page while it was fetching may never get an answer. */
+export const STALL_MS = 20000;
 
 /** Optional callbacks the app wires into the Rings runtime once loaded. */
 export interface RingsHooks {
@@ -32,10 +37,13 @@ export const importRings: RingsLoader = () => import('./index.ts').then((m) => m
 
 export interface LazyRings extends RingsRuntime {
   readonly state: RingsLoadState;
+  /** Why the last load failed, in a few words; null when none has. */
+  readonly error: string | null;
   /**
    * Fetch the mode, or join the fetch already going; after a failure, try again. `report` logs a
    * failure to the console: for a load the player asked for, not for one started in the background.
    * The promise never rejects: it settles when `state` is `ready` or `failed`, or when the app stopped.
+   * A mode that cannot be made once its code is in is a failure like a fetch that fails.
    */
   load(report?: boolean): Promise<void>;
 }
@@ -50,33 +58,50 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
   let pending: Promise<void> | null = null;
   let reportPending = false;
   let disposed = false;
+  let error: string | null = null;
+  let watch: ReturnType<typeof setTimeout> | undefined;
 
-  const set = (s: RingsLoadState) => { state = s; onChange(); };
+  // A card that cannot be drawn must not leave the load unsettled: the state stands, and the console has the reason.
+  const set = (s: RingsLoadState) => {
+    state = s;
+    diagNote('rings', error ? s + ' (' + error.slice(0, 60) + ')' : s);
+    try { onChange(); } catch (e) { console.error(e); }
+  };
+  const unwatch = () => { clearTimeout(watch); watch = undefined; };
 
   return {
     get state() { return state; },
+    get error() { return error; },
 
     load(report = false) {
       if (disposed || rt) return Promise.resolve();
       reportPending ||= report;
       if (pending) return pending;
+      error = null;
       set('loading');
-      // The fetch starts now; a loader that throws is a failed fetch like any other.
-      const mine = pending = new Promise<RingsFactory>((resolve) => { resolve(loader()); }).then(
-        (make) => {
-          if (disposed) return;
-          rt = make(scene, hooks);
-          pending = null;
-          set('ready');
-        },
-        (e: unknown) => {
-          if (disposed) return;
-          pending = null;
-          if (reportPending) console.error(e);
-          reportPending = false;
-          set('failed');
-        },
-      );
+      unwatch();
+      watch = setTimeout(() => { watch = undefined; if (!disposed && state === 'loading') set('stalled'); }, STALL_MS);
+      // The fetch starts now; a loader that throws is a failed fetch like any other, and so is a mode that cannot be made.
+      const mine = pending = new Promise<RingsFactory>((resolve) => { resolve(loader()); })
+        .then((make) => { if (!disposed) rt = make(scene, hooks); })
+        .then(
+          () => {
+            if (disposed) return;
+            unwatch();
+            pending = null;
+            reportPending = false;
+            set('ready');
+          },
+          (e: unknown) => {
+            if (disposed) return;
+            unwatch();
+            pending = null;
+            error = e instanceof Error ? e.message : String(e);
+            if (reportPending) console.error(e);
+            reportPending = false;
+            set('failed');
+          },
+        );
       return mine;
     },
 
@@ -88,12 +113,20 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     setupView(o) {
       if (rt) return rt.setupView(o);
       // The code is on its way, or did not arrive: the same words and Retry as the first load.
-      return html`<div class="card rings-load" data-state="${state === 'failed' ? 'failed' : 'loading'}">
+      if (state === 'failed') return html`<div class="card rings-load" data-state="failed">
         <header><h2>${t('rings.title')}</h2>${o.backButton}</header>
-        ${state === 'failed'
-          ? html`<p class="error" role="alert">${t('load.failed')}</p>
-            <div class="stack"><button class="btn primary" data-act="rings-retry" data-focus>${t('load.retry')}</button></div>`
-          : html`<p class="msg" role="status">${t('load.title')}…</p>`}
+        <p class="error" role="alert">${t('load.failed')}</p>
+        <div class="stack"><button class="btn primary" data-act="rings-retry" data-focus>${t('load.retry')}</button></div>
+      </div>`;
+      // Still awaited after a long while: asking again would only join the same fetch, so the way out is the page again.
+      if (state === 'stalled') return html`<div class="card rings-load" data-state="stalled">
+        <header><h2>${t('rings.title')}</h2>${o.backButton}</header>
+        <p class="msg" role="status">${t('load.slow')}</p>
+        <div class="stack"><button class="btn primary" data-act="reload" data-focus>${t('load.reload')}</button></div>
+      </div>`;
+      return html`<div class="card rings-load" data-state="loading">
+        <header><h2>${t('rings.title')}</h2>${o.backButton}</header>
+        <p class="msg" role="status">${t('load.title')}…</p>
       </div>`;
     },
     hudView() { return rt ? rt.hudView() : null; },
@@ -111,6 +144,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     dispose() {
       if (disposed) return;
       disposed = true;
+      unwatch();
       pending = null;
       rt?.dispose();
       rt = null;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { RL_CAM_DEFAULT, RingsWorld } from '../src/app/rings/rings-scene.ts';
 import { LANDSCAPE } from '../src/app/rings/rings-themes.ts';
+import { FLOOR_SHADOW } from '../src/app/rings/gauntlet-forms.ts';
 import { HORIZON } from '../src/app/rings/rings-backdrop.ts';
 import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
 import { DEG, angleBetweenDeg, qFromPYR, qRotate } from '../src/core/math.ts';
@@ -199,6 +200,44 @@ describe('RingsWorld on the Endless route', () => {
     frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
     expect(sim.level).toBe(2);
     expect(world.loaded.complete).toBe(2);
+  });
+
+  it('the floor is one colour under its grid, in full detail and in low, and what lies on it does not hang on a hair of depth', () => {
+    const { scene, world } = makeWorld();
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless' });
+    world.sync(sim, 0, 'chase', 0, 1 / 60);
+    const floors: THREE.Mesh[] = [];
+    scene.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.PlaneGeometry && o.geometry.parameters.width === 3600) floors.push(o); });
+    expect(floors.length).toBe(1);
+    const mat = floors[0].material as THREE.MeshStandardMaterial;
+    const plain = () => [mat.map, mat.roughnessMap, mat.metalnessMap, mat.normalMap, mat.bumpMap, mat.emissiveMap, mat.alphaMap].every((m) => m === null);
+    expect(plain()).toBe(true);
+    for (const low of [true, false]) {
+      world.setLowDetail(low);
+      world.sync(sim, 0, 'chase', 0, 1 / 60);
+      expect(plain()).toBe(true);
+    }
+    // Drawn behind where it lies, so its grid and the painted shadows always win over it.
+    expect(mat.polygonOffset).toBe(true);
+    expect(mat.polygonOffsetFactor).toBeGreaterThan(0);
+    expect(mat.polygonOffsetUnits).toBeGreaterThan(0);
+
+    // The grid is still there, and its lines leave nothing in the depth buffer for a shadow to be cut by.
+    const grids: THREE.GridHelper[] = [];
+    scene.traverse((o) => { if (o instanceof THREE.GridHelper && o.parent === floors[0].parent) grids.push(o); });
+    expect(grids.length).toBe(1);
+    expect((grids[0].material as THREE.Material).depthWrite).toBe(false);
+
+    // The Gauntlet's shadows on the floor: above the grid, see-through, and writing no depth themselves.
+    const shadows: THREE.Mesh[] = [];
+    scene.traverse((o) => { if (o instanceof THREE.Mesh && o.name === FLOOR_SHADOW) shadows.push(o); });
+    expect(shadows.length).toBeGreaterThan(0);
+    for (const s of shadows) {
+      const m = s.material as THREE.MeshBasicMaterial;
+      expect(m.transparent && !m.depthWrite && m.depthTest).toBe(true);
+      expect(s.geometry.getAttribute('position').getY(0)).toBeGreaterThan(grids[0].position.y);
+    }
+    world.dispose();
   });
 
   it('hides the far landscape when the player turns it off, and brings it back', () => {

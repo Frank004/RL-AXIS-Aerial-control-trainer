@@ -1,5 +1,5 @@
 import { DynamicResolution, LowDetail } from './dynres.ts';
-import { diagReadout } from './diag.ts';
+import { diagAsked, diagNote, diagReadout } from './diag.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -198,6 +198,7 @@ export class Scene3D {
     this.renderer.setPixelRatio(this.fullPixelRatio());
     this.renderer.setClearColor(COLORS.bg);
     this.renderer.autoClear = false;
+    if (diagAsked() !== null) { const gl = this.renderer.getContext(); diagNote('depth', String(gl.getParameter(gl.DEPTH_BITS))); }
     installGrade(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // blurred by the light's shadow radius

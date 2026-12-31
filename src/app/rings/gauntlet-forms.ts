@@ -38,6 +38,9 @@ export interface BakeOpts {
 /** A shadow on level ground: how dark each dot is, row by row from `z0`, each row from `x0`. */
 export interface CastMap { data: Uint8Array; w: number; h: number; x0: number; z0: number; texel: number; y: number }
 
+/** Name of a shadow painted on the floor. */
+export const FLOOR_SHADOW = 'floor-shadow';
+
 /** A cast shadow as something to draw: one flat sheet just above the ground. */
 export function shadowMesh(map: CastMap, color: number, opacity: number): THREE.Mesh {
   const px = new Uint8Array(map.w * map.h * 4);
@@ -51,6 +54,7 @@ export function shadowMesh(map: CastMap, color: number, opacity: number): THREE.
   g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 2));
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, map: tex, transparent: true, opacity, depthWrite: false }));
   m.renderOrder = 1;
+  m.name = FLOOR_SHADOW;
   return m;
 }
 

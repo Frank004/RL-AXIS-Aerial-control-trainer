@@ -6,7 +6,7 @@ import { createApp, type App } from '../../src/app/game.ts';
 import type { AudioApi, CarSoundAction, DriveAudioState } from '../../src/app/audio.ts';
 import { controller } from '../../src/app/controller.ts';
 import { createRingsRuntime, type RingsFrame, type RingsWorldLike } from '../../src/app/rings/index.ts';
-import type { RingsFactory } from '../../src/app/rings/lazy.ts';
+import { STALL_MS, type RingsFactory } from '../../src/app/rings/lazy.ts';
 import { S, type SceneApi } from '../../src/app/state.ts';
 import { store } from '../../src/app/store.ts';
 import { startMatch } from '../../src/app/modes/arcade.ts';
@@ -664,6 +664,89 @@ describe('Rings arrives after the menu', () => {
     expect(act('overlay', 'rings-go')).not.toBeNull();
     expect(error).toHaveBeenCalledTimes(1);
     expect(ringsMade).toBe(1);
+  });
+
+  it('a mode that cannot be made once its code is in is a failure with Retry, not a card that loads for ever', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let broken = true;
+    ringsLoad = () => Promise.resolve<RingsFactory>((s, hooks) => {
+      if (broken) throw new Error('no world');
+      return ringsFactory(s, hooks);
+    });
+    await start(false);
+    act('menu', 'rings').click();
+    await settle();
+    expect(S.rings.state).toBe('failed');
+    expect(S.rings.error).toBe('no world');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(loadCard()!.dataset.state).toBe('failed');
+    expect(act('overlay', 'rings-retry')).not.toBeNull();
+
+    broken = false;
+    act('overlay', 'rings-retry').click();
+    await settle();
+    expect(S.rings.state).toBe('ready');
+    expect(S.rings.error).toBeNull();
+    expect(act('overlay', 'rings-go')).not.toBeNull();
+    expect(ringsMade).toBe(1);
+  });
+
+  it('a fetch that does not answer: after a while the card offers to reload the page, and the mode arriving late still opens the setup', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const calls = heldLoad();
+      await start(false);
+      act('menu', 'rings').click();
+      vi.advanceTimersByTime(STALL_MS - 1);
+      expect(loadCard()!.dataset.state).toBe('loading');
+      vi.advanceTimersByTime(1);
+      expect(S.rings.state).toBe('stalled');
+      expect(loadCard()!.dataset.state).toBe('stalled');
+      expect(loadCard()!.querySelector('[role="status"]')!.textContent).toBe(t('load.slow'));
+      expect(act('overlay', 'reload').textContent).toBe(t('load.reload'));
+      expect(document.activeElement).toBe(act('overlay', 'reload'));
+      expect(act('overlay', 'close')).not.toBeNull();
+
+      // Closed and opened again: the same fetch is still the one awaited.
+      act('overlay', 'close').click();
+      act('menu', 'rings').click();
+      expect(calls.length).toBe(1);
+      expect(loadCard()!.dataset.state).toBe('stalled');
+
+      calls[0].arrive();
+      await settle();
+      expect(S.rings.state).toBe('ready');
+      expect(loadCard()).toBeNull();
+      expect(act('overlay', 'rings-go')).not.toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a fetch that answers in time, or an app that stops, leaves no clock running', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const calls = heldLoad();
+      await start(false);
+      const before = vi.getTimerCount();
+      act('menu', 'rings').click();
+      expect(vi.getTimerCount()).toBe(before + 1);
+      calls[0].arrive();
+      await settle();
+      expect(vi.getTimerCount()).toBe(before);
+
+      app.dispose();
+      app = makeApp();
+      const again = heldLoad();
+      await start(false);
+      act('menu', 'rings').click();
+      expect(again.length).toBe(1);
+      app.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a background fetch that fails says nothing, and opening Rings tries again', async () => {

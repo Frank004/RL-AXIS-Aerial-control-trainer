@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PLATFORM_GEOM, RING_GEOM, distToSegment, type RingsLevel } from '../../core/rings/index.ts';
 import { sampleSurface } from '../../core/rings/surfaces.ts';
 import type { Vec3 } from '../../core/math.ts';
+import { diagAsked } from '../diag.ts';
 import { Form, formMaterial, shadowMesh } from './gauntlet-forms.ts';
 import { gauntletLand, gauntletSet, type Site } from './gauntlet-kit.ts';
 import { landSlices, wayOf, type Beside } from './gauntlet-land.ts';
@@ -263,7 +264,8 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
       yield* chunk.form.bakeSlices({ cell: 2, floor: RING_GEOM.waterY });
       const cast = yield* chunk.form.castMapSlices({ y: RING_GEOM.waterY, texel: 2, blur: 1 });
       yield;
-      target.add(shadowMesh(cast, 0x061208, 0.4));
+      // `?diag=noshadows`: the level without them, to tell on a phone what is theirs.
+      if (diagAsked() !== 'noshadows') target.add(shadowMesh(cast, 0x061208, 0.4));
       yield;
       target.add(new THREE.Mesh(chunk.form.build(), material));
       yield;
