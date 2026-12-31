@@ -1,5 +1,4 @@
 import { RAD } from '../math.ts';
-import { cross3, dot3 } from './surfaces.ts';
 import { big, chainOf, G, lift, looping, meet, PIECE, RUN, SPACE, times, type LevelBuilder, type LevelSpec, type Run, type Side } from './gauntlet-builder.ts';
 
 /**
@@ -8,17 +7,6 @@ import { big, chainOf, G, lift, looping, meet, PIECE, RUN, SPACE, times, type Le
  * A level is its name and the runs it is made of, forty rings in all. A run used by this world alone
  * is written here, with the builder's pieces; one that more worlds share is in gauntlet-builder.ts.
  */
-
-/**
- * The builder's pipe hangs its fans' bars on mirrored frames (u x v = -n), which cannot be drawn as a
- * turn of the bar: the fan seen would not be the fan hit. This turns them the usual way. A bar is the
- * same either way round, so nothing about where it is changes.
- */
-const rightFans = (b: LevelBuilder): void => {
-  b.hazards.forEach((h, i) => {
-    if (h.role === 'rotor' && dot3(cross3(h.u, h.v), h.n) < 0) b.hazards[i] = { ...h, v: [-h.v[0], -h.v[1], -h.v[2]] };
-  });
-};
 
 /**
  * A hammer swinging over a pad the line comes down onto. The pad is long and the hammer stands well
@@ -72,7 +60,8 @@ const coveWeave = (side: Side, len: number, hammer = false): Run => (b, s) => {
     hammerPad(b);
     b.go(G, 8).ring(s);
     chainOf(b, s, [6, -2, -8, -6], times([8, 12, 10, -8], hand));
-  } else chainOf(b, s, [2, 6, 6, -2, -8, -6], times([-10, -12, 8, 12, 10, -8], hand));
+  // The car runs off the slope still diving: the line goes on down with it before it climbs.
+  } else chainOf(b, s, [-16, -2, 8, -2, -8, -6], times([-10, -12, 8, 12, 10, -8], hand));
 };
 
 /** A slope met in the air, driven up and flown off onto a leaning wall that stands across the flight. */
@@ -130,7 +119,6 @@ const pipeTwo = (pitch: number, hand: 1 | -1 = 1): Run => (b, s) => {
   chainOf(b, s, [1 + slope * G * 0.3, slope * G * 0.7]);
   b.go(SPACE.before + 10, slope * (SPACE.before + 10), 0, false);
   b.pipe(150, { pitch, fans: [50, 100], rings: [75] });
-  rightFans(b);
   b.go(SPACE.after * 0.7, slope * SPACE.after * 0.35).ring(big(s, 1.2), slope * 0.35);
   chainOf(b, s, [3, 4, -4, -5], times([11, 12, -10, -12], hand));
 };
@@ -140,7 +128,6 @@ const bentPipe = (turn: number, rise: number, hand: 1 | -1 = 1): Run => (b, s) =
   chainOf(b, s, [1, 0]);
   b.go(SPACE.before + 10, 0, 0, false);
   b.bend(turn, { rise, fans: [0.5] });
-  rightFans(b);
   b.go(SPACE.after * 0.7, rise * 0.2).ring(big(s, 1.2));
   chainOf(b, s, [3, 5, 0, -5, -5], times([10, 12, -8, -12, -10], hand));
 };
@@ -212,7 +199,6 @@ const pipeLean = (side: Side, pitch = -12): Run => (b, s) => {
   chainOf(b, s, [1 + slope * G * 0.3, slope * G * 0.7]);
   b.go(SPACE.before + 10, slope * (SPACE.before + 10), 0, false);
   b.pipe(150, { pitch, fans: [75], rings: [30, 120] });
-  rightFans(b);
   b.go(SPACE.before + 30, slope * 30, 0, false);
   meet(b, side);
   b.wall(side, 100, { lean: 30, height: 40 }).go(100, 0, 0, false);
@@ -257,10 +243,11 @@ const pipeWall = (pitch: number, turn: number): Run => (b, s) => {
   chainOf(b, s, [1 + slope * G * 0.3, slope * G * 0.7]);
   b.go(SPACE.before + 10, slope * (SPACE.before + 10), 0, false);
   b.pipe(150, { pitch, fans: [75], rings: [30, 120] });
-  rightFans(b);
   b.go(SPACE.before + 30, slope * 30, 0, false).curve(turn, { radius: 48, height: 40 });
-  b.go(G).ring(big(s, 1.35));
-  chainOf(b, s, [3, -2, -5], [8, 12, -10]);
+  // The car sags as it rides the wall and carries the wall's turn a moment past its end: the rings
+  // after it stand where it comes off, lower and still turning that way, before the line swings back.
+  b.go(G, -16).ring(big(s, 1.35), -0.13);
+  chainOf(b, s, [-8, -4, 0], times([8, -2, -8], Math.sign(turn)));
 };
 
 export const LEVELS_2: readonly LevelSpec[] = [
