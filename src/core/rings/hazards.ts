@@ -2,10 +2,10 @@ import type { Vec3 } from '../math.ts';
 import { cross3, dot3 } from './surfaces.ts';
 
 /**
- * Course pieces that end the attempt on contact: the beams across a gate, a saw swinging over a
+ * Course pieces that end the attempt on contact: the beams across a gate, a hammer swinging over a
  * platform, a rotor turning in a tube.
  *
- * A hazard is a box or a disc, still or moving. A moving one turns about a pivot, at a steady rate
+ * A hazard is a box or a drum, still or moving. A moving one turns about a pivot, at a steady rate
  * (`spin`) or back and forth like a pendulum (`swing`). Where it is depends only on the time since
  * the car was placed on the level, so every attempt meets the same pattern and a run can be learnt.
  */
@@ -23,14 +23,14 @@ export interface HazardMotion {
 }
 
 export interface Hazard {
-  role: 'beam' | 'saw' | 'arm' | 'rotor';
-  shape: 'box' | 'disc';
-  /** Resting place and frame (unit vectors). A disc lies in the `u`-`v` plane, its axis along `n`. */
+  role: 'beam' | 'hammer' | 'arm' | 'rotor';
+  shape: 'box' | 'drum';
+  /** Resting place and frame (unit vectors). A drum is a cylinder, round in the `u`-`v` plane, its axis along `n`. */
   center: Vec3;
   u: Vec3;
   v: Vec3;
   n: Vec3;
-  /** Box: half sizes along `u`, `v`, `n`. Disc: radius, radius, half thickness. */
+  /** Box: half sizes along `u`, `v`, `n`. Drum: radius, radius, half length. */
   half: Vec3;
   motion?: HazardMotion;
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
 import { SURFACE, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
@@ -9,13 +10,19 @@ import { worldAt, type PiecePalette } from './gauntlet-worlds.ts';
  * with an arrow, and the hazards that knock the car about. A piece is built like a block from a toy
  * construction kit: a bright face to drive on, a plain body behind it and a pale line round its edge.
  *
- * Whatever the world, a hazard is red: no world's pieces or scenery are.
+ * Whatever the world, a hazard is red: no world's pieces or scenery are. It is painted like a stick
+ * of rock, red wound with white, so a bar reads as a thing to keep off and not as part of the course.
  */
-const COLOR = {
-  hazard: 0xff3b30,
-  hazardGlow: 0x5a0a06,
-  arm: 0x8a2520,
+const CANDY = {
+  red: 0xff3b30,
+  white: 0xfff3e6,
+  /** Share of a stripe's repeat that is red: the larger part, so a bar far off still reads red. */
+  redShare: 0.6,
+  /** How much of its own colour a hazard gives off, to stand out in a dim world. */
+  glow: 0.22,
 } as const;
+/** Where the two colours are read on the paint (see `candyMap`): the middle of each band. */
+const PAINT = { red: CANDY.redShare / 2, white: (1 + CANDY.redShare) / 2 } as const;
 
 /** The moving hazards of a level in the scene, to place each frame. */
 export interface PiecesHandle {
@@ -132,28 +139,116 @@ function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
   return g;
 }
 
-function buildHazard(h: Hazard, hazardMat: THREE.Material, armMat: THREE.Material): THREE.Object3D {
-  if (h.shape === 'disc') {
-    // A saw: a disc with teeth, lying in its local X-Y plane.
-    const g = new THREE.Group();
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(h.half[0] * 0.86, h.half[0] * 0.86, h.half[2] * 2, 28), hazardMat);
-    disc.rotation.x = Math.PI / 2;
-    g.add(disc);
-    const teeth = 14;
-    for (let i = 0; i < teeth; i++) {
-      const a = (i / teeth) * Math.PI * 2;
-      const tooth = new THREE.Mesh(new THREE.ConeGeometry(h.half[0] * 0.16, h.half[0] * 0.3, 4), hazardMat);
-      tooth.position.set(Math.cos(a) * h.half[0] * 0.9, Math.sin(a) * h.half[0] * 0.9, 0);
-      tooth.rotation.z = a - Math.PI / 2;
-      g.add(tooth);
-    }
-    return g;
+let paint: THREE.DataTexture | null = null;
+
+/**
+ * The hazards' paint: one row of texels, red then white. A bar winds it round itself as stripes
+ * (`stripedBar`); a plain part reads one colour of it (`painted`), so every hazard is drawn with the
+ * one material. Built in code, so there is no file to load, and kept for the page like the
+ * roughness map: it is 64 texels.
+ */
+function candyMap(): THREE.DataTexture {
+  if (paint) return paint;
+  const n = 64, data = new Uint8Array(n * 4);
+  for (let x = 0; x < n; x++) {
+    const c = (x + 0.5) / n < CANDY.redShare ? CANDY.red : CANDY.white;
+    data[x * 4] = c >> 16;
+    data[x * 4 + 1] = (c >> 8) & 255;
+    data[x * 4 + 2] = c & 255;
+    data[x * 4 + 3] = 255;
   }
-  return new THREE.Mesh(new THREE.BoxGeometry(h.half[0] * 2, h.half[1] * 2, h.half[2] * 2), h.role === 'arm' ? armMat : hazardMat);
+  const t = new THREE.DataTexture(data, n, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  // Far off, a bar's stripes are finer than a pixel: the smaller levels blend them to one steady colour.
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  paint = t;
+  return t;
+}
+
+/** Gives every point of `g` the one colour found at `u` on the paint. */
+function painted(g: THREE.BufferGeometry, u: number): THREE.BufferGeometry {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, 0.5);
+  return g;
+}
+
+const BAR_SIDES = 10;
+
+/**
+ * A round bar along local X with the stripes wound round it at 45 degrees. The winding is worked
+ * out from the bar's length, so the stripes are as wide on a long bar as on a short one.
+ */
+function stripedBar(len: number, radius: number): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(radius, radius, len, BAR_SIDES, 1, false);
+  const uv = g.attributes.uv;
+  // A cylinder lists its side first, two rows of points round it, then its two ends.
+  const side = (BAR_SIDES + 1) * 2;
+  // One turn of the stripes for each length equal to the way round the bar.
+  const turns = len / (Math.PI * 2 * radius);
+  for (let i = 0; i < uv.count; i++) {
+    if (i < side) uv.setXY(i, uv.getX(i) + uv.getY(i) * turns, 0.5);
+    else uv.setXY(i, PAINT.red, 0.5);
+  }
+  g.rotateZ(-Math.PI / 2);
+  return g;
+}
+
+/** A short drum about local Z at `x` along local X: the boss a bar turns on. */
+function boss(x: number, radius: number, halfDepth: number): THREE.BufferGeometry {
+  // Twelve sides: two bosses a quarter turn apart (a rotor's cross) are then the same shape, face for face.
+  const g = painted(new THREE.CylinderGeometry(radius, radius, halfDepth * 2, 12), PAINT.white);
+  g.rotateX(Math.PI / 2);
+  g.translate(x, 0, 0);
+  return g;
 }
 
 /**
- * Builds a level's surfaces and hazards into `target`. Returns the handle that moves its saws and
+ * A hammer's head: a drum about local Z, red, with a pale hoop near each end and a pale striking
+ * face. `radius` is the hoops', the widest part, and `halfLen` reaches the faces: what the car hits.
+ */
+function hammerHead(radius: number, halfLen: number): THREE.BufferGeometry {
+  const sides = 20;
+  const body = radius * 0.9, face = radius * 0.7, bevel = radius * 0.2, hoop = radius * 0.34;
+  const parts = [painted(new THREE.CylinderGeometry(body, body, (halfLen - bevel) * 2, sides, 1, true), PAINT.red)];
+  for (const end of [-1, 1]) {
+    const rim = new THREE.CylinderGeometry(end > 0 ? face : body, end > 0 ? body : face, bevel, sides, 1, true);
+    rim.translate(0, end * (halfLen - bevel / 2), 0);
+    const cap = new THREE.CircleGeometry(face, sides);
+    cap.rotateX((-end * Math.PI) / 2);
+    cap.translate(0, end * halfLen, 0);
+    const band = new THREE.CylinderGeometry(radius, radius, hoop, sides);
+    band.translate(0, end * (halfLen - bevel - hoop * 0.9), 0);
+    parts.push(painted(rim, PAINT.red), painted(cap, PAINT.white), painted(band, PAINT.white));
+  }
+  const g = mergeGeometries(parts, false);
+  g.rotateX(Math.PI / 2);
+  return g;
+}
+
+/** A hazard's shape, in its own frame (local X, Y, Z are its `u`, `v`, `n`). */
+function hazardGeometry(h: Hazard): THREE.BufferGeometry {
+  // A bar is drawn round and a little wider than the square the car hits, so its corners do not stand outside it.
+  const round = 1.12;
+  switch (h.role) {
+    case 'hammer': return hammerHead(h.half[0], h.half[2]);
+    // The handle, with the boss it hangs from at its upper end; its lower end runs on into the head.
+    case 'arm': {
+      const into = h.half[1] * 2;
+      const bar = stripedBar(h.half[0] * 2 + into, h.half[1] * round);
+      bar.translate(-into / 2, 0, 0);
+      return mergeGeometries([bar, boss(h.half[0], h.half[1] * 3.2, h.half[1] * 2.2)], false);
+    }
+    case 'rotor': return mergeGeometries([stripedBar(h.half[0] * 2, h.half[1] * round), boss(0, h.half[1] * 2.4, h.half[2] * 1.6)], false);
+    case 'beam': return stripedBar(h.half[0] * 2, h.half[1] * round);
+  }
+}
+
+/**
+ * Builds a level's surfaces and hazards into `target`. Returns the handle that moves its hammers and
  * rotors, or null when the level has no pieces (every generated map).
  */
 export function buildCoursePieces(level: RingsLevel, target: THREE.Group): PiecesHandle | null {
@@ -177,15 +272,17 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     }
     return m;
   };
-  const hazardMat = new THREE.MeshStandardMaterial({ color: COLOR.hazard, emissive: COLOR.hazardGlow, roughness: 0.4, metalness: 0.3 });
-  const armMat = new THREE.MeshStandardMaterial({ color: COLOR.arm, roughness: 0.7 });
+  // One material for every hazard of the level; a level with none makes none.
+  const hazardMat = level.hazards.length
+    ? new THREE.MeshStandardMaterial({ map: candyMap(), emissive: 0xffffff, emissiveMap: candyMap(), emissiveIntensity: CANDY.glow, roughness: 0.4, metalness: 0.1 })
+    : null;
 
   // Pieces are listed in the order the level is flown, so their place in the list is their place in the level.
   level.surfaces.forEach((s, i) => target.add(buildSurface(s, matsAt(i / Math.max(1, level.surfaces.length - 1)))));
 
   const moving: { hazard: Hazard; obj: THREE.Object3D }[] = [];
   for (const h of level.hazards) {
-    const obj = buildHazard(h, hazardMat, armMat);
+    const obj = new THREE.Mesh(hazardGeometry(h), hazardMat!);
     obj.position.set(h.center[0], h.center[1], h.center[2]);
     orient(obj, h.u, h.v, h.n);
     target.add(obj);

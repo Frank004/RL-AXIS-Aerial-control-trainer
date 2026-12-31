@@ -157,18 +157,32 @@ describe('Hazards: where they are is a function of the clock alone', () => {
     }
   });
 
-  it('brings a swinging saw back to where it was one period later', () => {
-    const saw = moving.find((h) => h.motion!.kind === 'swing')!;
-    const p = saw.motion!.periodSec!;
-    const a = hazardPose(saw, 0.4), b = hazardPose(saw, 0.4 + p);
+  it('gives every hazard a frame that turns the usual way, so it is drawn where the car hits it', () => {
+    // A hazard is drawn by turning its shape to its frame. A mirrored frame (u x v = -n) has no such turn:
+    // the level beams of a gate were drawn swung round, away from where they stood, wherever a level was not heading straight.
+    // Endless moves every level's hazards to where the level is joined on: their frames must come through that too.
+    const joined = getEndlessCourse('gauntlet').flatMap((l) => l.hazards);
+    expect(joined).toHaveLength(moving.length + still.length);
+    for (const h of [...moving, ...still, ...joined]) {
+      const n = cross3(h.u, h.v);
+      for (let i = 0; i < 3; i++) expect(n[i]).toBeCloseTo(h.n[i], 9);
+      expect(Math.abs(dot3(h.u, h.v))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('brings a swinging hammer back to where it was one period later', () => {
+    const hammer = moving.find((h) => h.role === 'hammer')!;
+    expect(hammer.motion!.kind).toBe('swing');
+    const p = hammer.motion!.periodSec!;
+    const a = hazardPose(hammer, 0.4), b = hazardPose(hammer, 0.4 + p);
     for (let i = 0; i < 3; i++) expect(b.center[i]).toBeCloseTo(a.center[i], 6);
     // and it does move in between
-    const mid = hazardPose(saw, 0.4 + p / 4);
+    const mid = hazardPose(hammer, 0.4 + p / 4);
     expect(Math.hypot(mid.center[0] - a.center[0], mid.center[1] - a.center[1], mid.center[2] - a.center[2])).toBeGreaterThan(1);
   });
 
   it('knocks the car back when it touches one, and the run goes on', () => {
-    // The early levels have no hazards: the first with a gate's beam is late in the course.
+    // The first world has no hazards: the first ring with beams across it is in the second.
     const gated = getRingsCourse('gauntlet').find((l) => l.hazards.some((h) => h.role === 'beam'))!;
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: gated.number });
     const beam: Hazard = sim.currentLevel.hazards.find((h) => h.role === 'beam')!;
@@ -196,18 +210,43 @@ describe('Hazards: where they are is a function of the clock alone', () => {
     expect(sim.lastResetReason).toBeNull();
   });
 
-  it('is hit harder by a saw that swings at it than by one that stands still', () => {
-    const saw = moving.find((h) => h.motion!.kind === 'swing')!;
-    // At the bottom of its swing the saw moves fastest.
-    const t = saw.motion!.periodSec! / 2 - saw.motion!.phase * saw.motion!.periodSec! / (2 * Math.PI);
-    const pose = hazardPose(saw, t);
-    const touch = hazardTouch(saw, t, pose.center, RING_GEOM.carRadius, DT)!;
+  it('is hit harder by a hammer that swings at it than by a beam that stands still', () => {
+    const hammer = moving.find((h) => h.role === 'hammer')!;
+    // At the bottom of its swing the hammer moves fastest.
+    const t = hammer.motion!.periodSec! / 2 - hammer.motion!.phase * hammer.motion!.periodSec! / (2 * Math.PI);
+    const pose = hazardPose(hammer, t);
+    const touch = hazardTouch(hammer, t, pose.center, RING_GEOM.carRadius, DT)!;
     expect(touch).not.toBeNull();
     expect(Math.hypot(...touch.vel)).toBeGreaterThan(5);
     expect(Math.hypot(...touch.n)).toBeCloseTo(1, 6);
     const beam = still[0];
     expect(hazardTouch(beam, 0, beam.center, RING_GEOM.carRadius, DT)!.vel).toEqual([0, 0, 0]);
     expect(hazardTouch(beam, 0, [beam.center[0] + 50, beam.center[1], beam.center[2]], RING_GEOM.carRadius, DT)).toBeNull();
+  });
+
+  it('strikes with the whole of a hammer head: a drum on its side, its flat faces along the swing', () => {
+    const head = moving.find((h) => h.role === 'hammer')!;
+    expect(head.shape).toBe('drum');
+    const [radius, , halfLen] = head.half;
+    // At rest the head hangs under its pivot, its axis level and across the line the car flies.
+    expect(Math.abs(head.n[1])).toBeLessThan(1e-9);
+    expect(Math.abs(dot3(head.n, head.motion!.axis))).toBeLessThan(1e-9);
+    const t = -head.motion!.phase * head.motion!.periodSec! / (2 * Math.PI);
+    const pose = hazardPose(head, t);
+    const at = (along: number, up: number, fwd: number): Vec3 => [
+      pose.center[0] + pose.n[0] * along + pose.v[0] * up + pose.u[0] * fwd,
+      pose.center[1] + pose.n[1] * along + pose.v[1] * up + pose.u[1] * fwd,
+      pose.center[2] + pose.n[2] * along + pose.v[2] * up + pose.u[2] * fwd,
+    ];
+    const car = RING_GEOM.carRadius;
+    // It is as thick along the line as it is tall, and reaches further along its swing than either.
+    expect(halfLen).toBeGreaterThan(radius);
+    expect(hazardHits(head, t, at(0, 0, radius + car - 0.1), car)).toBe(true);
+    expect(hazardHits(head, t, at(0, 0, radius + car + 0.1), car)).toBe(false);
+    expect(hazardHits(head, t, at(0, -(radius + car - 0.1), 0), car)).toBe(true);
+    expect(hazardHits(head, t, at(0, -(radius + car + 0.1), 0), car)).toBe(false);
+    expect(hazardHits(head, t, at(halfLen + car - 0.1, 0, 0), car)).toBe(true);
+    expect(hazardHits(head, t, at(halfLen + car + 0.1, 0, 0), car)).toBe(false);
   });
 });
 
@@ -277,7 +316,7 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
 describe('Gauntlet: the twenty levels', () => {
   const course = getRingsCourse('gauntlet');
 
-  it('has twenty levels of forty rings, each with faces to drive on, and hazards only late in the course', () => {
+  it('has twenty levels of forty rings, each with faces to drive on, and nothing that moves to hit before late in the course', () => {
     expect(course).toHaveLength(GAUNTLET_LEVELS);
     expect(ringsLevelCount('gauntlet')).toBe(GAUNTLET_LEVELS);
     expect(ringsLevelCount('beach')).toBe(20);
@@ -288,10 +327,44 @@ describe('Gauntlet: the twenty levels', () => {
       expect(lvl.mapId).toBe('gauntlet');
       expect(lvl.rings).toHaveLength(40);
       expect(lvl.surfaces.length).toBeGreaterThanOrEqual(3);
-      // Nothing that knocks the car about before the last quarter of the course.
-      if (i < 15) expect(lvl.hazards).toHaveLength(0);
+      // The first world is for learning the pieces: nothing in it knocks the car about.
+      if (i < 4) expect(lvl.hazards).toHaveLength(0);
+      // Before the last quarter of the course the only hazards are the beams across a ring: nothing moves.
+      if (i < 15) expect(lvl.hazards.every((h) => h.role === 'beam' && !h.motion), `L${lvl.number}`).toBe(true);
     });
     expect(new Set(course.map((l) => l.id)).size).toBe(course.length);
+  });
+
+  it('bars a ring or two of every level from the second world on, in open air and no smaller than a gate', () => {
+    const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    course.forEach((lvl, i) => {
+      const beams = lvl.hazards.filter((h) => h.role === 'beam');
+      const barred = lvl.rings.filter((r) => beams.some((h) => dist(h.center, r.center) < r.radius));
+      // Two beams to a ring, and every beam belongs to one.
+      expect(beams.length, `L${lvl.number}`).toBe(barred.length * 2);
+      if (i < 4) return;
+      expect(barred.length, `L${lvl.number}`).toBeGreaterThanOrEqual(1);
+      // A level with a whole run of gates has eight of them; any other has one in the second world and two after it.
+      if (barred.length < 8) expect(barred.length, `L${lvl.number}`).toBe(i < 8 ? 1 : 2);
+      for (const r of barred) {
+        expect(r.radius, `L${lvl.number}`).toBeGreaterThanOrEqual(RING_GEOM.baseRadius * 0.5 - 1e-9);
+        expect(r.isCheckpoint).toBe(false);
+        const mine = beams.filter((h) => dist(h.center, r.center) < r.radius);
+        expect(mine).toHaveLength(2);
+        for (const h of mine) {
+          // A beam lies in its ring's plane, from rim to rim, and the two stand either side of the middle.
+          expect(dot3(h.n, r.normal)).toBeCloseTo(1, 6);
+          expect(Math.hypot(h.half[0], dist(h.center, r.center))).toBeCloseTo(r.radius, 6);
+          expect(dist(h.center, r.center)).toBeGreaterThan(RING_GEOM.carRadius * 3);
+        }
+        expect(dist(mine[0].center, mine[1].center)).toBeCloseTo(dist(mine[0].center, r.center) * 2, 6);
+        // Nothing to drive on within reach of it: the way through is flown.
+        for (const s of lvl.surfaces) {
+          const q = sampleSurface(s, r.center);
+          expect(Math.hypot(q.d, q.edge), `L${lvl.number} ring ${r.index}`).toBeGreaterThan(60);
+        }
+      }
+    });
   });
 
   it('keeps rings apart and spreads every level across the map instead of along one line', () => {
@@ -323,7 +396,7 @@ describe('Gauntlet: the twenty levels', () => {
     const roles = new Set(course.flatMap((l) => l.surfaces.map((s) => s.role)));
     for (const role of ['floor', 'wall', 'ceiling', 'panel', 'ramp', 'curve', 'tube']) expect(roles.has(role as Surface['role']), role).toBe(true);
     const hazards = new Set(course.flatMap((l) => l.hazards.map((h) => h.role)));
-    for (const role of ['beam', 'saw', 'rotor']) expect(hazards.has(role as Hazard['role']), role).toBe(true);
+    for (const role of ['beam', 'hammer', 'rotor']) expect(hazards.has(role as Hazard['role']), role).toBe(true);
   });
 
   it('builds the same course every time', () => {

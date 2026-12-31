@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { buildCoursePieces } from '../src/app/rings/rings-pieces.ts';
+import { getRingsCourse } from '../src/core/rings/index.ts';
+import { hazardPose, type Hazard } from '../src/core/rings/hazards.ts';
+
+// Three.js builds its objects without a renderer, so what a level's hazards are drawn with can be
+// checked here: one mesh a hazard, one material for all of them, and a shape that is the one the
+// car hits. Nothing is drawn.
+
+const course = getRingsCourse('gauntlet');
+const level = (n: number) => course[n - 1];
+
+/** A level's pieces, and its hazards' meshes in the order the level lists its hazards. */
+function built(n: number) {
+  const group = new THREE.Group();
+  const handle = buildCoursePieces(level(n), group);
+  const meshes = group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && !!(o.material as THREE.MeshStandardMaterial).map);
+  return { group, handle, meshes };
+}
+
+/** The furthest a mesh's shape reaches along each of its own axes, and from its local Z axis. */
+function reach(mesh: THREE.Mesh) {
+  const p = mesh.geometry.attributes.position;
+  let x = 0, y = 0, z = 0, round = 0;
+  for (let i = 0; i < p.count; i++) {
+    x = Math.max(x, Math.abs(p.getX(i)));
+    y = Math.max(y, Math.abs(p.getY(i)));
+    z = Math.max(z, Math.abs(p.getZ(i)));
+    round = Math.max(round, Math.hypot(p.getX(i), p.getY(i)));
+  }
+  return { x, y, z, round };
+}
+
+describe('Hazards as drawn: red wound with white, one mesh each', () => {
+  it('draws every hazard of a level as one mesh, all with the one striped material', () => {
+    for (const n of [5, 16, 19, 20]) {
+      const { meshes } = built(n);
+      expect(meshes, `L${n}`).toHaveLength(level(n).hazards.length);
+      expect(new Set(meshes.map((m) => m.material)).size, `L${n}`).toBe(1);
+    }
+    // The same paint in every level: built once, not once a level.
+    const a = built(16).meshes[0].material as THREE.MeshStandardMaterial, b = built(19).meshes[0].material as THREE.MeshStandardMaterial;
+    expect(a).not.toBe(b);
+    expect(a.map).toBe(b.map);
+    expect(a.map!.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(a.map!.wrapS).toBe(THREE.RepeatWrapping);
+    // Far off the stripes are finer than a pixel: they blend to one colour instead of crawling.
+    expect(a.map!.generateMipmaps).toBe(true);
+    expect(a.map!.minFilter).toBe(THREE.LinearMipmapLinearFilter);
+    // The map carries the colours: a tint over it would turn the white stripes red.
+    expect(a.color.getHex()).toBe(0xffffff);
+  });
+
+  it('paints more red than white, so a bar far off still reads as a hazard', () => {
+    const map = (built(16).meshes[0].material as THREE.MeshStandardMaterial).map!;
+    const px = (map.image as { data: Uint8Array }).data;
+    let red = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 1] < 128) red++;
+    expect(red / (px.length / 4)).toBeGreaterThan(0.5);
+    expect(red / (px.length / 4)).toBeLessThan(0.75);
+  });
+
+  it('makes no hazard material in a level without hazards', () => {
+    expect(level(1).hazards).toHaveLength(0);
+    expect(built(1).meshes).toHaveLength(0);
+  });
+
+  it('winds the stripes as wide on a long bar as on a short one', () => {
+    const { meshes } = built(19);
+    const hazards = level(19).hazards;
+    const turnsPerUnit = (i: number): number => {
+      const uv = meshes[i].geometry.attributes.uv, pos = meshes[i].geometry.attributes.position;
+      // A bar's side is listed first, one row of eleven points round each end: points 0 and 11 are the two ends
+      // of one line along it. How far the paint runs between them, for the length covered.
+      expect(pos.getY(0)).toBeCloseTo(pos.getY(11), 9);
+      expect(pos.getZ(0)).toBeCloseTo(pos.getZ(11), 9);
+      return Math.abs(uv.getX(0) - uv.getX(11)) / Math.abs(pos.getX(0) - pos.getX(11));
+    };
+    const beams = hazards.map((h, i) => ({ h, i })).filter((x) => x.h.role === 'beam');
+    const rotor = hazards.findIndex((h) => h.role === 'rotor');
+    // A rotor's bar is more than twice a beam's length and a little thicker: its stripes turn in step with its own girth.
+    expect(hazards[rotor].half[0]).toBeGreaterThan(beams[0].h.half[0] * 1.1);
+    const beamRate = turnsPerUnit(beams[0].i), rotorRate = turnsPerUnit(rotor);
+    expect(beamRate).toBeGreaterThan(0.1);
+    expect(beamRate * beams[0].h.half[1]).toBeCloseTo(rotorRate * hazards[rotor].half[1], 6);
+    // Every beam of every gate, whatever its ring's size, has the same stripes.
+    for (const b of beams) expect(turnsPerUnit(b.i)).toBeCloseTo(beamRate, 6);
+  });
+
+  it('draws a hammer head as the drum the car hits, and its handle running into it from the pivot', () => {
+    const { meshes } = built(16);
+    const hazards = level(16).hazards;
+    const head = hazards.findIndex((h) => h.role === 'hammer'), arm = hazards.findIndex((h) => h.role === 'arm');
+    const r = reach(meshes[head]);
+    // Local Z is the drum's axis: the faces stand where the car hits them, and nothing is wider than the drum.
+    expect(r.z).toBeCloseTo(hazards[head].half[2], 6);
+    expect(r.round).toBeLessThanOrEqual(hazards[head].half[0] + 1e-6);
+    expect(r.round).toBeGreaterThan(hazards[head].half[0] * 0.97);
+    // The handle is drawn from the pivot down into the head: no gap between the two.
+    const top = hazards[arm].center[1] + hazards[arm].half[0], bottom = hazards[arm].center[1] - hazards[arm].half[0];
+    expect(top).toBeCloseTo(hazards[arm].motion!.pivot[1], 6);
+    expect(bottom).toBeCloseTo(hazards[head].center[1] + hazards[head].half[0], 6);
+    const p = meshes[arm].geometry.attributes.position;
+    let low = Infinity;
+    for (let k = 0; k < p.count; k++) low = Math.min(low, p.getX(k));
+    expect(low).toBeLessThan(-hazards[arm].half[0] - 0.3);
+    // One mesh for the head, where the saw it replaced was a disc and fourteen teeth.
+    expect(meshes[head].children).toHaveLength(0);
+  });
+
+  it('moves a hammer and a rotor with the hazards’ clock, and leaves a beam where it stands', () => {
+    const { meshes, handle } = built(19);
+    const hazards: readonly Hazard[] = level(19).hazards;
+    const where = (i: number) => meshes[i].position.toArray();
+    const rest = hazards.map((_, i) => where(i));
+    handle!.update(0.9);
+    hazards.forEach((h, i) => {
+      const pose = hazardPose(h, 0.9);
+      for (let k = 0; k < 3; k++) expect(where(i)[k]).toBeCloseTo(pose.center[k], 6);
+      if (!h.motion) expect(where(i)).toEqual(rest[i]);
+      // Its own axes follow too: local X is the hazard's `u`.
+      const x = new THREE.Vector3(1, 0, 0).applyQuaternion(meshes[i].quaternion);
+      expect(x.x * pose.u[0] + x.y * pose.u[1] + x.z * pose.u[2]).toBeCloseTo(1, 5);
+    });
+    const hammer = hazards.findIndex((h) => h.role === 'hammer');
+    expect(Math.hypot(where(hammer)[0] - rest[hammer][0], where(hammer)[1] - rest[hammer][1], where(hammer)[2] - rest[hammer][2])).toBeGreaterThan(1);
+  });
+});

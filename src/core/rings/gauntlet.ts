@@ -39,6 +39,15 @@ const PIECE = {
   beamHalf: 0.6,
   /** Beams stand this share of the gate's radius either side of its centre. */
   beamOffset: 0.4,
+  /** The smallest a ring with beams across it gets, as a share of the base ring. */
+  gateScale: 0.5,
+  /** A hammer's head: a drum this thick, reaching `hammerHalfLen` either way along its swing. */
+  hammerRadius: 3.4,
+  hammerHalfLen: 5,
+  /** A hammer's pivot stands this far over the line, and the head's underside dips this far under it. */
+  hammerPivot: 28.5,
+  hammerDip: 0.5,
+  handleHalf: 0.45,
 } as const;
 
 /**
@@ -166,19 +175,34 @@ class LevelBuilder {
   /** A ring with two beams across it, upright (`v`) or level (`h`): the way through is between them. */
   gate(scale: number, beams: 'v' | 'h'): this {
     this.ring(scale);
-    const radius = RING_GEOM.baseRadius * scale;
-    const off = radius * PIECE.beamOffset;
-    const long = beams === 'v' ? UP : this.right;
-    const across = beams === 'v' ? this.right : UP;
-    for (const side of [-1, 1]) {
+    return this.bar(this.rings.length - 1, beams);
+  }
+
+  /**
+   * Puts two beams across a ring already placed, upright (`v`) or level (`h`), in the ring's own
+   * plane. A barred ring is never smaller than a gate, so the way between its beams stays as wide.
+   */
+  bar(index: number, beams: 'v' | 'h'): this {
+    const ring = this.rings[index];
+    ring.radius = Math.max(ring.radius, RING_GEOM.baseRadius * PIECE.gateScale);
+    // The ring's own frame: level across it, and up along it (a ring tipped to face a climb leans its beams with it).
+    const level = cross3(ring.normal, UP);
+    if (Math.hypot(level[0], level[1], level[2]) < 0.2) throw new Error('a ring lying flat has no upright to bar it with');
+    const side = norm3(level);
+    const up = cross3(side, ring.normal);
+    const off = ring.radius * PIECE.beamOffset;
+    const long = beams === 'v' ? up : side;
+    const across = beams === 'v' ? side : up;
+    for (const k of [-1, 1]) {
       this.hazards.push({
         role: 'beam',
         shape: 'box',
-        center: addScaled3(this.p, across, side * off),
+        center: addScaled3(ring.center, across, k * off),
+        // A frame that turns the usual way (u x v = n): a mirrored one cannot be drawn as a turn of the bar.
         u: long,
-        v: across,
-        n: this.f,
-        half: [Math.sqrt(radius * radius - off * off), PIECE.beamHalf, PIECE.beamHalf],
+        v: cross3(ring.normal, long),
+        n: ring.normal,
+        half: [Math.sqrt(ring.radius * ring.radius - off * off), PIECE.beamHalf, PIECE.beamHalf],
       });
     }
     return this;
@@ -376,15 +400,17 @@ class LevelBuilder {
     return this;
   }
 
-  /** A saw on an arm, swinging across the line `fwd` ahead of the cursor from a pivot overhead. */
-  saw(fwd: number, o: { phase?: number; periodSec?: number; radius?: number } = {}): this {
-    const radius = o.radius ?? 5;
-    const arm = 24;
-    const pivot = this.at(fwd, 0, arm + radius - 0.5);
+  /** A hammer on its handle, swinging across the line `fwd` ahead of the cursor from a pivot overhead. */
+  hammer(fwd: number, o: { phase?: number; periodSec?: number } = {}): this {
+    const r = PIECE.hammerRadius;
+    const pivot = this.at(fwd, 0, PIECE.hammerPivot);
+    // From the pivot to the middle of the head, whose underside crosses the line at the bottom of the swing.
+    const arm = PIECE.hammerPivot + PIECE.hammerDip - r;
     const motion = { kind: 'swing' as const, pivot, axis: this.f, amount: 45 * RAD, periodSec: o.periodSec ?? 2.8, phase: o.phase ?? 0 };
     this.hazards.push(
-      { role: 'saw', shape: 'disc', center: addScaled3(pivot, UP, -arm), u: this.right, v: UP, n: this.f, half: [radius, radius, 0.4], motion },
-      { role: 'arm', shape: 'box', center: addScaled3(pivot, UP, -(arm - radius) / 2), u: UP, v: this.right, n: this.f, half: [(arm - radius) / 2, 0.35, 0.35], motion },
+      // The head is a drum on its side: its axis (`n`) lies along the swing, so it strikes with a flat face.
+      { role: 'hammer', shape: 'drum', center: addScaled3(pivot, UP, -arm), u: this.f, v: UP, n: this.right, half: [r, r, PIECE.hammerHalfLen], motion },
+      { role: 'arm', shape: 'box', center: addScaled3(pivot, UP, -(arm - r) / 2), u: UP, v: this.right, n: this.f, half: [(arm - r) / 2, PIECE.handleHalf, PIECE.handleHalf], motion },
     );
     return this;
   }
@@ -394,7 +420,7 @@ class LevelBuilder {
     const c = this.at(fwd);
     const motion = { kind: 'spin' as const, pivot: c, axis: this.f, amount: rate, phase };
     this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: UP, v: this.right, n: this.f, half: [radius, 0.7, 0.6], motion });
-    if (bars === 2) this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: this.right, v: UP, n: this.f, half: [radius, 0.7, 0.6], motion });
+    if (bars === 2) this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: this.right, v: DOWN, n: this.f, half: [radius, 0.7, 0.6], motion });
     return this;
   }
 
@@ -765,20 +791,20 @@ const RUN = {
     }
   }, 0.3),
 
-  /** Saws swinging over two pads. */
-  saws: (periodSec = 3.4): Run => (b, s) => {
+  /** Hammers swinging over two pads. */
+  hammers: (periodSec = 3.4): Run => (b, s) => {
     b.go(G, 1).ring(s);
-    b.go(G, -5).saw(24, { periodSec }).floor(52, 14);
+    b.go(G, -5).hammer(24, { periodSec }).floor(52, 14);
     b.go(G, 6).ring(s);
     b.go(G).ring(s);
-    b.go(G, -5).saw(14, { periodSec }).saw(40, { periodSec, phase: Math.PI }).floor(56, 14);
+    b.go(G, -5).hammer(14, { periodSec }).hammer(40, { periodSec, phase: Math.PI }).floor(56, 14);
     b.go(G, 6).ring(s);
     chainOf(b, s, [1, 0, -1, -1]);
   },
 
   /** Rings with beams across them, upright then level. */
   gates: (): Run => gentle((b, s) => {
-    for (let i = 0; i < 8; i++) b.go(G + 8, i < 4 ? 1 : -1).gate(Math.max(s, 0.5), i % 2 ? 'h' : 'v');
+    for (let i = 0; i < 8; i++) b.go(G + 8, i < 4 ? 1 : -1).gate(s, i % 2 ? 'h' : 'v');
   }, 0.4),
 } as const;
 
@@ -800,33 +826,37 @@ const RISES: readonly (readonly number[])[] = [
   [35, 25, -40, 0, 20],
 ];
 
-/** The course: what each level is called and the five runs it is made of. */
-const LEVELS: readonly { en: string; es: string; runs: readonly Run[] }[] = [
+/**
+ * The course: what each level is called and the five runs it is made of. `bars` lists the rings of
+ * its chains that have beams across them (ring number from 0, then upright `v` or level `h`): one
+ * from the second world on, two from the third, always a ring in open air, well clear of the pieces.
+ */
+const LEVELS: readonly { en: string; es: string; runs: readonly Run[]; bars?: readonly (readonly [ring: number, beams: 'v' | 'h'])[] }[] = [
   // Learn: one piece at a time, and chains that already climb, dive and turn.
   { en: 'First Contact', es: 'Primer Contacto', runs: [RUN.weave(), RUN.ramp(30), RUN.wall('right'), RUN.peak(), RUN.wall('left')] },
   { en: 'Rise and Fall', es: 'Sube y Baja', runs: [RUN.climb(), RUN.slopeUp(), RUN.bank(), RUN.landing(), RUN.ramp(32, 10)] },
   { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [RUN.zigzag(), RUN.catch(30), RUN.wall('right'), RUN.wave(), RUN.rampWall('left', 10)] },
   { en: 'First Turn', es: 'Primer Giro', runs: [RUN.peak(-1), RUN.curve(-45), RUN.ramp(32, 10), RUN.curve(45), RUN.plunge()] },
   // Surfaces: pieces start to follow one another.
-  { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [RUN.curve(-60), RUN.wallPair('left'), RUN.bank(-1), RUN.catch(34), RUN.sChain()] },
-  { en: 'Over the Top', es: 'Por Encima', runs: [RUN.climb(), RUN.quarter(), RUN.zigzag(-1), RUN.archRide(36, 100), RUN.landing()] },
-  { en: 'Leaning Walls', es: 'Muros Inclinados', runs: [RUN.wall('right', 30), RUN.rampWall('left', 30), RUN.plunge(), RUN.wallRun('right', 30, 90), RUN.quarter()] },
-  { en: 'Under the Arch', es: 'Bajo el Arco', runs: [RUN.shrink(), RUN.archRide(40, 140), RUN.wallPair('right', 25), RUN.steps([8, 8, 10]), RUN.catch(36)] },
+  { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [RUN.curve(-60), RUN.wallPair('left'), RUN.bank(-1), RUN.catch(34), RUN.sChain()], bars: [[19, 'v']] },
+  { en: 'Over the Top', es: 'Por Encima', runs: [RUN.climb(), RUN.quarter(), RUN.zigzag(-1), RUN.archRide(36, 100), RUN.landing()], bars: [[19, 'h']] },
+  { en: 'Leaning Walls', es: 'Muros Inclinados', runs: [RUN.wall('right', 30), RUN.rampWall('left', 30), RUN.plunge(), RUN.wallRun('right', 30, 90), RUN.quarter()], bars: [[12, 'v']] },
+  { en: 'Under the Arch', es: 'Bajo el Arco', runs: [RUN.shrink(), RUN.archRide(40, 140), RUN.wallPair('right', 25), RUN.steps([8, 8, 10]), RUN.catch(36)], bars: [[20, 'h']] },
   // Orientation.
-  { en: 'Long Climb', es: 'Subida Larga', runs: [RUN.slopeUp(), RUN.quarter(true), RUN.peak(), RUN.steps([12, 14, 16]), RUN.landing()] },
-  { en: 'Tunnel', es: 'Túnel', runs: [RUN.zigzag(-1), RUN.tunnel(), RUN.curve(60), RUN.wallRun('left', 10, 120), RUN.rampCove('right', 80)] },
-  { en: 'Corkscrew', es: 'Sacacorchos', runs: [RUN.corkscrew(), RUN.angled(20), RUN.quarter(), RUN.double(), RUN.rampCove('left', 120)] },
-  { en: 'Wall to Roof', es: 'Del Muro al Techo', runs: [RUN.bank(), RUN.rampCove('right', 140), RUN.sChain(), RUN.archRide(44, 110), RUN.rampWall('right', 35)] },
+  { en: 'Long Climb', es: 'Subida Larga', runs: [RUN.slopeUp(), RUN.quarter(true), RUN.peak(), RUN.steps([12, 14, 16]), RUN.landing()], bars: [[12, 'v'], [19, 'h']] },
+  { en: 'Tunnel', es: 'Túnel', runs: [RUN.zigzag(-1), RUN.tunnel(), RUN.curve(60), RUN.wallRun('left', 10, 120), RUN.rampCove('right', 80)], bars: [[3, 'h'], [28, 'v']] },
+  { en: 'Corkscrew', es: 'Sacacorchos', runs: [RUN.corkscrew(), RUN.angled(20), RUN.quarter(), RUN.double(), RUN.rampCove('left', 120)], bars: [[12, 'v'], [28, 'h']] },
+  { en: 'Wall to Roof', es: 'Del Muro al Techo', runs: [RUN.bank(), RUN.rampCove('right', 140), RUN.sChain(), RUN.archRide(44, 110), RUN.rampWall('right', 35)], bars: [[3, 'h'], [28, 'v']] },
   // Chains: three and four pieces in a row.
-  { en: 'Double Ramp', es: 'Doble Rampa', runs: [RUN.shrink(), RUN.double(), RUN.curve(-60), RUN.steps([10, 16, 10]), RUN.wallRun('left', 25, 100)] },
-  { en: 'Chains', es: 'Cadenas', runs: [RUN.climb(), RUN.wallRun('right', 15, 130), RUN.sChain(-1), RUN.steps([14, 10, 16]), RUN.rampCove('left', 100)] },
-  { en: 'Column', es: 'Columna', runs: [RUN.corkscrew(), RUN.column(), RUN.plunge(), RUN.archRide(38, 150), RUN.needle()] },
-  { en: 'Blockers', es: 'Bloqueos', runs: [RUN.blockers(), RUN.saws(4), RUN.gates(), RUN.wallRun('right', 35, 80), RUN.double()] },
+  { en: 'Double Ramp', es: 'Doble Rampa', runs: [RUN.shrink(), RUN.double(), RUN.curve(-60), RUN.steps([10, 16, 10]), RUN.wallRun('left', 25, 100)], bars: [[3, 'v'], [12, 'h']] },
+  { en: 'Chains', es: 'Cadenas', runs: [RUN.climb(), RUN.wallRun('right', 15, 130), RUN.sChain(-1), RUN.steps([14, 10, 16]), RUN.rampCove('left', 100)], bars: [[3, 'h'], [36, 'v']] },
+  { en: 'Column', es: 'Columna', runs: [RUN.corkscrew(), RUN.column(), RUN.plunge(), RUN.archRide(38, 150), RUN.needle()], bars: [[13, 'v'], [28, 'h']] },
+  { en: 'Blockers', es: 'Bloqueos', runs: [RUN.blockers(), RUN.hammers(4), RUN.gates(), RUN.wallRun('right', 35, 80), RUN.double()] },
   // Mastery.
-  { en: 'The Drop', es: 'La Caída', runs: [RUN.peak(), RUN.column(), RUN.drop(), RUN.rampCove('right', 110), RUN.steps([16, 16, 16])] },
-  { en: 'Needle', es: 'Aguja', runs: [RUN.needle(), RUN.wallRun('left', 15, 140), RUN.archRide(44, 90), RUN.zigzag(-1), RUN.sChain(-1)] },
-  { en: 'Clockwork', es: 'Relojería', runs: [RUN.tunnel(true), RUN.saws(3), RUN.gates(), RUN.steps([12, 8, 16]), RUN.rampCove('left', 150)] },
-  { en: 'Gauntlet', es: 'El Desafío', runs: [RUN.corkscrew(-1), RUN.column(), RUN.drop(), RUN.saws(2.8), RUN.wallRun('right', 40, 100)] },
+  { en: 'The Drop', es: 'La Caída', runs: [RUN.peak(), RUN.column(), RUN.drop(), RUN.rampCove('right', 110), RUN.steps([16, 16, 16])], bars: [[3, 'v'], [28, 'h']] },
+  { en: 'Needle', es: 'Aguja', runs: [RUN.needle(), RUN.wallRun('left', 15, 140), RUN.archRide(44, 90), RUN.zigzag(-1), RUN.sChain(-1)], bars: [[13, 'v'], [27, 'h']] },
+  { en: 'Clockwork', es: 'Relojería', runs: [RUN.tunnel(true), RUN.hammers(3), RUN.gates(), RUN.steps([12, 8, 16]), RUN.rampCove('left', 150)] },
+  { en: 'Gauntlet', es: 'El Desafío', runs: [RUN.corkscrew(-1), RUN.column(), RUN.drop(), RUN.hammers(2.8), RUN.wallRun('right', 40, 100)], bars: [[13, 'v'], [36, 'h']] },
 ];
 
 /** Ring size by level: large at the start of the course, about two thirds of that at its end. */
@@ -863,6 +893,7 @@ function composed(number: number) {
       if (i < spec.runs.length - 1) b.go(SPACE.padIn, -SPACE.padDrop).floor(SPACE.padLen, 14);
     });
     if (b.rings.length !== 40) throw new Error(`Gauntlet level ${number} has ${b.rings.length} rings, not 40`);
+    for (const [ring, beams] of spec.bars ?? []) b.bar(ring, beams);
     return b;
   };
   // The level ends as high as it starts, so a run of levels joined end to end (Endless) neither climbs nor sinks:

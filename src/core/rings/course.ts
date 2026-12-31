@@ -73,7 +73,7 @@ export interface RingsLevel {
   obstacles: IceObstacle[];
   /** Slabs to drive on or bounce off: walls, ceilings, ramps, tubes, panels (see surfaces.ts). Empty on the generated maps. */
   surfaces: readonly Surface[];
-  /** Beams, saws and rotors that end the attempt on contact (see hazards.ts). Empty on the generated maps. */
+  /** Beams, hammers and rotors that end the attempt on contact (see hazards.ts). Empty on the generated maps. */
   hazards: readonly Hazard[];
   /** Environmental landmarks placed safely clear of platforms & rings (rendered via InstancedMesh). */
   props: WorldProp[];

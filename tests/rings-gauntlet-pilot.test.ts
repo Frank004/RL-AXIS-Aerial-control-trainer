@@ -18,22 +18,22 @@ const CLEARS: readonly PilotTuning[] = [
   { cruise: 48.4, lookSec: 0.59, lookMin: 10.41, lookMax: 35.3, spring: 5.42, damper: 5.24 }, // 2: 81.2 s, on floor > floor > ramp
   { cruise: 50, lookSec: 0.45, lookMin: 14, lookMax: 30, spring: 4.5, damper: 3.2 }, // 3: 81.6 s, on wall > floor > ramp > wall
   { cruise: 52.04, lookSec: 0.53, lookMin: 18.32, lookMax: 25.18, spring: 3.73, damper: 4.57 }, // 4: 74.9 s, on floor > ramp > curve
-  { cruise: 52.63, lookSec: 0.78, lookMin: 13.57, lookMax: 37.72, spring: 6.51, damper: 4.64 }, // 5: 89.3 s, on wall
-  { cruise: 48.97, lookSec: 0.53, lookMin: 12.57, lookMax: 34.45, spring: 4.79, damper: 4.69 }, // 6: 83.4 s, on floor > ramp > floor > ramp
-  { cruise: 46.02, lookSec: 0.79, lookMin: 12.41, lookMax: 31.29, spring: 6.25, damper: 4.5 }, // 7: 96.8 s, on wall > floor > ramp > wall > floor > ramp > wall > floor > floor > ramp
+  { cruise: 55.93, lookSec: 0.43, lookMin: 12.83, lookMax: 22.24, spring: 4.48, damper: 5.49 }, // 5: 81.6 s, on curve > wall > wall > floor > ramp
+  { cruise: 43.71, lookSec: 0.55, lookMin: 17.35, lookMax: 25.95, spring: 4.72, damper: 5.35 }, // 6: 93.5 s, on floor > ramp > floor > ramp > floor
+  { cruise: 41.9, lookSec: 0.78, lookMin: 18.25, lookMax: 29.8, spring: 4.25, damper: 5.53 }, // 7: 87.6 s, on wall > floor > ramp > wall > floor > ramp > wall > floor > ramp
   { cruise: 54.57, lookSec: 0.46, lookMin: 15.49, lookMax: 38.86, spring: 2.73, damper: 2.23 }, // 8: 84.9 s, on ramp > floor > wall > wall > floor > floor > floor > floor > ramp
-  { cruise: 38.56, lookSec: 0.58, lookMin: 10.93, lookMax: 27.98, spring: 5.25, damper: 5.68 }, // 9: 101.4 s, on floor > floor > ramp > floor > floor > floor
-  { cruise: 41.49, lookSec: 0.7, lookMin: 13.63, lookMax: 35.07, spring: 4.54, damper: 5.16 }, // 10: 100.6 s, on ramp > wall > wall > floor > floor > ramp
-  { cruise: 45.03, lookSec: 0.51, lookMin: 16.8, lookMax: 35.39, spring: 3.33, damper: 4.59 }, // 11: 83.4 s, on floor > ramp > floor > ramp > floor > floor > ramp
-  { cruise: 57.96, lookSec: 0.65, lookMin: 11.07, lookMax: 36.48, spring: 3.09, damper: 2.55 }, // 12: 77.5 s, on ramp > curve > floor > curve > floor > ramp > floor > ramp > wall
-  { cruise: 43.37, lookSec: 0.5, lookMin: 17.07, lookMax: 32.07, spring: 5.14, damper: 4.94 }, // 13: 103.7 s, on floor > ramp > floor > curve > floor > floor > floor > floor > ramp > wall > floor
-  { cruise: 44.24, lookSec: 0.51, lookMin: 9.3, lookMax: 31.27, spring: 4.15, damper: 2.02 }, // 14: 97.1 s, on floor > ramp > wall > floor > floor > floor > floor > floor > ramp > curve > floor
-  { cruise: 40.73, lookSec: 0.7, lookMin: 9.81, lookMax: 32.68, spring: 7.24, damper: 5.77 }, // 15: 101.0 s, on floor > ramp > floor > ramp
+  { cruise: 39.81, lookSec: 0.43, lookMin: 13.72, lookMax: 35.87, spring: 5.39, damper: 5.16 }, // 9: 104.7 s, on floor > floor > ramp > floor > floor > floor
+  { cruise: 54.84, lookSec: 0.57, lookMin: 9.52, lookMax: 39.72, spring: 4.52, damper: 3.39 }, // 10: 83.9 s, on curve > floor > ramp > wall > wall > floor > floor > ramp > curve > floor
+  { cruise: 44.25, lookSec: 0.78, lookMin: 16.51, lookMax: 29.78, spring: 3.28, damper: 4.69 }, // 11: 89.2 s, on floor > ramp > floor > ramp > floor
+  { cruise: 46.27, lookSec: 0.77, lookMin: 12.44, lookMax: 33.64, spring: 2.82, damper: 5.01 }, // 12: 94.5 s, on curve > curve > floor > ramp > wall
+  { cruise: 47.85, lookSec: 0.32, lookMin: 11.04, lookMax: 24.84, spring: 5.65, damper: 5.08 }, // 13: 102.3 s, on ramp > floor > curve > floor > floor > floor > floor > ramp > wall
+  { cruise: 40.33, lookSec: 0.46, lookMin: 17.52, lookMax: 33.26, spring: 3.26, damper: 2.71 }, // 14: 108.4 s, on ramp > wall > curve > curve > floor > floor > floor > floor > ramp > curve > floor
+  { cruise: 38.6, lookSec: 0.68, lookMin: 9.93, lookMax: 26.6, spring: 4.61, damper: 4.81 }, // 15: 101.0 s, on floor > ramp > floor > ramp
   { cruise: 43.67, lookSec: 0.76, lookMin: 8.08, lookMax: 26.97, spring: 3.46, damper: 2.19 }, // 16: 100.1 s, on wall > floor > floor > ramp > floor
-  { cruise: 47.68, lookSec: 0.69, lookMin: 12.68, lookMax: 37.04, spring: 3.47, damper: 2.62 }, // 17: 80.0 s, on floor > ramp > floor > floor > ramp > curve > floor > floor > floor > floor
-  { cruise: 39.96, lookSec: 0.66, lookMin: 13.86, lookMax: 39.03, spring: 3.38, damper: 5.07 }, // 18: 105.0 s, on wall > wall > floor > ramp > curve
-  { cruise: 44.47, lookSec: 0.73, lookMin: 9.89, lookMax: 24.59, spring: 4.35, damper: 3.65 }, // 19: 103.5 s, on floor > floor > floor > floor > ramp > curve
-  { cruise: 41.19, lookSec: 0.48, lookMin: 10.8, lookMax: 30.19, spring: 2.86, damper: 3.19 }, // 20: 83.8 s, on floor > ramp > floor > floor > ramp > wall > floor
+  { cruise: 43.11, lookSec: 0.73, lookMin: 9.77, lookMax: 32.09, spring: 3.93, damper: 3.89 }, // 17: 93.1 s, on floor > ramp > floor > floor > ramp > curve > floor > floor > floor > floor
+  { cruise: 42.45, lookSec: 0.56, lookMin: 13.97, lookMax: 29.61, spring: 5.13, damper: 4.95 }, // 18: 107.0 s, on floor > ramp > wall > wall > floor > ramp > curve
+  { cruise: 53.6, lookSec: 0.66, lookMin: 17.14, lookMax: 32.56, spring: 4.27, damper: 2.8 }, // 19: 86.7 s, on floor > floor > floor > floor > ramp
+  { cruise: 43.72, lookSec: 0.76, lookMin: 10.47, lookMax: 36.4, spring: 5.72, damper: 4.88 }, // 20: 99.3 s, on floor > ramp > floor > wall
 ];
 
 const fly = (levelNumber: number, tuning: PilotTuning) => {

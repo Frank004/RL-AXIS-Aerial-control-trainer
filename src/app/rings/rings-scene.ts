@@ -1108,7 +1108,7 @@ export class RingsWorld {
 
     const susp = this.stepBody(sim, shown, deck ? deck.surfaceY : null, dt);
 
-    // Saws and rotors, at the hazards' clock for this frame.
+    // Hammers and rotors, at the hazards' clock for this frame.
     const hazardSec = sim.hazardSec + (sim.phase === 'flying' ? a * DT : 0);
     for (const seg of this.segments.values()) seg.pieces?.update(hazardSec);
 
