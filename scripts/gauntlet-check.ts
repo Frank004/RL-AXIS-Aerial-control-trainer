@@ -70,7 +70,23 @@ for (const lvl of getRingsCourse('gauntlet')) {
   const rotors = lvl.hazards.filter((h) => h.role === 'rotor');
   const fanPipes = pipes.filter((p) => rotors.some((h) => p.some((s) => sampleSurface(s, h.center).edge === 0))).length;
 
+  // Its platforms, by kind: what the car drives on. They are the path, not obstacles (a panel is not one, nor a ramp's flat run-in).
+  const kinds = new Map<string, number>();
+  const addKind = (k: string, n = 1) => kinds.set(k, (kinds.get(k) ?? 0) + n);
+  if (pipes.length) addKind('pipe', pipes.length);
+  for (const s of lvl.surfaces) {
+    if (s.role === 'ramp') addKind('launch ramp');
+    else if (s.role === 'wall') addKind('wall');
+    else if (s.role === 'ceiling') addKind('roof');
+    else if (s.kind === 'quad' && s.role === 'floor' && s.n[1] < 0.995) addKind('slope');
+    else if (s.kind === 'arc' && s.role === 'curve') addKind(Math.abs(s.axis[1]) > 0.99 ? 'turning wall' : 'cove or arch');
+  }
+  const platforms = [...kinds.values()].reduce((n, k) => n + k, 0);
+
   // The rules.
+  const wantPlatforms = i < 10 ? 6 : 8;
+  if (platforms < wantPlatforms) bad.push(`${platforms} platforms (${wantPlatforms} and more)`);
+  if (kinds.size < 4) bad.push(`${kinds.size} kinds of platform (four and more of: launch ramp, slope, wall, turning wall, cove or arch, roof, pipe)`);
   if (lvl.rings.length !== 40) bad.push(`${lvl.rings.length} rings, not 40`);
   if (!lvl.hazards.length) bad.push('no hazard at all (every level has one, the first too)');
   if (i >= 15 && hammers < 1) bad.push('no hammer (one and more from level 16)');
@@ -182,7 +198,7 @@ for (const lvl of getRingsCourse('gauntlet')) {
     if (dir && lastDir && dir !== lastDir) upDown++;
     if (dir) lastDir = dir;
   }
-  console.log(`L${lvl.number} ${lvl.title.en}: ${[...roles].map(([r, n]) => `${n} ${r}`).join(', ')} | ${barred.length} barred, ${hammers} hammers, ${rotors.length} rotor bars, ${fanPipes} fan pipes`);
+  console.log(`L${lvl.number} ${lvl.title.en}: ${platforms} platforms (${[...kinds].map(([r, n]) => `${n} ${r}`).join(', ')}), ${roles.get('panel') ?? 0} panels | obstacles: ${barred.length} barred, ${hammers} hammers, ${rotors.length} fan bars in ${fanPipes} pipes`);
   console.log(`  ${span(0).toFixed(0)} wide, ${span(2).toFixed(0)} long, heights ${Math.min(...ys).toFixed(0)} to ${Math.max(...ys).toFixed(0)}, line ${length.toFixed(0)} | turns ${turned.toFixed(0)}° in all, ${reversals} changes of side | ${climbs.toFixed(0)} climbed, ${upDown} changes of up and down`);
   if (listRings) {
     c.forEach((q, k) => {
