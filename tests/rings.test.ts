@@ -28,7 +28,9 @@ import {
   type RingPlatform,
   type RingsLevel,
   type RingsPhase,
+  stretches,
 } from '../src/core/rings/index.ts';
+import { SPACE } from '../src/core/rings/gauntlet-builder.ts';
 
 const NEUTRAL: FlightInput = {
   pitch: 0,
@@ -180,6 +182,51 @@ describe('Rings maps, courses & escalating difficulty', () => {
     expect(totalObstacles.fire).toBeGreaterThan(totalObstacles.forest);
     expect(totalObstacles.forest).toBeGreaterThan(totalObstacles.ice);
     expect(totalObstacles.ice).toBeGreaterThan(totalObstacles.beach);
+  });
+
+  it('stretches() gives a ring the factor of the last stretch at or before it, and 1 before the first', () => {
+    const gap = stretches([3, 1.2], [6, 1.05]);
+    expect([0, 1, 2, 3, 5, 6, 20].map((i) => gap(i))).toEqual([1, 1, 1, 1.2, 1.2, 1.05, 1.05]);
+    expect(stretches()(4)).toBe(1);
+  });
+
+  it('opens the ring gaps by stretch: an easier map flies wider than a harder one, no gap is as long as the Retro map\'s, none is closer than before, and nearly every level has an open stretch and a tight one', () => {
+    /** The closest spacing any level had when every gap of a level was the same; a stretch may be that tight, never tighter. */
+    const CLOSEST_BEFORE = 48;
+    const avgGap: Record<string, number> = {};
+    let levels = 0, varied = 0;
+    for (const mapId of GENERATED_RINGS_MAPS) {
+      let sum = 0, count = 0;
+      for (const lvl of getRingsCourse(mapId)) {
+        const flying: number[] = [];
+        let padSpans = 0;
+        for (let i = 1; i < lvl.rings.length; i++) {
+          const a = lvl.rings[i - 1].center, b = lvl.rings[i].center;
+          const ground = Math.hypot(b[0] - a[0], b[2] - a[2]);
+          // The ring that follows a break pad stands off the pad, a deck's length past the ring before: not a flying gap.
+          if (ground > 100) { padSpans++; continue; }
+          flying.push(ground);
+          expect(Math.hypot(ground, b[1] - a[1]), `${mapId} L${lvl.number} gap to ring ${i}`).toBeLessThan(SPACE.ring);
+          expect(ground, `${mapId} L${lvl.number} gap to ring ${i}`).toBeGreaterThanOrEqual(CLOSEST_BEFORE - 1e-6);
+        }
+        expect(padSpans, `${mapId} L${lvl.number} pad spans`).toBe(lvl.platforms.filter((p) => p.kind === 'break').length);
+        levels++;
+        if (Math.max(...flying) >= Math.min(...flying) * 1.1) varied++;
+        for (const g of flying) { sum += g; count++; }
+      }
+      avgGap[mapId] = sum / count;
+    }
+    expect(levels).toBe(120);
+    // A level whose spacing was already long has little room left under the cap and stays nearly even.
+    expect(varied).toBeGreaterThanOrEqual(110);
+    expect(avgGap.beach).toBeGreaterThan(avgGap.ice);
+    expect(avgGap.ice).toBeGreaterThan(avgGap.forest);
+    expect(avgGap.forest).toBeGreaterThan(avgGap.fire);
+    expect(avgGap.fire).toBeGreaterThanOrEqual(avgGap.caves);
+    expect(avgGap.caves).toBeGreaterThanOrEqual(avgGap.jungle);
+    // "A little more distance": the tightest map flies wider than it did (its spacings were 48 to 51), without reaching the easiest map's old gaps.
+    expect(avgGap.jungle).toBeGreaterThan(54);
+    expect(avgGap.jungle).toBeLessThan(62);
   });
 });
 
