@@ -17,24 +17,27 @@ function hammerPad(b: LevelBuilder, phase = 0): LevelBuilder {
   return b.go(G, 8);
 }
 
-/** A launch off a ramp, down onto a turning wall that carries the car round and lets it go climbing. */
+/** A launch off a ramp, down onto a turning wall that carries the car round, and out of it up over a crest that swings back. */
 const rampTurn = (turn: number): Run => (b, s) => {
   b.ramp(30);
   b.fly(56).ringArc(big(s));
   chainOf(b, s, [-6, -6]);
   b.go(SPACE.before + 14).curve(turn, { radius: 44, height: 34 });
   b.go(64).ring(big(s, 1.2));
-  chainOf(b, s, [4, 6, -2, -6]);
+  chainOf(b, s, [9, 11, -8, -12], [-8, -12, 10, 14]);
 };
 
-/** A wall that turns the car by `turn`, and out of it over a crest that swings from side to side. */
-const curveCrest = (turn: number): Run => (b, s) => {
+/**
+ * A wall that turns the car by `turn`, and out of it over a crest that swings from side to side, or
+ * as `rises` and `turns` say.
+ */
+const curveCrest = (turn: number, rises: readonly number[] = [9, 6, -9, -10], turns?: readonly number[]): Run => (b, s) => {
   const hand = Math.sign(turn);
   chainOf(b, s, [1, 1]);
   b.go(SPACE.before + 14).curve(turn, { radius: 44, height: 34 });
   b.go(64).ring(big(s, 1.2));
   b.go(G).ring(s);
-  chainOf(b, s, [9, 6, -9, -10], [-8, -12, 4, 12].map((t) => t * hand));
+  chainOf(b, s, rises, turns ?? [-8, -12, 4, 12].map((t) => t * hand));
 };
 
 /** A wall to ride, and after it a slope to land on and roll down. */
@@ -74,8 +77,8 @@ const wallCrest = (side: Side, turns?: readonly number[]): Run => (b, s) => {
   chainOf(b, s, [9, 13, 8, -8, -13, -9], turns ?? [10, 10, -6, -10, -10, 6].map((t) => t * hand));
 };
 
-/** A climb that leans one way and then the other. */
-const climbTurns: Run = (b, s) => chainOf(b, s, [6, 9, 11, 11, 9, 6, 2, 0], [10, 10, 10, 0, -12, -12, -12, 0]);
+/** A climb that leans one way, comes over and dives back the other, and swings round again. */
+const climbTurns: Run = (b, s) => chainOf(b, s, [6, 11, 13, 9, -4, -11, -10, -4], [12, 14, 14, -12, -14, -8, 14, 15]);
 
 /** A straight ramp met in the air: land on it, drive up it, fly off its end and turn away while coming down. */
 const slopeTurn: Run = (b, s) => {
@@ -159,6 +162,19 @@ const catchHammer: Run = (b, s) => {
 /** The answer to `swingOut`: the same crest off a wall, swinging well back to the left. */
 const swingBack: Run = looping(wallCrest('right', [-14, -14, -13, -13, -10, -6]), -70, 1);
 
+/**
+ * A pipe that dives with a slow fan in it, and out of it the car pulls up and swings away, over the
+ * top. As `RUN.pipe`, with a tail of its own.
+ */
+const divePipe: Run = (b, s) => {
+  const slope = -Math.tan((9 * Math.PI) / 180);
+  chainOf(b, s, [1 + slope * G * 0.3, slope * G * 0.7]);
+  b.go(SPACE.before + 10, slope * (SPACE.before + 10), 0, false);
+  b.pipe(150, { pitch: -9, fans: [75], rings: [30, 120], rate: 0.6 });
+  b.go(SPACE.after * 0.7, slope * SPACE.after * 0.35).ring(big(s, 1.2), slope * 0.35);
+  chainOf(b, s, [10, 8, -7], [12, 15, 14]);
+};
+
 /** A ramp up to a wall that curves over into a roof, a slope to come down on, and a pad under a hammer. */
 const coveHammer = (side: Side): Run => (b, s) => {
   b.ramp(30);
@@ -198,9 +214,9 @@ const bentFan = (turn: number): Run => looping((b, s) => {
   b.go(SPACE.before + 10, 0, 0, false);
   b.bend(turn, { rise: -20, rate: 0.5, fans: [0.5] });
   b.go(SPACE.after * 0.7, -4).ring(big(s, 1.2));
-  chainOf(b, s, [-4]);
+  chainOf(b, s, [-7], [14]);
   hammerPad(b).ring(big(s, 1.2), 0.15);
-  chainOf(b, s, [10, 6, -4], [-10, -10, -8]);
+  chainOf(b, s, [12, 9, -8], [-6, 14, 15]);
 }, turn);
 
 /**
@@ -259,7 +275,7 @@ const firstRoof: Run = (b, s) => {
 export const LEVELS_1: readonly LevelSpec[] = [
   { en: 'First Contact', es: 'Primer Contacto', runs: [RUN.bank(-1), rampTurn(-45), wallLand('right'), hammerSlopes(1), wallCrest('left')], bars: [[3, 'v']] },
   { en: 'Rise and Fall', es: 'Sube y Baja', runs: [climbTurns, slopeTurn, pipeLand, diveUnder, rampWall('right', [6, 10, -4, -10, -8, -4], [-10, -10, 0, 12, 12, 0])], bars: [[5, 'h'], [37, 'v']] },
-  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [swingOut, catchHammer, RUN.pipe({ pitch: -9, fans: 1, rate: 0.6 }), swingBack, rampWall('left', [8, 10, -6, -12, -6, 2], [10, 10, -4, -12, -12, 0])], bars: [[5, 'h'], [37, 'v']] },
+  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [swingOut, catchHammer, divePipe, swingBack, rampWall('left', [8, 10, -6, -12, -6, 2], [10, 10, -4, -12, -12, 0])], bars: [[5, 'h'], [37, 'v']] },
   { en: 'Horseshoe', es: 'Herradura', runs: [panels, curveCrest(-45), coveHammer('left'), horseshoe, RUN.plunge()], bars: [[1, 'v'], [13, 'v'], [38, 'h']] },
-  { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [curveCrest(-60), wallSwap('left'), bentFan(80), firstRoof, RUN.sChain()], bars: [[6, 'h'], [13, 'v'], [29, 'h']] },
+  { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [curveCrest(-60, [10, 10, -10, -13], [14, 15, 14, -6]), wallSwap('left'), bentFan(80), firstRoof, RUN.sChain()], bars: [[6, 'h'], [13, 'v'], [29, 'h']] },
 ];
