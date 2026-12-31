@@ -510,6 +510,43 @@ describe('Rings from start to summary', () => {
     expect(S.rings.running).toBe(false);
   });
 
+  it('Reset by key asks first: one press shows the question, a second resets; left alone the question goes away; the screen button does not ask', async () => {
+    await start();
+    act('menu', 'rings').click();
+    act('overlay', 'rings-go').click();
+    frames.step(3);
+    const banner = $('r-banner');
+    const tapReset = () => { key('keydown', 'KeyR'); key('keyup', 'KeyR'); frames.step(); };
+
+    tapReset();
+    expect(banner.dataset.kind).toBe('ask');
+    expect(banner.querySelector('.rings-ask')!.textContent).toBe(t('rings.resetAsk'));
+    expect(banner.querySelector('small')!.textContent).toBe(t('rings.resetAsk.sub', 'R'));
+    expect($('r-deaths').textContent).toBe('0');
+
+    frames.step(200); // over three seconds with no second press
+    expect(banner.dataset.kind).toBe('ready');
+    expect($('r-deaths').textContent).toBe('0');
+
+    tapReset(); // so this one asks again
+    expect(banner.dataset.kind).toBe('ask');
+    expect($('r-deaths').textContent).toBe('0');
+    tapReset();
+    expect(banner.dataset.kind).toBe('fail');
+    expect(banner.querySelector('.miss')!.textContent).toBe(t('rings.reason.manual'));
+    expect($('r-deaths').textContent).toBe('1');
+
+    frames.step(200); // back on the pad
+    expect(banner.dataset.kind).toBe('ready');
+    tapReset(); // a press from before the reset does not count towards the next one
+    expect(banner.dataset.kind).toBe('ask');
+    frames.step(200);
+    act('hud', 'rings-reset').click();
+    frames.step();
+    expect($('r-deaths').textContent).toBe('2');
+    act('hud', 'pause').click();
+  });
+
   it('an Endless finish keeps its own best, apart from the level-by-level one, and the summary names the route', async () => {
     await start();
     store.prefs.ringsRoute = 'endless';

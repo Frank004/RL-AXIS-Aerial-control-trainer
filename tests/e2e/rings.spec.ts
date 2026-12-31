@@ -141,6 +141,11 @@ test.describe('rings', () => {
     await page.keyboard.press('KeyC');
     await expect(cam).toHaveAttribute('aria-label', en('rings.cam.chase'));
 
+    // Reset asks first: one press shows the question, the second resets.
+    await page.keyboard.press('KeyR');
+    await expect(page.locator('#r-banner')).toHaveAttribute('data-kind', 'ask');
+    await expect(page.locator('#r-banner')).toContainText(en('rings.resetAsk'));
+    await expect(page.locator('#r-deaths')).toHaveText('0');
     await page.keyboard.press('KeyR');
     await expect(page.locator('#r-banner')).toHaveAttribute('data-kind', 'fail');
     await expect(page.locator('#r-banner')).toContainText(en('rings.reason.manual'));

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controller, bindingLabel, identify, keyLabel } from '../../src/app/controller.ts';
+import { store } from '../../src/app/store.ts';
 
 /**
  * The input layer against a real DOM event loop (happy-dom): key edges, dropped inputs and the
@@ -144,6 +145,67 @@ describe('controller connection', () => {
     expect(controller.took('confirm')).toBe(true);
     controller.poll(); controller.poll();
     expect(controller.took('confirm')).toBe(false);
+  });
+
+  it('Reset is the button the player bound: one press, one edge, on that button only', () => {
+    const p = plug();
+    controller.poll();
+    p.buttons[8] = 1; controller.poll(); // View / Share: the default
+    expect(controller.took('reset')).toBe(true);
+    controller.poll(); controller.poll(); // still held
+    expect(controller.took('reset')).toBe(false);
+    p.buttons[8] = 0; controller.poll();
+
+    const before = store.profile.pad.reset;
+    try {
+      store.profile.pad.reset = { kind: 'button', index: 11 }; // right stick click
+      p.buttons[8] = 1; controller.poll();
+      expect(controller.took('reset')).toBe(false); // the old button no longer resets
+      p.buttons[8] = 0; controller.poll();
+      p.buttons[11] = 1; controller.poll();
+      expect(controller.took('reset')).toBe(true);
+      p.buttons[11] = 0; controller.poll();
+
+      // a trigger that the controller reports as an axis works too
+      store.profile.pad.reset = { kind: 'axis', index: 3, dir: 1 };
+      p.axes[3] = 0.9; controller.poll();
+      expect(controller.took('reset')).toBe(true);
+      controller.poll();
+      expect(controller.took('reset')).toBe(false);
+      p.axes[3] = 0; controller.poll();
+      p.axes[3] = -0.9; controller.poll(); // the other way is not the binding
+      expect(controller.took('reset')).toBe(false);
+      p.axes[3] = 0; controller.poll();
+
+      store.profile.pad.reset = null; // cleared: nothing resets
+      for (let i = 0; i < 17; i++) p.buttons[i] = 1;
+      controller.poll();
+      expect(controller.took('reset')).toBe(false);
+    } finally { store.profile.pad.reset = before; }
+  });
+
+  it('Reset on the keyboard is the bound key, R unless changed', () => {
+    key('keydown', 'KeyR');
+    expect(controller.took('reset')).toBe(true);
+    key('keydown', 'KeyR', { repeat: true });
+    expect(controller.took('reset')).toBe(false);
+    key('keyup', 'KeyR');
+    // the key is left to the browser: Cmd/Ctrl+R must still reload the page
+    for (const init of [{}, { metaKey: true }, { ctrlKey: true }]) {
+      const e = new KeyboardEvent('keydown', { code: 'KeyR', bubbles: true, cancelable: true, ...init });
+      window.dispatchEvent(e);
+      expect(e.defaultPrevented, JSON.stringify(init)).toBe(false);
+      key('keyup', 'KeyR');
+    }
+    controller.flushEdges();
+    const before = store.profile.keys.reset;
+    try {
+      store.profile.keys.reset = 'Backspace';
+      key('keydown', 'KeyR'); key('keyup', 'KeyR');
+      expect(controller.took('reset')).toBe(false);
+      key('keydown', 'Backspace'); key('keyup', 'Backspace');
+      expect(controller.took('reset')).toBe(true);
+    } finally { store.profile.keys.reset = before; }
   });
 
   it('clear() with a button down does not fire it again until it is released and pressed', () => {

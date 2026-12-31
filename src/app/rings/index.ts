@@ -15,6 +15,7 @@ import type * as THREE from 'three';
 import { FLIGHT, RL_SCALE, RingsSim, forwardSpeed, sideSpeed, wheelSteerAngle, type RingsCamera, type RingsConfig, type RingsMapId, type RingsMode, type RingsRoute } from '../../core/rings/index.ts';
 import { applyDeadzone, type Effective } from '../../core/input.ts';
 import { ringCamOn } from '../../core/rings/camera.ts';
+import { RESET_CONFIRM_SEC, ResetConfirm } from '../../core/rings/reset-confirm.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
 import type { SuspensionView, WheelState } from '../scene.ts';
@@ -123,7 +124,7 @@ function slideAmount(sideUps: number): number {
   return Math.min(1, Math.max(0, (uu - 120) / (700 - 120)));
 }
 
-interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number }
+interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number; confirm: ResetConfirm }
 
 export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts = {}): RingsRuntime {
   const world: RingsWorldLike = parts.makeWorld ? parts.makeWorld(scene) : new RingsWorld(scene);
@@ -152,7 +153,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
-      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel, boostTank: p.ringsBoostTank }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0 };
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel, boostTank: p.ringsBoostTank }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0, confirm: new ResetConfirm() };
     },
     stop() { ctx = null; },
 
@@ -189,7 +190,15 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       camHeld = controller.held('ringsCam');
       const stickLook = controller.freeLookStick(), lookDead = store.profile.freeLookDeadzone;
       look = { x: applyDeadzone(stickLook.x, lookDead), y: applyDeadzone(stickLook.y, lookDead) };
-      if (controller.took('ringsReset')) run.sim.triggerReset('manual');
+      // Reset by button or key asks first and resets on the second press: see ResetConfirm.
+      run.confirm.tick(dt);
+      if (controller.took('reset') && run.sim.phase !== 'resetting' && run.sim.phase !== 'finished') {
+        if (run.confirm.press()) run.sim.triggerReset('manual');
+        else {
+          run.banner = { text: t('rings.resetAsk'), sub: t('rings.resetAsk.sub', controller.actionLabel('reset') ?? t('rings.hud.reset')), kind: 'ask' };
+          run.bannerT = RESET_CONFIRM_SEC;
+        }
+      }
       const dodgeDeadzone = store.profile.dodgeDeadzone;
       run.throttle = Math.max(controls.gas, controls.brake);
       run.steer = Math.max(-1, Math.min(1, stick.ex));
@@ -223,6 +232,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
           run.banner = { text: ev.title[getLang()], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
           run.bannerT = 2.4;
         } else if (ev.type === 'reset') {
+          run.confirm.cancel();
           // Endless never drops a level: a death goes back to the last pad landed on.
           const dropped = run.sim.route !== 'endless' && run.sim.mode !== 'normal' && ev.nextLevel < run.sim.level + 1 && ev.reason !== 'manual';
           run.banner = {

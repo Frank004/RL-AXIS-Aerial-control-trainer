@@ -59,9 +59,9 @@ const validProfile = () => ({
   version: PROFILE_VERSION, tuning: { sensitivity: 1.45, deadzone: 0.12, invertPitch: true }, dodgeDeadzone: 0.3, steeringSensitivity: 1.5, freeLookDeadzone: 0.2, axisX: 2, axisY: 3,
   pad: {
     rollLeft: { kind: 'axis', index: 4, dir: -1 }, rollRight: { kind: 'axis', index: 5, dir: 1 }, airRoll: null, boost: { kind: 'button', index: 1 },
-    gas: { kind: 'button', index: 7 }, brake: { kind: 'button', index: 6 }, jump: { kind: 'button', index: 0 }, handbrake: { kind: 'button', index: 10 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 17 },
+    gas: { kind: 'button', index: 7 }, brake: { kind: 'button', index: 6 }, jump: { kind: 'button', index: 0 }, handbrake: { kind: 'button', index: 10 }, pause: { kind: 'button', index: 9 }, hint: { kind: 'button', index: 17 }, reset: { kind: 'button', index: 11 },
   },
-  keys: { rollLeft: 'KeyA', rollRight: 'KeyD', airRoll: null, boost: 'ShiftRight', gas: 'ArrowUp', brake: 'ArrowDown', jump: 'Space', handbrake: 'ControlLeft', pause: 'Escape', hint: 'F1' },
+  keys: { rollLeft: 'KeyA', rollRight: 'KeyD', airRoll: null, boost: 'ShiftRight', gas: 'ArrowUp', brake: 'ArrowDown', jump: 'Space', handbrake: 'ControlLeft', pause: 'Escape', hint: 'F1', reset: 'Backspace' },
 });
 const validStats = () => ({
   records: { 'easy:learn': { score: 812, date: '2026-01-05T10:00:00.000Z', seed: 42 }, 'hard:eval': { score: 1290, date: '2026-01-06T10:00:00.000Z', seed: 7 } },
@@ -163,6 +163,16 @@ describe('decodeProfile', () => {
 
   it('falls back to defaults for anything that is not an object', () => {
     for (const raw of [undefined, null, [], 'x', 1, false]) expect(decodeProfile(raw)).toEqual(defaultProfile());
+  });
+
+  it('gives a profile stored before Reset could be bound its default button and key, and keeps the rest', () => {
+    const old = validProfile() as { pad: Record<string, unknown>; keys: Record<string, unknown> };
+    delete old.pad.reset; delete old.keys.reset;
+    const d = defaultProfile(), p = decodeProfile(old);
+    expect(p).toEqual({ ...validProfile(), pad: { ...validProfile().pad, reset: d.pad.reset }, keys: { ...validProfile().keys, reset: d.keys.reset } });
+    expect([d.pad.reset, d.keys.reset]).toEqual([{ kind: 'button', index: 8 }, 'KeyR']); // View / Share and R: what Reset was before
+    // a player who cleared it keeps it cleared
+    expect(decodeProfile({ ...validProfile(), pad: { ...validProfile().pad, reset: null } }).pad.reset).toBeNull();
   });
 
   it('recovers the whole section when the version is not the current one', () => {

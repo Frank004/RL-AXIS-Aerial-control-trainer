@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, expectSettled, openApp, openSettings, padBindingLabel, sampleText, selectSettingsTab, setTimer, startMatch, startPractice } from '../helpers/app.ts';
+import { act, expectSettled, openApp, openSettings, padBindingLabel, sampleText, selectSettingsTab, setTimer, startMatch, startPractice, startRings } from '../helpers/app.ts';
 import { BTN, DUALSENSE_ID, frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 
@@ -146,6 +146,28 @@ test.describe('gamepad: binding assignment in Settings › Controls', () => {
     await pad.connect();
     await openSettings(page, 'controls');
     await expect(padBindingLabel(page, 'boost')).toHaveText('LS');
+  });
+
+  test('Reset in Rings: the assigned button asks first and resets on the second press; the old button does nothing', async ({ page, pad }) => {
+    await expect(padBindingLabel(page, 'reset')).toHaveText('View');
+    await act(page, 'overlay', 'bind-pad', 'reset').click();
+    await expect(page.locator(status)).toHaveText(en('set.capture.press'));
+    await pad.tap(BTN.RS);
+    await expect(padBindingLabel(page, 'reset')).toHaveText('RS');
+    await act(page, 'overlay', 'close').click();
+
+    await startRings(page);
+    const banner = page.locator('#r-banner'), deaths = page.locator('#r-deaths');
+    await pad.tap(BTN.VIEW); // no longer Reset
+    await frames(page, 5);
+    await expect(banner).toHaveAttribute('data-kind', 'ready');
+    await pad.tap(BTN.RS);
+    await expect(banner).toHaveAttribute('data-kind', 'ask');
+    await expect(banner).toContainText(en('rings.resetAsk.sub', 'RS'));
+    await expect(deaths).toHaveText('0');
+    await pad.tap(BTN.RS);
+    await expect(banner).toHaveAttribute('data-kind', 'fail');
+    await expect(deaths).toHaveText('1');
   });
 
   test('a capture started with a button down waits for it to be released first', async ({ page, pad }) => {

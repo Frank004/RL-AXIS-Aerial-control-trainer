@@ -20,8 +20,8 @@ import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 
 export type PadBinding = { kind: 'button'; index: number } | { kind: 'axis'; index: number; dir: 1 | -1 } | null;
-export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'gas' | 'brake' | 'jump' | 'handbrake' | 'pause' | 'hint';
-export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'boost', 'gas', 'brake', 'jump', 'handbrake', 'pause', 'hint'];
+export type ActionId = 'rollLeft' | 'rollRight' | 'airRoll' | 'boost' | 'gas' | 'brake' | 'jump' | 'handbrake' | 'pause' | 'hint' | 'reset';
+export const ACTIONS: ActionId[] = ['rollLeft', 'rollRight', 'airRoll', 'boost', 'gas', 'brake', 'jump', 'handbrake', 'pause', 'hint', 'reset'];
 /** Actions that never act at the same time, so one button can hold both without a warning: the handbrake works on the ground, the rolls in the air. */
 export const SHARED_ACTIONS: readonly (readonly [ActionId, ActionId])[] = [['handbrake', 'airRoll'], ['handbrake', 'rollLeft'], ['handbrake', 'rollRight']];
 
@@ -48,7 +48,7 @@ export function defaultProfile(): Profile {
     freeLookDeadzone: 0.1,
     axisX: 0, axisY: 1,
     // Standard RL-friendly mapping (every action remappable in Settings › Controls):
-    // 2=X/□, 1=B/○, 4=LB/L1, 5=RB/R1 (boost), 7=RT/R2 (gas), 6=LT/L2 (brake), 0=A/✕ (jump), 9=Menu, 3=Y/△.
+    // 2=X/□, 1=B/○, 4=LB/L1, 5=RB/R1 (boost), 7=RT/R2 (gas), 6=LT/L2 (brake), 0=A/✕ (jump), 9=Menu, 3=Y/△, 8=View/Share (reset the try in Rings).
     // The handbrake shares the Air Roll button, as in Rocket League: it works on the ground, the roll in the air.
     pad: {
       rollLeft: { kind: 'button', index: 2 },
@@ -61,6 +61,7 @@ export function defaultProfile(): Profile {
       handbrake: { kind: 'button', index: 4 },
       pause: { kind: 'button', index: 9 },
       hint: { kind: 'button', index: 3 },
+      reset: { kind: 'button', index: 8 },
     },
     keys: {
       rollLeft: 'KeyQ',
@@ -73,6 +74,7 @@ export function defaultProfile(): Profile {
       handbrake: 'ShiftLeft',
       pause: 'Escape',
       hint: 'KeyH',
+      reset: 'KeyR',
     },
   };
 }

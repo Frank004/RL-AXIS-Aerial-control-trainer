@@ -77,7 +77,7 @@ const mapRingsRange = (mapId: RingsMapId): string => {
 
 /** The names of the bound keys and buttons come from the profile and the controller: they go in as text. */
 function controlsSummary(): DocumentFragment {
-  const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost' | 'handbrake') => controller.actionLabel(a) ?? '—';
+  const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost' | 'handbrake' | 'reset') => controller.actionLabel(a) ?? '—';
   const hasPad = !!controller.deviceKind();
   if (isTouchOnly() && !hasPad) {
     return html`<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
@@ -85,7 +85,7 @@ function controlsSummary(): DocumentFragment {
   const key = isTouchOnly() || (hasPad && controller.lastDevice === 'pad')
     ? 'rings.controlsPad'
     : 'rings.controlsDyn';
-  return html`<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'), lbl('handbrake'))}</p>`;
+  return html`<p class="msg rings-controls-msg">${t(key, lbl('gas'), lbl('brake'), lbl('jump'), lbl('boost'), lbl('handbrake'), lbl('reset'))}</p>`;
 }
 
 /**
@@ -275,7 +275,8 @@ export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCam
 export interface RingsBannerState {
   text: string;
   sub: string;
-  kind: 'info' | 'pass' | 'fail';
+  /** `ask` is the question a first press of Reset puts up. */
+  kind: 'info' | 'pass' | 'fail' | 'ask';
 }
 
 /** What each banner shows now, so it is rebuilt only when that changes. Kept here, not on the element, so nothing is added to the page. */
@@ -372,7 +373,7 @@ export function updateRingsHud(
   let sub = '';
   if (banner) {
     kind = banner.kind;
-    cls = banner.kind === 'fail' ? 'wave miss' : banner.kind === 'pass' ? 'wave hit' : '';
+    cls = banner.kind === 'fail' ? 'wave miss' : banner.kind === 'pass' ? 'wave hit' : banner.kind === 'ask' ? 'rings-ask' : '';
     text = banner.text;
     sub = banner.sub;
   } else if (sim.phase === 'ready') {

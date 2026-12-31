@@ -259,6 +259,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 @keyframes meter-blink { to { opacity: .55; } }
 .rings-banner { width: min(92vw, 620px); pointer-events: none; }
 .rings-banner small { letter-spacing: .12em; margin-top: 4px; line-height: 1.35; }
+.rings-banner .rings-ask { color: var(--amber); }
 .rings-banner[data-kind="ready"] { top: auto; bottom: max(26px, calc(var(--sab) + 18px)); padding: 10px 18px; border-radius: 8px; background: rgba(10, 14, 28, .78); border: 1px solid rgba(79, 227, 255, .3); backdrop-filter: blur(4px); font-size: 26px; letter-spacing: .08em; text-shadow: none; }
 .rings-banner[data-kind="ready"] small { font: 500 13.5px var(--body); letter-spacing: .01em; text-transform: none; color: var(--ink); opacity: .92; }
 .rings-setup { gap: 14px; }

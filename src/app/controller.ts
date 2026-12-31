@@ -35,7 +35,7 @@ const sameBinding = (a: PadBinding, b: PadBinding) =>
   !!a && !!b && a.index === b.index && (a.kind === 'axis' ? b.kind === 'axis' && a.dir === b.dir : b.kind === 'button');
 
 /** Something that happened once: a bound action or a menu move, read with `took`. */
-type Edge = ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsReset' | 'ringsCam';
+type Edge = ActionId | 'confirm' | 'back' | 'cycle' | 'up' | 'down' | 'left' | 'right' | 'stickUp' | 'stickDown' | 'stickLeft' | 'stickRight' | 'ringsCam';
 
 class Controller {
   private keys = new Set<string>();
@@ -44,6 +44,8 @@ class Controller {
   /** Raw stick straight from the device, for the diagnostics view. */
   diag = { rawX: 0, rawY: 0 };
   private prevButtons: boolean[] = [];
+  /** Reset's controller binding was down on the last poll. Its own flag: the binding can be a trigger read as an axis. */
+  private resetHeld = false;
   private mouseBoost = false;
   private edges = new Set<Edge>();
   /** Analog stick. Kept apart from the D-pad so a stick still tilted after an aerial cannot swallow the pad. */
@@ -80,7 +82,6 @@ class Controller {
         // T steps to the next option. X confirms. A number box can still type those letters.
         if (!typing && e.code === 'KeyT') { e.preventDefault(); this.edges.add('cycle'); }
         if (!typing && e.code === 'KeyX') { e.preventDefault(); this.edges.add('confirm'); }
-        if (!typing && e.code === 'KeyR') this.edges.add('ringsReset');
         if (!typing && e.code === 'KeyC') this.edges.add('ringsCam');
         // Held from here until keyup. An auto-repeat is not a new press: a key that a pause
         // dropped stays dropped until it is pressed again.
@@ -112,11 +113,14 @@ class Controller {
     this.clear();
   }
 
-  /** A key bound to a play action, pressed over a button or select: it must play, not click or open the control. A text or number box keeps its keys. */
+  /**
+   * A key bound to a play action, pressed over a button or select: it must play, not click or open the control. A text or number box keeps its keys.
+   * Pause, Hint and Reset are single presses, not held play inputs: their keys keep what the browser does with them, so Cmd/Ctrl+R still reloads the page.
+   */
   private isActionKey(e: KeyboardEvent): boolean {
     const el = e.target;
     if (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(el.type)) return false;
-    return ACTIONS.some((a) => store.profile.keys[a] === e.code && a !== 'pause' && a !== 'hint');
+    return ACTIONS.some((a) => store.profile.keys[a] === e.code && a !== 'pause' && a !== 'hint' && a !== 'reset');
   }
 
   pad(): Gamepad | null {
@@ -133,6 +137,7 @@ class Controller {
     this.keys.clear(); this.edges.clear(); this.mouseBoost = false;
     // treat everything as already held so a button still down does not fire again
     this.prevButtons = Array.from({ length: 32 }, () => true);
+    this.resetHeld = true;
     this.blockDir(this.navHeld, this.navNext);
     this.blockDir(this.dpadHeld, this.dpadNext);
   }
@@ -191,7 +196,10 @@ class Controller {
       if (edge(0)) this.edges.add('confirm'); // Cross / A
       if (edge(1)) this.edges.add('back'); // Circle / B
       if (edge(3)) { this.edges.add('cycle'); this.edges.add('ringsCam'); } // Triangle / Y
-      if (edge(8)) this.edges.add('ringsReset'); // View / Share / Select
+      // Reset is whatever the player bound it to, a button or a trigger: one press, one edge.
+      const resetDown = this.bindValue(p, pr.pad.reset) > 0.5;
+      if (resetDown && !this.resetHeld) this.edges.add('reset');
+      this.resetHeld = resetDown;
       // D-pad is its own control (buttons 12–15). The stick is separate, one axis at a time,
       // so a slanted push cannot move twice and a stick left over from an aerial cannot block the pad.
       const dpad = { up: !!pressed[12], down: !!pressed[13], left: !!pressed[14], right: !!pressed[15] };
