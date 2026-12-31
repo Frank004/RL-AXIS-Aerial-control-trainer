@@ -93,23 +93,6 @@ const stairs = (rises: readonly [number, number, number], hand: 1 | -1 = 1): Run
   chainOf(b, s, [2], [-12 * hand]);
 };
 
-/** A ramp onto a wall that curves over into a roof, down across the line onto its twin set the other way, and a weave off it. */
-const coveSwap = (first: Side, len: number): Run => (b, s) => {
-  const other: Side = first === 'right' ? 'left' : 'right';
-  b.ramp(30);
-  b.fly(56).ringArc(big(s));
-  meet(b, first, 20);
-  b.shift(0, -6);
-  b.cove(first, len).go(len, 0, 0, false);
-  meet(b, other, 40);
-  b.go(SPACE.before + 34, -12, 0, false).ring(big(s, 1.3), -0.2);
-  b.go(SPACE.before + 6, -6, 0, false);
-  b.cove(other, len).go(len, 0, 0, false);
-  meet(b, first, 20);
-  b.go(SPACE.after, -4).ring(big(s, 1.3));
-  chainOf(b, s, [2, 5, 4, -5, -6], times([12, 12, -10, -12, -8], first === 'right' ? 1 : -1));
-};
-
 /** A climbing or diving pipe with two fans, and a weave off its mouth. */
 const pipeTwo = (pitch: number, hand: 1 | -1 = 1): Run => (b, s) => {
   const slope = Math.tan(pitch * RAD);
@@ -249,7 +232,7 @@ const pipeWall = (pitch: number, turn: number): Run => (b, s) => {
 
 export const LEVELS_2: readonly LevelSpec[] = [
   { en: 'Over the Top', es: 'Por Encima', runs: [hop(), RUN.quarter(), vault(-80), archWeave(36, 100), swings(1)], bars: [[13, 'v'], [29, 'h']] },
-  { en: 'Leaning Walls', es: 'Muros Inclinados', runs: [RUN.wall('right', 30), wallToHammer('left', 30), pipeLean('left'), RUN.wallRun('right', 30, 90), coveSwap('left', 100)], bars: [[4, 'v'], [29, 'h'], [37, 'v']] },
+  { en: 'Leaning Walls', es: 'Muros Inclinados', runs: [RUN.wall('right', 30), wallToHammer('left', 30), pipeLean('left'), RUN.wallRun('right', 30, 90), RUN.coveDrop('left', [2, 5, 4, -5, -6], [-12, -12, 10, 12, 8])], bars: [[4, 'v'], [29, 'h'], [37, 'v']] },
   { en: 'Under the Arch', es: 'Bajo el Arco', runs: [underHammers, archWeave(40, 140, -1), looping(RUN.circle(-1), -360, 1), twoRoofs(22), coveWeave('left', 100, true)], bars: [[1, 'h'], [12, 'v'], [29, 'h']] },
   { en: 'Long Climb', es: 'Subida Larga', runs: [slopeToWall('right'), pipeTwo(15), bentPipe(90, 28, -1), stairs([12, 14, 16], -1), summit(-70)], bars: [[5, 'v'], [13, 'h'], [22, 'v']] },
   { en: 'Tunnel', es: 'Túnel', runs: [pipeWall(12, -70), bentPipe(90, -24), swings(-1), coveWeave('right', 90), pipeTwo(-12, -1)], bars: [[13, 'h'], [30, 'v']] },

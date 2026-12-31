@@ -451,6 +451,30 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * A cove turned over: a floor that curls up into a wall on `side`, the lower part of a pipe lying
+   * along the line. A car that lets go of a cove falls into one set on the other side, lands on its
+   * floor and is carried up its wall. The cursor is where the car rides it, `seat` radians up from
+   * its lowest line toward the wall; the piece begins `back` before the cursor and is `len` long.
+   * Its floor runs `lip` radians past its lowest line on the open side, so a car that comes back
+   * down the wall does not roll off it. The cursor stays.
+   */
+  bowl(side: Side, len: number, o: { back?: number; radius?: number; seat?: number; lip?: number } = {}): this {
+    const s = side === 'right' ? 1 : -1;
+    const back = o.back ?? 0;
+    const radius = o.radius ?? 20;
+    const seat = o.seat ?? 0.4;
+    const lip = o.lip ?? 0.5;
+    const f = this.f;
+    const out: Vec3 = [this.right[0] * s, 0, this.right[2] * s];
+    const axis: Vec3 = [-f[0] * s, 0, -f[2] * s];
+    // The pipe's centre line stands over the car, back from the wall.
+    const origin = addScaled3(addScaled3(this.at(len / 2 - back), out, -Math.sin(seat) * (radius - REST)), UP, Math.cos(seat) * (radius - REST));
+    const e0: Vec3 = [-out[0] * Math.sin(lip), -Math.cos(lip), -out[2] * Math.sin(lip)];
+    this.surfaces.push({ kind: 'arc', role: 'curve', drivable: true, origin, axis, e0, radius, sweep: Math.PI / 2 + lip, halfLen: len / 2 });
+    return this;
+  }
+
   /** A tube round the line, `len` long from the cursor. The cursor stays. */
   tube(len: number, radius: number): this {
     this.surfaces.push({ kind: 'arc', role: 'tube', drivable: true, origin: this.at(len / 2), axis: this.f, e0: UP, radius, sweep: Math.PI * 2, halfLen: len / 2 });
@@ -631,6 +655,14 @@ export function meet(b: LevelBuilder, side: Side, deg = 12): void {
 
 /** The slope under a steep dive: how far along and how far down from the dive's last ring it begins, its length over the ground, how much lower its far end is, its half width, and how far under its end the ring after it lies. */
 export const DROP = { along: 30, down: 46, len: 70, fall: 20, halfWidth: 18, off: 12 } as const;
+
+/**
+ * The fall from a cove into the bowl across the line: the cove's length, the speed the fall is drawn
+ * for (u/s), how far the car flies before it lands at that speed, the angle the bowl's line makes with
+ * the cove's (the car crosses it and runs onto the bowl's wall), and the bowl: its length, how much of
+ * it lies before the landing (a slower car lands sooner), its radius and where across it the car lands.
+ */
+export const COVE_DROP = { cove: 130, speed: 60, flight: 75, turn: 12, bowl: 150, back: 45, radius: 24, seat: 0.45 } as const;
 
 export const RUN = {
   /** A chain that weaves a little. */
@@ -898,24 +930,31 @@ export const RUN = {
   }, 360 * hand),
 
   /**
-   * Off a ramp onto a wall that curves over into a roof, then down across the line onto its twin on
-   * the other side, set the opposite way: one curve throws the car onto the other.
+   * Off a ramp onto a cove (a wall that curls over into a roof), and from its end a fall across the
+   * line into a bowl, the cove turned over, on the other side: one curve drops the car into the
+   * other, set the opposite way. The fall alone takes the car there at any driving speed; the wheels
+   * have to be turned to the bowl on the way down, or the car comes down on its side and rolls out.
+   * The ring between the two stands on that fall. `rises` and `turns` shape the chain off the bowl.
    */
-  coveCross: (first: Side, len = 110): Run => (b, s) => {
+  coveDrop: (first: Side, rises: readonly number[] = [1, 1, 0, -1, -1], turns?: readonly number[]): Run => (b, s) => {
     const other: Side = first === 'right' ? 'left' : 'right';
+    const hand = first === 'right' ? 1 : -1;
     b.ramp(30);
     b.fly(56).ringArc(big(s));
     meet(b, first, 20);
     b.shift(0, -6);
-    b.cove(first, len).go(len, 0, 0, false);
-    // Back across the line and down: the second cove stands the other way, under where the first lets go.
-    meet(b, other, 40);
-    b.go(SPACE.before + 34, -12, 0, false).ring(big(s, 1.3), -0.2);
-    b.go(SPACE.before + 6, -6, 0, false);
-    b.cove(other, len).go(len, 0, 0, false);
-    meet(b, first, 20);
-    b.go(SPACE.after, -4).ring(big(s, 1.3));
-    chainOf(b, s, [1, 1, 0, -1, -1]);
+    b.cove(first, COVE_DROP.cove).go(COVE_DROP.cove, 0, 0, false);
+    // Onto the line the car is on as it leaves the cove (it rides the wall, not the middle), then along its fall.
+    b.shift(hand * (15 - REST) * Math.cos(0.15), (15 - REST) * Math.sin(0.15));
+    const fall = (d: number): number => 0.5 * FLIGHT.gravity * (d / COVE_DROP.speed) ** 2;
+    const half = COVE_DROP.flight / 2;
+    b.go(half, -fall(half), 0, false).ring(big(s, 1.4), -0.2);
+    b.go(half, fall(half) - fall(COVE_DROP.flight), 0, false);
+    meet(b, other, COVE_DROP.turn);
+    b.bowl(other, COVE_DROP.bowl, { back: COVE_DROP.back, radius: COVE_DROP.radius, seat: COVE_DROP.seat }).go(COVE_DROP.bowl - COVE_DROP.back, 0, 0, false);
+    meet(b, first, COVE_DROP.turn);
+    b.go(SPACE.after, 4).ring(big(s, 1.3));
+    chainOf(b, s, rises, turns);
   },
 
   /** Rings wound round the line, then a very large one to come out through. */

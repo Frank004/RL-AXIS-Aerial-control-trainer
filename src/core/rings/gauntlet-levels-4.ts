@@ -170,26 +170,6 @@ const curvePipe = (curveTurn: number, pipeTurn: number, rise: number): Run => lo
 }, curveTurn + pipeTurn);
 
 /**
- * Off a ramp onto a cove, then down and across onto its twin, set the opposite way: one curve throws
- * the car onto the other. The line bends `turn` degrees between the two.
- */
-const coveSwap = (first: Side, turn: number, gap: number, len = 130): Run => (b, s) => {
-  const other: Side = first === 'right' ? 'left' : 'right';
-  b.ramp(30);
-  b.fly(56).ringArc(big(s));
-  meet(b, first, 20);
-  b.shift(0, -6);
-  b.cove(first, len).go(len, 0, 0, false);
-  meet(b, other, turn);
-  b.go(gap, -12, 0, false).ring(big(s, 1.4), -0.15);
-  b.go(SPACE.before + 6, -6, 0, false);
-  b.cove(other, len).go(len, 0, 0, false);
-  meet(b, first, 14);
-  b.go(SPACE.after, -4).ring(big(s, 1.3));
-  chainOf(b, s, [1, 1, 0, -1, -1]);
-};
-
-/**
  * A wall that turns the car by `turn` degrees, a straight ramp to launch from as it lets go, a pad
  * under two hammers where the flight comes down, and a chain out.
  */
@@ -262,7 +242,7 @@ export const LEVELS_4: readonly LevelSpec[] = [
   },
   {
     en: 'Clockwork', es: 'Relojería',
-    runs: [windPipe(-84, -18, 3, [0, 2], { tail: [[-8, -14, -10], [-9, -10, -8]] }), hammerWeave(3, 1), clockTower(-80, 3.2), windPipe(360, 90, 4, [1, 3]), coveSwap('left', 14, 84)],
+    runs: [windPipe(-84, -18, 3, [0, 2], { tail: [[-8, -14, -10], [-9, -10, -8]] }), hammerWeave(3, 1), clockTower(-80, 3.2), windPipe(360, 90, 4, [1, 3]), RUN.coveDrop('left')],
     bars: [[5, 'h'], [20, 'v'], [21, 'h'], [22, 'v'], [37, 'h']],
   },
   {

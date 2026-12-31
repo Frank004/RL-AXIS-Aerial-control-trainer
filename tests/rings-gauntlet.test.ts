@@ -411,6 +411,45 @@ describe('Gauntlet: the twenty levels', () => {
     });
   });
 
+  it('drops the car from a cove into the bowl set the other way, by its fall alone', () => {
+    // A bowl is a cove turned over: its middle faces up. The cove before it in the level is the one that feeds it.
+    const isBowl = (s: Surface): boolean => s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) < 0.01 && s.e0[1] < -0.5;
+    const model = new RocketFlightModel();
+    let pairs = 0;
+    const worlds = new Set<number>();
+    for (const lvl of course) {
+      lvl.surfaces.forEach((bowl, i) => {
+        if (!isBowl(bowl) || bowl.kind !== 'arc') return;
+        const cove = lvl.surfaces[i - 1];
+        if (cove.kind !== 'arc') throw new Error(`level ${lvl.number}: no cove before the bowl`);
+        pairs++;
+        worlds.add(Math.floor((lvl.number - 1) / 5));
+        const toward: Vec3 = [bowl.origin[0] - cove.origin[0], 0, bowl.origin[2] - cove.origin[2]];
+        const f: Vec3 = dot3(cove.axis, toward) > 0 ? cove.axis : [-cove.axis[0], 0, -cove.axis[2]];
+        // On the cove's wall, a quarter of the way along it, as the level's line rides it.
+        const out: Vec3 = [cove.e0[0] * Math.cos(0.15), Math.sin(0.15), cove.e0[2] * Math.cos(0.15)];
+        const r = cove.radius - FLIGHT.carRestHeight;
+        for (const speed of [50, 60, 70]) {
+          const start: Vec3 = [cove.origin[0] - f[0] * cove.halfLen * 0.5 + out[0] * r, cove.origin[1] + out[1] * r, cove.origin[2] - f[2] * cove.halfLen * 0.5 + out[2] * r];
+          const st = makeFlightState(start, [f[0] * speed, 0, f[2] * speed], qFromUpForward([-out[0], -out[1], -out[2]], f), true);
+          st.contact = cove;
+          // The throttle on the cove, and then nothing: no stick, no boost, no jump.
+          let rode = 0, landed = false;
+          for (let t = 0; t < 120 * 6 && !landed; t++) {
+            model.step(st, st.grounded ? GAS : NEUTRAL, lvl.platforms, DT, lvl.surfaces);
+            if (st.grounded && st.contact === cove) rode++;
+            landed = st.grounded && st.contact === bowl;
+          }
+          expect(rode, `level ${lvl.number} at ${speed}: rides the cove`).toBeGreaterThan(60);
+          expect(landed, `level ${lvl.number} at ${speed}: comes down in the bowl`).toBe(true);
+        }
+      });
+    }
+    // In three of the four worlds, the last of them among these.
+    expect(pairs).toBeGreaterThanOrEqual(3);
+    expect(worlds.has(3)).toBe(true);
+  });
+
   it('hangs a panel under every roof, so the roof is the way through and not a thing to pass under', () => {
     for (const lvl of course) {
       for (const s of lvl.surfaces) {

@@ -99,26 +99,6 @@ const highCircle = (hand: 1 | -1): Run => looping((b, s) => {
   chainOf(b, s, [0, -1, -1]);
 }, 360 * hand);
 
-/**
- * Off a ramp onto a wall that curves over into a roof, out through a ring and across onto its twin
- * on the other side: one curve throws the car onto the other, set the opposite way.
- */
-const coveSwap = (first: Side, len = 90): Run => (b, s) => {
-  const other: Side = first === 'right' ? 'left' : 'right';
-  b.ramp(30);
-  b.fly(56).ringArc(big(s));
-  meet(b, first, 14);
-  b.shift(0, -6);
-  b.cove(first, len).go(len, 0, 0, false);
-  meet(b, other, 26);
-  b.go(76, -8, 0, false).ring(big(s, 1.3), -0.1);
-  b.go(48, -6, 0, false);
-  b.cove(other, len).go(len, 0, 0, false);
-  meet(b, first, 12);
-  b.go(SPACE.after, -4).ring(big(s, 1.3));
-  chainOf(b, s, [1, 1, 0, -1, -1]);
-};
-
 /** A ramp, a cove across the flight, a slope to come down on and straight on to a pad under a hammer; then away in a turn each way. */
 const coveHammer = (side: Side, len = 120): Run => (b, s) => {
   b.ramp(30);
@@ -218,7 +198,7 @@ const lastWalls = (first: Side): Run => (b, s) => {
 
 export const LEVELS_3: readonly LevelSpec[] = [
   { en: 'Corkscrew', es: 'Sacacorchos', runs: [RUN.corkscrew(), rampRoof(14), screwPipe(1), RUN.quarter(), coveHammer('left')], bars: [[13, 'v'], [28, 'h'], [38, 'v']] },
-  { en: 'Wall to Roof', es: 'Del Muro al Techo', runs: [shutters('right', 'left'), coveSwap('right'), highCircle(-1), roofHammers(44, 110), wallHammers('right')], bars: [[7, 'h'], [13, 'v'], [28, 'v'], [38, 'h']] },
+  { en: 'Wall to Roof', es: 'Del Muro al Techo', runs: [shutters('right', 'left'), RUN.coveDrop('right'), highCircle(-1), roofHammers(44, 110), wallHammers('right')], bars: [[7, 'h'], [13, 'v'], [28, 'v'], [38, 'h']] },
   { en: 'Double Ramp', es: 'Doble Rampa', runs: [RUN.pipe({ pitch: 14, fans: 2 }), rampsHammer, RUN.sChain(), RUN.pipe({ pitch: -16, fans: 2 }), RUN.wallRun('left', 25, 100)], bars: [[3, 'v'], [21, 'h'], [37, 'v']] },
   { en: 'Chains', es: 'Cadenas', runs: [hammerHops(-1), RUN.wallRun('right', 15, 130), looping(RUN.pipeBend(-90, { rise: -28, fans: 2 }), -90), RUN.steps([14, 10, 16]), RUN.rampCove('left', 100)], bars: [[13, 'v'], [23, 'h'], [30, 'v'], [36, 'h']] },
   { en: 'Column', es: 'Columna', runs: [RUN.sChain(), RUN.column(), RUN.pipe({ pitch: -16, fans: 2 }), roofHammers(38, 150), lastWalls('left')], bars: [[6, 'h'], [13, 'v'], [22, 'h'], [38, 'v']] },
