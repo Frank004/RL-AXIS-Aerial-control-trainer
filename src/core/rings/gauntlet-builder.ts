@@ -505,10 +505,11 @@ export class LevelBuilder {
   /** A rotor at `c` turning about `axis`: one bar across (`bars` 1) or a cross of two. `up` is square to the axis. */
   private fan(c: Vec3, axis: Vec3, up: Vec3, radius: number, rate: number, phase: number, bars: 1 | 2): void {
     const motion = { kind: 'spin' as const, pivot: c, axis, amount: rate, phase };
+    // `up` x `side` = `axis`.
     const side = cross3(axis, up);
     // Frames that turn the usual way (u x v = n), so each bar is drawn where the car hits it.
-    this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: up, v: [-side[0], -side[1], -side[2]], n: axis, half: [radius, 0.7, 0.6], motion });
-    if (bars === 2) this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: side, v: up, n: axis, half: [radius, 0.7, 0.6], motion });
+    this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: up, v: side, n: axis, half: [radius, 0.7, 0.6], motion });
+    if (bars === 2) this.hazards.push({ role: 'rotor', shape: 'box', center: c, u: side, v: [-up[0], -up[1], -up[2]], n: axis, half: [radius, 0.7, 0.6], motion });
   }
 
   /** A hammer on its handle, swinging across the line `fwd` ahead of the cursor from a pivot overhead. */

@@ -67,8 +67,8 @@ function composed(number: number) {
     spec.runs.forEach((run, i) => {
       const m = measure(run, s);
       // A run's own circle or hairpin is kept: only the rest of its turning is made up to the level's sweep.
-      b.steer = (sweeps[i] * amp * (run.sweep ?? 1) - (m.turn - (run.loop ?? 0))) / m.free;
-      b.climb = (rises[i] * amp) / m.free;
+      b.steer = (sweeps[i % sweeps.length] * amp * (run.sweep ?? 1) - (m.turn - (run.loop ?? 0))) / m.free;
+      b.climb = (rises[i % rises.length] * amp) / m.free;
       run(b, s);
       b.steer = 0;
       b.climb = 0;
