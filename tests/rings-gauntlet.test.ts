@@ -383,6 +383,34 @@ describe('Gauntlet: the twenty levels', () => {
     }
   });
 
+  /**
+   * A level's platforms, by kind: what the car drives on along the way. They are the path, not obstacles:
+   * a panel is not one, nor is the flat run-in of a ramp, and a bent pipe is the one pipe it is.
+   */
+  const platformsOf = (lvl: { surfaces: readonly Surface[] }): Map<string, number> => {
+    const kinds = new Map<string, number>();
+    const add = (k: string, n = 1) => kinds.set(k, (kinds.get(k) ?? 0) + n);
+    if (pipesOf(lvl).length) add('pipe', pipesOf(lvl).length);
+    for (const s of lvl.surfaces) {
+      if (s.role === 'ramp') add('launch ramp');
+      else if (s.role === 'wall') add('wall');
+      else if (s.role === 'ceiling') add('roof');
+      else if (s.kind === 'quad' && s.role === 'floor' && s.n[1] < 0.995) add('slope');
+      else if (s.kind === 'arc' && s.role === 'curve') add(Math.abs(s.axis[1]) > 0.99 ? 'turning wall' : 'cove or arch');
+    }
+    return kinds;
+  };
+
+  it('gives every level a fair number of platforms of several kinds: they are what this map adds, and they are the path', () => {
+    course.forEach((lvl, i) => {
+      const kinds = platformsOf(lvl);
+      const total = [...kinds.values()].reduce((n, k) => n + k, 0);
+      // Six and more in the first two worlds, eight and more after them, of four kinds and more in every level.
+      expect(total, `L${lvl.number} platforms: ${[...kinds].map(([k, n]) => `${n} ${k}`).join(', ')}`).toBeGreaterThanOrEqual(i < 10 ? 6 : 8);
+      expect(kinds.size, `L${lvl.number} kinds of platform: ${[...kinds.keys()].join(', ')}`).toBeGreaterThanOrEqual(4);
+    });
+  });
+
   it('hangs a panel under every roof, so the roof is the way through and not a thing to pass under', () => {
     for (const lvl of course) {
       for (const s of lvl.surfaces) {
