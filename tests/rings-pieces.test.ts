@@ -91,6 +91,36 @@ describe('Hazards as drawn: red wound with white, one mesh each', () => {
     }
   });
 
+  it('draws a level\'s slabs as three objects and its panels as three, however many of each it has', () => {
+    for (const n of [1, 12, 16]) {
+      const lvl = level(n);
+      const group = new THREE.Group();
+      buildCoursePieces(lvl, group);
+      const pipes = new Set<number>();
+      let slabs = 0, panels = 0;
+      lvl.surfaces.forEach((s, i) => {
+        if (s.kind === 'arc' && s.sweep >= Math.PI * 2 - 1e-6) pipes.add(i);
+        else if (s.kind === 'quad' && !s.drivable) panels++;
+        else slabs++;
+      });
+      expect(slabs, `L${n}`).toBeGreaterThan(5);
+      // Everything that is not a hazard: one group for the slabs, one for the panels, one for each pipe (levels 1, 12 and 16 stand in one world each).
+      const groups = group.children.filter((o) => !(o instanceof THREE.Mesh));
+      const threes = groups.filter((g) => g.children.length === 3);
+      expect(threes.length, `L${n}`).toBe(groups.length);
+      const drawn = (kind: 'top' | 'panel') => groups.filter((g) => {
+        const first = g.children[0] as THREE.Mesh;
+        const tris = first.geometry.attributes.position.count / (first.geometry.index ? 1 : 3);
+        return kind === 'panel' ? first.geometry.index !== null && g.children[1] instanceof THREE.LineSegments : first.geometry.index === null && tris > 0 && g.children[1] instanceof THREE.Mesh && g.children[2] instanceof THREE.LineSegments;
+      });
+      expect(drawn('top').length, `L${n} slab groups`).toBe(1);
+      expect(drawn('panel').length, `L${n} panel groups`).toBe(panels ? 1 : 0);
+      // The slabs' driven faces are all there: a flat slab's is two triangles, a curved one's more.
+      const faces = drawn('top')[0].children[0] as THREE.Mesh;
+      expect(faces.geometry.attributes.position.count / 3, `L${n}`).toBeGreaterThanOrEqual(slabs * 2);
+    }
+  });
+
   it('winds the stripes as wide on a long bar as on a short one', () => {
     const { meshes } = built(19);
     const hazards = level(19).hazards;

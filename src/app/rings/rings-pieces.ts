@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
-import { SURFACE, type ArcSurface, type Surface } from '../../core/rings/surfaces.ts';
+import { SURFACE, type ArcSurface, type QuadSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
 import { worldAt, type PiecePalette } from './gauntlet-worlds.ts';
 
@@ -41,10 +41,6 @@ function orient(obj: THREE.Object3D, x: readonly number[], y: readonly number[],
   obj.quaternion.setFromRotationMatrix(basis);
 }
 
-function edgesOf(geometry: THREE.BufferGeometry, color: number): THREE.LineSegments {
-  return new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 30), new THREE.LineBasicMaterial({ color }));
-}
-
 /** A flat arrow in the X-Y plane pointing along +Y, one unit long. */
 function arrowGeometry(): THREE.ShapeGeometry {
   const s = new THREE.Shape();
@@ -60,40 +56,40 @@ function arrowGeometry(): THREE.ShapeGeometry {
 }
 
 /** The materials of one world's pieces. */
-interface PieceMats { top: THREE.Material; side: THREE.Material; panel: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
+interface PieceMats { top: THREE.Material; side: THREE.Material; rim: THREE.Material; panel: THREE.Material; panelRim: THREE.Material; arrow: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
 
-function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
-  const g = new THREE.Group();
+/** The part of `geo` that is in the given groups, as a geometry of its own. `geo` has no index. */
+function partOf(geo: THREE.BufferGeometry, groups: readonly number[]): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const from = geo.getAttribute(name), size = from.itemSize;
+    const values: number[] = [];
+    for (const k of groups) {
+      const g = geo.groups[k];
+      for (let i = g.start * size; i < (g.start + g.count) * size; i++) values.push(from.array[i]);
+    }
+    out.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+  }
+  return out;
+}
+
+/** A slab where it stands in the level, in the three parts it is drawn in: the face that is driven on, the rest of it, and its rim. */
+function slabParts(s: Surface): { top: THREE.BufferGeometry; side: THREE.BufferGeometry; rim: THREE.BufferGeometry } {
+  const place = new THREE.Matrix4();
+  let solid: THREE.BufferGeometry, top: number[], side: number[];
   if (s.kind === 'quad') {
     // Local X along the length, Y along the width, Z out of the driven face; the slab lies behind it.
-    const geo = new THREE.BoxGeometry(s.halfU * 2, s.halfV * 2, SURFACE.thickness);
+    solid = new THREE.BoxGeometry(s.halfU * 2, s.halfV * 2, SURFACE.thickness).toNonIndexed();
+    solid.translate(0, 0, -SURFACE.thickness / 2);
     // A box's faces come in the order +X, -X, +Y, -Y, +Z, -Z: the driven face is +Z.
-    const mesh = new THREE.Mesh(geo, s.drivable ? [m.side, m.side, m.side, m.side, m.top, m.side] : m.panel);
-    mesh.position.z = -SURFACE.thickness / 2;
-    const rim = edgesOf(geo, s.drivable ? m.pal.trim : m.pal.arrow);
-    rim.position.z = -SURFACE.thickness / 2;
-    g.add(mesh, rim);
-    if (s.arrow) {
-      const size = Math.min(s.halfU, s.halfV) * 1.5;
-      const arrow = new THREE.Mesh(arrowGeometry(), new THREE.MeshBasicMaterial({ color: m.pal.arrow, side: THREE.DoubleSide }));
-      arrow.scale.set(size, size, 1);
-      // The arrow's direction in the panel's own frame.
-      const ax = s.arrow[0] * s.u[0] + s.arrow[1] * s.u[1] + s.arrow[2] * s.u[2];
-      const ay = s.arrow[0] * s.v[0] + s.arrow[1] * s.v[1] + s.arrow[2] * s.v[2];
-      arrow.rotation.z = Math.atan2(-ax, ay);
-      arrow.position.z = 0.06;
-      g.add(arrow);
-    }
-    g.position.set(s.center[0], s.center[1], s.center[2]);
-    orient(g, s.u, s.v, s.n);
-    return g;
-  }
-  // An arc: a strip of a cylinder, its inside the driven face. Local Y is the axis, angle 0 on local Z turning toward local X.
-  // (A whole tube is not built here: a pipe's lengths are drawn together, see `buildPipe`.)
-  const segs = Math.max(8, Math.ceil((s.sweep / (Math.PI * 2)) * 48));
-  {
+    top = [4];
+    side = [0, 1, 2, 3, 5];
+    place.makeBasis(vx.set(s.u[0], s.u[1], s.u[2]), vy.set(s.v[0], s.v[1], s.v[2]), vz.set(s.n[0], s.n[1], s.n[2])).setPosition(s.center[0], s.center[1], s.center[2]);
+  } else {
+    // An arc: a strip of a cylinder, its inside the driven face. Local Y is the axis, angle 0 on local Z turning toward local X.
     // A curved slab, closed on every side like the flat ones: the ring sector between the driven
     // face and the back of the slab, drawn in the plane across the axis and pushed along it.
+    const segs = Math.max(8, Math.ceil((s.sweep / (Math.PI * 2)) * 48));
     const sector = new THREE.Shape();
     const rIn = s.radius, rOut = s.radius + SURFACE.thickness;
     for (let k = 0; k <= segs; k++) {
@@ -106,16 +102,40 @@ function buildSurface(s: Surface, m: PieceMats): THREE.Object3D {
       sector.lineTo(Math.sin(a) * rOut, Math.cos(a) * rOut);
     }
     sector.closePath();
-    const solid = new THREE.ExtrudeGeometry(sector, { depth: s.halfLen * 2, bevelEnabled: false, curveSegments: 1 });
+    solid = new THREE.ExtrudeGeometry(sector, { depth: s.halfLen * 2, bevelEnabled: false, curveSegments: 1 });
     // The shape's plane becomes local X-Z and its depth runs along local Y, centred on the origin.
     solid.rotateX(Math.PI / 2);
     solid.translate(0, s.halfLen, 0);
     // An extruded shape has two groups: its two flat ends, then everything round them.
-    g.add(new THREE.Mesh(solid, [m.side, m.top]), edgesOf(solid, m.pal.trim));
+    top = [1];
+    side = [0];
+    // Angle 0 is local +Z and grows toward local +X: local Z = e0, local X = axis x e0, local Y = axis.
+    const e1 = e1Of(s);
+    place.makeBasis(vx.set(e1[0], e1[1], e1[2]), vy.set(s.axis[0], s.axis[1], s.axis[2]), vz.set(s.e0[0], s.e0[1], s.e0[2])).setPosition(s.origin[0], s.origin[1], s.origin[2]);
   }
-  g.position.set(s.origin[0], s.origin[1], s.origin[2]);
-  // CylinderGeometry's angle 0 is local +Z and grows toward local +X: local Z = e0, local X = axis × e0, local Y = axis.
-  orient(g, e1Of(s), s.axis, s.e0);
+  return {
+    rim: new THREE.EdgesGeometry(solid, 30).applyMatrix4(place),
+    top: partOf(solid, top).applyMatrix4(place),
+    side: partOf(solid, side).applyMatrix4(place),
+  };
+}
+
+/**
+ * The slabs of a level that stand in one world (pads' ramps, slopes, walls, roofs, turning walls,
+ * coves), drawn as three objects however many there are: the faces that are driven on, the rest of
+ * each slab, and the rims. Each slab alone would be several: a mesh is drawn once for every
+ * material it wears, and a flat slab wears one on each of its six faces.
+ * (A whole tube is not built here: a pipe's lengths are drawn together, see `buildPipe`. Nor is a
+ * panel: see `buildPanels`.)
+ */
+function buildSlabs(slabs: readonly Surface[], m: PieceMats): THREE.Object3D {
+  const parts = slabs.map(slabParts);
+  const g = new THREE.Group();
+  g.add(
+    new THREE.Mesh(mergeGeometries(parts.map((q) => q.top), false), m.top),
+    new THREE.Mesh(mergeGeometries(parts.map((q) => q.side), false), m.side),
+    new THREE.LineSegments(mergeGeometries(parts.map((q) => q.rim), false), m.rim),
+  );
   return g;
 }
 
@@ -125,6 +145,41 @@ function e1Of(s: ArcSurface): [number, number, number] {
     s.axis[2] * s.e0[0] - s.axis[0] * s.e0[2],
     s.axis[0] * s.e0[1] - s.axis[1] * s.e0[0],
   ];
+}
+
+const isPanel = (s: Surface): s is QuadSurface & { drivable: false } => s.kind === 'quad' && !s.drivable;
+
+/**
+ * The panels of a level that stand in one world, drawn as three objects however many there are:
+ * their slabs, their rims and their arrows. A level has more of them the further on it is, and
+ * each one alone would be three objects.
+ */
+function buildPanels(panels: readonly QuadSurface[], m: PieceMats): THREE.Object3D {
+  const slabs: THREE.BufferGeometry[] = [], rims: THREE.BufferGeometry[] = [], arrows: THREE.BufferGeometry[] = [];
+  const place = new THREE.Matrix4();
+  for (const s of panels) {
+    // Local X along the length, Y along the width, Z out of the face the car comes at; the slab lies behind it.
+    place.makeBasis(vx.set(s.u[0], s.u[1], s.u[2]), vy.set(s.v[0], s.v[1], s.v[2]), vz.set(s.n[0], s.n[1], s.n[2])).setPosition(s.center[0], s.center[1], s.center[2]);
+    const slab = new THREE.BoxGeometry(s.halfU * 2, s.halfV * 2, SURFACE.thickness);
+    slab.translate(0, 0, -SURFACE.thickness / 2);
+    rims.push(new THREE.EdgesGeometry(slab, 30).applyMatrix4(place));
+    slabs.push(slab.applyMatrix4(place));
+    if (s.arrow) {
+      const size = Math.min(s.halfU, s.halfV) * 1.5;
+      // The arrow's direction in the panel's own frame.
+      const ax = s.arrow[0] * s.u[0] + s.arrow[1] * s.u[1] + s.arrow[2] * s.u[2];
+      const ay = s.arrow[0] * s.v[0] + s.arrow[1] * s.v[1] + s.arrow[2] * s.v[2];
+      const arrow = arrowGeometry();
+      arrow.scale(size, size, 1);
+      arrow.rotateZ(Math.atan2(-ax, ay));
+      arrow.translate(0, 0, 0.06);
+      arrows.push(arrow.applyMatrix4(place));
+    }
+  }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeGeometries(slabs, false), m.panel), new THREE.LineSegments(mergeGeometries(rims, false), m.panelRim));
+  if (arrows.length) g.add(new THREE.Mesh(mergeGeometries(arrows, false), m.arrow));
+  return g;
 }
 
 const isTube = (s: Surface): s is ArcSurface => s.kind === 'arc' && s.sweep >= Math.PI * 2 - 1e-6;
@@ -297,7 +352,10 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
         pal,
         top: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.35, metalness: 0.05 }),
         side: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.75, metalness: 0.05 }),
+        rim: new THREE.LineBasicMaterial({ color: pal.trim }),
         panel: new THREE.MeshStandardMaterial({ color: pal.panel, roughness: 0.85, metalness: 0.05 }),
+        panelRim: new THREE.LineBasicMaterial({ color: pal.arrow }),
+        arrow: new THREE.MeshBasicMaterial({ color: pal.arrow, side: THREE.DoubleSide }),
         shell: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.5, metalness: 0.05, side: THREE.BackSide, transparent: true, opacity: 0.4, depthWrite: false }),
         shellBack: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.2, depthWrite: false }),
         hoop: new THREE.MeshBasicMaterial({ color: pal.trim }),
@@ -321,14 +379,28 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     });
     return best / Math.max(1, level.rings.length - 1);
   };
+  // The slabs and the panels, world by world (a level that crosses from one world to the next has some in each).
+  const slabs = new Map<PieceMats, Surface[]>();
+  const panels = new Map<PieceMats, QuadSurface[]>();
   for (let i = 0; i < level.surfaces.length; i++) {
     const s = level.surfaces[i];
-    if (!isTube(s)) { target.add(buildSurface(s, matsAt(progressOf(s)))); continue; }
+    if (isPanel(s)) {
+      const m = matsAt(progressOf(s));
+      panels.set(m, [...(panels.get(m) ?? []), s]);
+      continue;
+    }
+    if (!isTube(s)) {
+      const m = matsAt(progressOf(s));
+      slabs.set(m, [...(slabs.get(m) ?? []), s]);
+      continue;
+    }
     // The lengths of one pipe follow one another in the list, each beginning where the one before ends: they are drawn together.
     const tubes = [s];
     for (let next = level.surfaces[i + 1]; next && isTube(next) && meets(tubes[tubes.length - 1], next); next = level.surfaces[i + 1]) { tubes.push(next); i++; }
     target.add(buildPipe(tubes, matsAt(progressOf(tubes[tubes.length >> 1]))));
   }
+  for (const [m, list] of slabs) target.add(buildSlabs(list, m));
+  for (const [m, list] of panels) target.add(buildPanels(list, m));
 
   const moving: { hazard: Hazard; obj: THREE.Object3D }[] = [];
   for (const h of level.hazards) {
