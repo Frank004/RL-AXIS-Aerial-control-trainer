@@ -494,12 +494,16 @@ describe('Gauntlet: the twenty levels', () => {
     return [];
   });
 
-  it('stands a panel out from the face of some walls and turning walls, so the piece is the way on and not a thing to fly past', () => {
-    const perWorld = [0, 0, 0, 0];
+  it('stands a panel out from the face of every wall and turning wall, so the piece is the way on and not a thing to fly past', () => {
+    let walls = 0;
     for (const lvl of course) {
       const line = gauntletLine(lvl.number);
+      // Every one of them, in every level: a wall to ride with no panel beside it is a wall to fly past.
+      const hosts = lvl.surfaces.filter((h) => h.role === 'wall' || (h.kind === 'arc' && h.role === 'curve' && Math.abs(h.axis[1]) > 0.99));
+      const shut = new Set(wallPanels(lvl).map((w) => w.host));
+      for (const h of hosts) expect(shut.has(h), `L${lvl.number} ${h.role} #${lvl.surfaces.indexOf(h)}`).toBe(true);
+      walls += hosts.length;
       for (const { panel, host, slot } of wallPanels(lvl)) {
-        perWorld[Math.floor((lvl.number - 1) / 5)]++;
         const tag = `L${lvl.number} ${host.role}`;
         // The slot between the face and the panel's near edge: room for a car on its wheels, and no more.
         expect(slot, tag).toBeGreaterThan(5);
@@ -535,9 +539,7 @@ describe('Gauntlet: the twenty levels', () => {
         expect(intoPanel || sampleSurface(host, way!.p).d < slot + 0.5, tag).toBe(true);
       }
     }
-    // Some in every world, and no fewer world by world.
-    expect(perWorld[0]).toBeGreaterThan(0);
-    for (let w = 1; w < 4; w++) expect(perWorld[w], `world ${w + 1}`).toBeGreaterThanOrEqual(perWorld[w - 1]);
+    expect(walls).toBeGreaterThan(40);
   });
 
   it('bars more rings as the course goes on, in open air and no smaller than a gate', () => {

@@ -273,9 +273,9 @@ export class LevelBuilder {
       u: this.f, v: cross3(n, this.f), n,
       halfU: len / 2, halfV: (o.height ?? PIECE.wallHeight) / 2,
     });
-    // `block` stands a panel out from the wall's face, across the air beside it: the way on is the slot
-    // between the two, wheels on the wall, and not the flight past it.
-    if (o.block) this.hang(this.at(start + len * PIECE.wallBlockAt, s * offset), cross3(n, this.f), n, (o.height ?? PIECE.wallHeight) / 2);
+    // A panel stands out from the wall's face, across the air beside it: the way on is the slot between
+    // the two, wheels on the wall, and not the flight past it. Every wall has one; `block: false` leaves it off.
+    if (o.block !== false) this.hang(this.at(start + len * PIECE.wallBlockAt, s * offset), cross3(n, this.f), n, (o.height ?? PIECE.wallHeight) / 2);
     this.line.push(this.at(start + len * 0.45, s * (offset - REST * Math.cos(lean)), REST * Math.sin(lean)), this.at(start + len * 0.85, s * (offset - REST * Math.cos(lean)), REST * Math.sin(lean)));
     return this;
   }
@@ -374,9 +374,10 @@ export class LevelBuilder {
     });
     const onArc = (a: number, r: number): Vec3 => addScaled3(addScaled3(c, e0, Math.cos(a) * r), f, Math.sin(a) * r);
     this.line.push(onArc(attack + (sweep - attack) * 0.3, radius - REST));
-    if (o.block) {
+    if (o.block !== false) {
       // A panel standing in from the wall's face, across the inside of the turn: the way round is the slot
       // between the two, wheels on the wall, and not the cut across the corner. The line is pinned to the wall there.
+      // Every turning wall has one; `block: false` leaves it off.
       const a = attack + (sweep - attack) * PIECE.wallBlockAt;
       const out: Vec3 = addScaled3([e0[0] * Math.cos(a), 0, e0[2] * Math.cos(a)], f, Math.sin(a));
       const along: Vec3 = addScaled3([-e0[0] * Math.sin(a), 0, -e0[2] * Math.sin(a)], f, Math.cos(a));
@@ -872,11 +873,11 @@ export const RUN = {
     b.fly(56).ringArc(big(s));
     b.fly(20);
     meet(b, first);
-    b.wall(first, len, { lean, height: 40, block: true }).go(len, 0, 0, false);
+    b.wall(first, len, { lean, height: 40 }).go(len, 0, 0, false);
     b.go(60).ring(big(s, 1.3));
     meet(b, other);
     b.go(SPACE.before);
-    b.wall(other, len, { lean, height: 40, block: true }).go(len, 0, 0, false);
+    b.wall(other, len, { lean, height: 40 }).go(len, 0, 0, false);
     b.go(SPACE.before + 30, -19);
     b.slope(56, -16);
     b.go(SPACE.before + 20, -6).ring(s, -0.15);

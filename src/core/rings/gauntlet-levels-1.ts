@@ -128,12 +128,12 @@ const diveUnder: Run = (b, s) => {
  * Off a ramp onto a leaning wall that stands across the flight, and off it into a chain that rises
  * and falls and swings from side to side: `rises` and `turns` shape that chain.
  */
-const rampWall = (side: Side, rises: readonly number[], turns: readonly number[], block = false): Run => (b, s) => {
+const rampWall = (side: Side, rises: readonly number[], turns: readonly number[]): Run => (b, s) => {
   b.ramp(30);
   b.fly(56).ringArc(big(s));
   b.fly(20);
   meet(b, side);
-  b.wall(side, 120, { lean: 10, height: 40, block }).go(120, 0, 0, false);
+  b.wall(side, 120, { lean: 10, height: 40 }).go(120, 0, 0, false);
   b.go(SPACE.after).ring(big(s, 1.3));
   chainOf(b, s, rises, turns);
 };
@@ -249,7 +249,7 @@ const panels: Run = (b, s) => {
  */
 const horseshoe: Run = looping((b, s) => {
   chainOf(b, s, [1, 1]);
-  b.go(SPACE.before + 14, 0, 0, false).curve(130, { radius: 52, height: 34, block: true });
+  b.go(SPACE.before + 14, 0, 0, false).curve(130, { radius: 52, height: 34 });
   b.go(70, 12, 0, false).ring(big(s, 1.2), 0.15);
   b.go(G, 14, 0, false).ring(s, 0.1);
   b.go(G, 4, 0, false).ring(s);
@@ -275,7 +275,7 @@ const firstRoof: Run = (b, s) => {
 export const LEVELS_1: readonly LevelSpec[] = [
   { en: 'First Contact', es: 'Primer Contacto', runs: [RUN.bank(-1), rampTurn(-45), wallLand('right'), hammerSlopes(1), wallCrest('left')], bars: [[3, 'v']] },
   { en: 'Rise and Fall', es: 'Sube y Baja', runs: [climbTurns, slopeTurn, pipeLand, diveUnder, rampWall('right', [6, 10, -4, -10, -8, -4], [-10, -10, 0, 12, 12, 0])], bars: [[5, 'h'], [37, 'v']] },
-  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [swingOut, catchHammer, divePipe, swingBack, rampWall('left', [8, 10, -6, -12, -6, 2], [10, 10, -4, -12, -12, 0], true)], bars: [[5, 'h'], [37, 'v']] },
+  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [swingOut, catchHammer, divePipe, swingBack, rampWall('left', [8, 10, -6, -12, -6, 2], [10, 10, -4, -12, -12, 0])], bars: [[5, 'h'], [37, 'v']] },
   { en: 'Horseshoe', es: 'Herradura', runs: [panels, curveCrest(-45), coveHammer('left'), horseshoe, RUN.plunge()], bars: [[1, 'v'], [13, 'v'], [38, 'h']] },
   { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [curveCrest(-60, [10, 10, -10, -13], [14, 15, 14, -6]), wallSwap('left'), bentFan(80), firstRoof, RUN.sChain()], bars: [[6, 'h'], [13, 'v'], [29, 'h']] },
 ];

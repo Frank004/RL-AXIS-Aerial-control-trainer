@@ -89,10 +89,10 @@ const screwPipe = (hand: 1 | -1): Run => looping((b, s) => {
 /** A circle of two turning walls, a half turn each, climbing between them so that the second half passes a storey over the first. */
 const highCircle = (hand: 1 | -1): Run => looping((b, s) => {
   b.go(G).ring(s);
-  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 56, height: 34, block: true });
+  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 56, height: 34 });
   b.go(70, 22, 0, false).ring(big(s, 1.2), 0.2);
   b.go(G, 22, 0, false).ring(s, 0.2);
-  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 56, height: 34, block: true });
+  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 56, height: 34 });
   b.go(70, 14, 0, false).ring(big(s, 1.2), 0.1);
   // Out over the first wall, well above it, before the level's own sweep takes the line again.
   b.go(G, 4, 0, false).ring(s);

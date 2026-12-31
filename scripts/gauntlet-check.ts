@@ -137,6 +137,16 @@ for (const lvl of getRingsCourse('gauntlet')) {
     });
     if (!has) bad.push(`a ${s.role === 'ceiling' ? 'ceiling' : 'arch'} with no panel under it (pass block: true)`);
   }
+  // Every wall and every turning wall has its panel: its near edge stands a slot off the face.
+  for (const h of lvl.surfaces) {
+    if (!(h.role === 'wall' || (h.kind === 'arc' && h.role === 'curve' && Math.abs(h.axis[1]) > 0.99))) continue;
+    const has = lvl.surfaces.some((q) => {
+      if (q.kind !== 'quad' || q.role !== 'panel' || !q.arrow) return false;
+      const at = sampleSurface(h, [q.center[0] + q.arrow[0] * q.halfV, q.center[1] + q.arrow[1] * q.halfV, q.center[2] + q.arrow[2] * q.halfV]);
+      return at.edge < 1 && at.d > 0 && at.d < 14;
+    });
+    if (!has) bad.push(`a ${h.role === 'wall' ? 'wall' : 'turning wall'} with no panel beside it (block: false leaves it off)`);
+  }
   // The written line: inside the leash, clear of every slab, through every ring.
   const line = gauntletLine(lvl.number);
   let ring = 0;

@@ -63,10 +63,10 @@ const TOWER = { rises: [18, 46], over: 34 } as const;
  */
 const roundabout = (hand: 1 | -1): Run => looping((b, s) => {
   chainOf(b, s, [1]);
-  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 60, height: 34, block: true });
+  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 60, height: 34 });
   b.go(90, 15, 0, false).ring(big(s, 1.5), 0.12);
   b.go(G, 17, 0, false).ring(big(s), 0.14);
-  b.go(SPACE.before + 14, 2, 0, false).curve(180 * hand, { radius: 60, height: 34, block: true });
+  b.go(SPACE.before + 14, 2, 0, false).curve(180 * hand, { radius: 60, height: 34 });
   b.go(90, 12, 0, false).ring(big(s, 1.5), 0.1);
   chainOf(b, s, [10, 8, -12, -14], [14 * hand, 16 * hand, -16 * hand, -16 * hand]);
 }, 358 * hand);
@@ -196,7 +196,7 @@ const curvePipe = (curveTurn: number, pipeTurn: number, rise: number): Run => lo
  */
 const clockTower = (turn: number, periodSec: number): Run => looping((b, s) => {
   chainOf(b, s, [3, 4]);
-  b.go(SPACE.before + 14).curve(turn, { radius: 100, height: 34, block: true });
+  b.go(SPACE.before + 14).curve(turn, { radius: 100, height: 34 });
   b.go(76, -20).ring(big(s, 1.5), -0.2);
   b.go(SPACE.before + 10, -4);
   b.slope(44, 16);
@@ -214,7 +214,7 @@ const wallForge = (side: Side, periodSec: number): Run => gentle((b, s) => {
   b.fly(56).ringArc(big(s));
   b.fly(20);
   meet(b, side);
-  b.wall(side, 110, { lean: 35, height: 40, block: true }).go(110, 0, 0, false);
+  b.wall(side, 110, { lean: 35, height: 40 }).go(110, 0, 0, false);
   b.go(SPACE.before + 30, -19);
   b.slope(56, -16);
   b.go(SPACE.before + 20, -6).ring(big(s, 1.5), -0.15);
@@ -234,11 +234,11 @@ const wallSwing = (first: Side): Run => looping((b, s) => {
   b.fly(56).ringArc(big(s));
   b.fly(20);
   meet(b, first);
-  b.wall(first, 80, { lean: 35, height: 40, block: true }).go(80, 0, 0, false);
+  b.wall(first, 80, { lean: 35, height: 40 }).go(80, 0, 0, false);
   b.go(60).ring(big(s, 1.3));
   meet(b, other);
   b.go(SPACE.before);
-  b.wall(other, 80, { lean: 35, height: 40, block: true }).go(80, 0, 0, false);
+  b.wall(other, 80, { lean: 35, height: 40 }).go(80, 0, 0, false);
   b.go(SPACE.before + 30, -19);
   b.slope(56, -16);
   b.go(SPACE.before + 20, -6).ring(s, -0.15);
