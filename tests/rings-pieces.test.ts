@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildCoursePieces } from '../src/app/rings/rings-pieces.ts';
 import { getRingsCourse } from '../src/core/rings/index.ts';
 import { hazardPose, type Hazard } from '../src/core/rings/hazards.ts';
+import type { Surface } from '../src/core/rings/surfaces.ts';
 
 // Three.js builds its objects without a renderer, so what a level's hazards are drawn with can be
 // checked here: one mesh a hazard, one material for all of them, and a shape that is the one the
@@ -67,6 +68,27 @@ describe('Hazards as drawn: red wound with white, one mesh each', () => {
     buildCoursePieces({ ...level(1), hazards: [] }, group);
     expect(group.children.length).toBeGreaterThan(0);
     expect(group.children.filter((o) => o instanceof THREE.Mesh && !!(o.material as THREE.MeshStandardMaterial).map)).toHaveLength(0);
+  });
+
+  it('draws the lengths of one pipe together, and two pipes apart', () => {
+    const tube = (z: number, halfLen: number, axis: [number, number, number] = [0, 0, 1]): Surface =>
+      ({ kind: 'arc', role: 'tube', drivable: true, origin: [0, 60, z], axis, e0: [0, 1, 0], radius: 15, sweep: Math.PI * 2, halfLen });
+    const drawn = (surfaces: Surface[]) => {
+      const g = new THREE.Group();
+      buildCoursePieces({ ...level(1), surfaces, hazards: [] }, g);
+      return g.children;
+    };
+    // Two lengths end to end are one pipe: its inside, its outside and its hoops, three meshes in all.
+    const one = drawn([tube(0, 20), tube(40, 20)]);
+    expect(one.length).toBe(1);
+    expect(one[0].children.length).toBe(3);
+    // Two tubes that follow one another in the list but stand apart are two pipes, each with its own ends.
+    const two = drawn([tube(0, 20), tube(400, 20)]);
+    expect(two.length).toBe(2);
+    for (const pipe of two) {
+      const box = new THREE.Box3().setFromObject(pipe);
+      expect(box.max.z - box.min.z).toBeLessThan(41);
+    }
   });
 
   it('winds the stripes as wide on a long bar as on a short one', () => {

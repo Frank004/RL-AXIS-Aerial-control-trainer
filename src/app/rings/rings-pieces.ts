@@ -128,6 +128,13 @@ function e1Of(s: ArcSurface): [number, number, number] {
 }
 
 const isTube = (s: Surface): s is ArcSurface => s.kind === 'arc' && s.sweep >= Math.PI * 2 - 1e-6;
+/** Whether tube `b` begins where tube `a` ends: two lengths of one pipe, not two pipes. */
+const meets = (a: ArcSurface, b: ArcSurface): boolean =>
+  Math.hypot(
+    a.origin[0] + a.axis[0] * a.halfLen - (b.origin[0] - b.axis[0] * b.halfLen),
+    a.origin[1] + a.axis[1] * a.halfLen - (b.origin[1] - b.axis[1] * b.halfLen),
+    a.origin[2] + a.axis[2] * a.halfLen - (b.origin[2] - b.axis[2] * b.halfLen),
+  ) < 1 && Math.abs(a.radius - b.radius) < 1e-6;
 
 /**
  * A pipe: one length of tube, or the many short ones a bent pipe is made of, drawn as three meshes
@@ -317,9 +324,9 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
   for (let i = 0; i < level.surfaces.length; i++) {
     const s = level.surfaces[i];
     if (!isTube(s)) { target.add(buildSurface(s, matsAt(progressOf(s)))); continue; }
-    // The lengths of one pipe follow one another in the list: they are drawn together.
+    // The lengths of one pipe follow one another in the list, each beginning where the one before ends: they are drawn together.
     const tubes = [s];
-    while (i + 1 < level.surfaces.length && isTube(level.surfaces[i + 1])) tubes.push(level.surfaces[++i] as ArcSurface);
+    for (let next = level.surfaces[i + 1]; next && isTube(next) && meets(tubes[tubes.length - 1], next); next = level.surfaces[i + 1]) { tubes.push(next); i++; }
     target.add(buildPipe(tubes, matsAt(progressOf(tubes[tubes.length >> 1]))));
   }
 
