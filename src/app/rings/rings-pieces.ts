@@ -3,18 +3,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hazardPose, type Hazard } from '../../core/rings/hazards.ts';
 import { SURFACE, type ArcSurface, type QuadSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
-import { worldAt, type BarSkin, type GauntletWorld, type GauntletWorldId, type HazardSkin, type PiecePalette } from './gauntlet-worlds.ts';
+import { worldAt, type GauntletWorld, type GauntletWorldId, type PiecePalette, type ShapedSkin, type StripedSkin } from './gauntlet-worlds.ts';
 
 /**
  * The Gauntlet's course pieces, in the colours of the world they stand in: slabs to drive on, panels
  * with an arrow, and the hazards that knock the car about. A piece is built like a block from a toy
  * construction kit: a bright face to drive on, a plain body behind it and a pale line round its edge.
  *
- * A hammer and a fan are red whatever the world: no world's pieces or scenery are. They are painted
- * in stripes, red wound with a second colour, so they read as things to keep off and not as part of
- * the course; their shape is the same in every world and the skin is the world's own (`HazardSkin`).
- * The bars across a ring are a thing of their world instead (`BarSkin`): a pipe, a stone column, a
- * log; where a world names none they are the striped rod too.
+ * A hazard is a thing of the world it stands in (`HazardSkin`): pipes in the meadow, stone columns in
+ * the grove, logs in the jungle, and in the dream a rod painted in stripes, red wound with a second
+ * colour. A hammer's head, its handle, a fan's bars and the bars across a ring are all made of it.
  */
 const CANDY = {
   /** Share of a stripe's repeat that is red: the larger part, so a bar far off still reads red. */
@@ -239,7 +237,7 @@ const paints = new Map<GauntletWorldId, THREE.DataTexture>();
  * material, and the shapes need not know which world they are in. Built in code, so there is no
  * file to load, and kept for the page like the roughness map: it is 64 texels a world.
  */
-function hazardMap(world: GauntletWorldId, skin: HazardSkin): THREE.DataTexture {
+function hazardMap(world: GauntletWorldId, skin: StripedSkin): THREE.DataTexture {
   const kept = paints.get(world);
   if (kept) return kept;
   const n = 64, data = new Uint8Array(n * 4);
@@ -346,12 +344,12 @@ function drum(x0: number, x1: number, radius: number, sides: number, hex: number
 }
 
 /**
- * A ring's bar in the shape its world gives it, along local X from `-half` to `half`, `radius`
- * thick: the car hits a square bar of that half width, and the body here is no thicker than a round
- * one drawn over it, so what is seen is what is hit. The collars, plinths and ropes stand a little
- * proud of it, as trim does.
+ * A bar in the shape its world gives it, along local X from `-half` to `half`, `radius` thick: the
+ * car hits a square bar of that half width, and the body here is no thicker than a round one drawn
+ * over it, so what is seen is what is hit. The collars, plinths and ropes stand a little proud of
+ * it, as trim does.
  */
-function shapedBar(half: number, radius: number, skin: BarSkin): THREE.BufferGeometry {
+function shapedBar(half: number, radius: number, skin: ShapedSkin): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   if (skin.shape === 'pipe') {
     // A length of pipe with a collar at each end and a seam where each collar begins.
@@ -400,21 +398,92 @@ function shapedBar(half: number, radius: number, skin: BarSkin): THREE.BufferGeo
   return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)), false);
 }
 
-/** A hazard's shape, in its own frame (local X, Y, Z are its `u`, `v`, `n`). `bar` is what its world makes of a ring's bar, if anything. */
-function hazardGeometry(h: Hazard, bar?: BarSkin): THREE.BufferGeometry {
+/** A disc across local X at `x`, facing the way `end` points: a cut end, a mouth, the face of a drum. */
+function disc(x: number, end: number, inner: number, outer: number, sides: number, hex: number): THREE.BufferGeometry {
+  const g = inner > 0 ? new THREE.RingGeometry(inner, outer, sides, 1) : new THREE.CircleGeometry(outer, sides);
+  g.rotateY((end * Math.PI) / 2);
+  g.translate(x, 0, 0);
+  return tinted(g, hex);
+}
+
+/** The boss a shaped bar turns on: a short drum about local Z at `x` along local X, in the world's trim. */
+function shapedBoss(x: number, radius: number, halfDepth: number, skin: ShapedSkin): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(radius, radius, halfDepth * 2, 12);
+  g.rotateX(Math.PI / 2);
+  g.translate(x, 0, 0);
+  return tinted(g, skin.trim).toNonIndexed();
+}
+
+/**
+ * A hammer's head as a thing of its world: a fat length of pipe with a collar and a dark mouth at
+ * each end, a drum of stone between two darker blocks with a band of moss, or a length of log
+ * lashed with rope. About local Z like the striped one: `radius` is its widest part and `halfLen`
+ * reaches its two striking faces, which is what the car hits.
+ */
+function shapedHead(radius: number, halfLen: number, skin: ShapedSkin): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const R = radius, L = halfLen;
+  if (skin.shape === 'pipe') {
+    const sides = 20, collar = L * 0.34, seam = L * 0.1;
+    parts.push(drum(-(L - collar), L - collar, R * 0.84, sides, skin.body));
+    for (const end of [-1, 1]) {
+      parts.push(drum(end * (L - collar), end * L, R, sides, skin.trim));
+      parts.push(disc(end * (L - collar), -end, R * 0.84, R, sides, skin.trim));
+      parts.push(drum(end * (L - collar - seam), end * (L - collar), R * 0.9, sides, skin.accent));
+      // The mouth: the collar's rim, and the dark of the pipe inside it.
+      parts.push(disc(end * L, end, R * 0.74, R, sides, skin.trim), disc(end * L, end, 0, R * 0.74, sides, skin.accent));
+    }
+  } else if (skin.shape === 'column') {
+    const sides = 8, block = L * 0.42;
+    parts.push(drum(-(L - block), L - block, R * 0.86, sides, skin.body));
+    parts.push(drum(-L * 0.16, L * 0.16, R * 0.92, sides, skin.accent, false));
+    for (const end of [-1, 1]) parts.push(drum(end * (L - block), end * L, R, sides, skin.trim, false));
+  } else {
+    const sides = 14;
+    const bark = drum(-L, L, R * 0.88, sides, skin.body);
+    const c = bark.attributes.color;
+    for (let i = 0; i < c.count; i++) if ((i % (sides + 1)) % 2 === 1) c.setXYZ(i, c.getX(i) * 0.62, c.getY(i) * 0.62, c.getZ(i) * 0.62);
+    parts.push(bark);
+    for (const end of [-1, 1]) {
+      // The cut end: pale wood, and a darker heart.
+      parts.push(disc(end * L, end, R * 0.3, R * 0.88, sides, skin.trim), disc(end * L, end, 0, R * 0.3, sides, skin.body));
+      parts.push(drum(end * L * 0.46, end * L * 0.66, R, sides, skin.accent, false));
+    }
+  }
+  const g = mergeGeometries(parts.map((q) => (q.index ? q.toNonIndexed() : q)), false);
+  // Built along local X like a bar: turned to lie along local Z.
+  g.rotateY(-Math.PI / 2);
+  return g;
+}
+
+/** A hazard's shape, in its own frame (local X, Y, Z are its `u`, `v`, `n`). `skin` is what its world makes its hazards of, where that is not the striped rod. */
+function hazardGeometry(h: Hazard, skin?: ShapedSkin): THREE.BufferGeometry {
   // A bar is drawn round and a little wider than the square the car hits, so its corners do not stand outside it.
   const round = 1.12;
+  // The handle's lower end runs on into the head by this much; its boss is at its upper end.
+  const into = h.half[1] * 2;
+  if (skin) {
+    const girth = h.half[1] * BAR_GIRTH;
+    switch (h.role) {
+      case 'hammer': return shapedHead(h.half[0], h.half[2], skin);
+      case 'arm': {
+        const bar = shapedBar(h.half[0] + into / 2, girth, skin);
+        bar.translate(-into / 2, 0, 0);
+        return mergeGeometries([bar, shapedBoss(h.half[0], h.half[1] * 3.2, h.half[1] * 2.2, skin)], false);
+      }
+      case 'rotor': return mergeGeometries([shapedBar(h.half[0], girth, skin), shapedBoss(0, h.half[1] * 2.4, h.half[2] * 1.6, skin)], false);
+      case 'beam': return shapedBar(h.half[0], girth, skin);
+    }
+  }
   switch (h.role) {
     case 'hammer': return hammerHead(h.half[0], h.half[2]);
-    // The handle, with the boss it hangs from at its upper end; its lower end runs on into the head.
     case 'arm': {
-      const into = h.half[1] * 2;
       const bar = stripedBar(h.half[0] * 2 + into, h.half[1] * round);
       bar.translate(-into / 2, 0, 0);
       return mergeGeometries([bar, boss(h.half[0], h.half[1] * 3.2, h.half[1] * 2.2)], false);
     }
     case 'rotor': return mergeGeometries([stripedBar(h.half[0] * 2, h.half[1] * round), boss(0, h.half[1] * 2.4, h.half[2] * 1.6)], false);
-    case 'beam': return bar ? shapedBar(h.half[0], h.half[1] * BAR_GIRTH, bar) : stripedBar(h.half[0] * 2, h.half[1] * round);
+    case 'beam': return stripedBar(h.half[0] * 2, h.half[1] * round);
   }
 }
 
@@ -449,24 +518,20 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
     }
     return m;
   };
-  // One material for the hazards of each world in the level, in that world's skin; a level with no hazard makes none.
+  // One material for the hazards of each world in the level; a level with no hazard makes none. A striped world's
+  // is its paint; a shaped world's colours are in the shapes themselves.
   const hazardMats = new Map<PieceMats, THREE.Material>();
   const hazardMatOf = (m: PieceMats): THREE.Material => {
     let mat = hazardMats.get(m);
     if (!mat) {
-      const map = hazardMap(m.world.id, m.world.hazard);
-      mat = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: CANDY.glow, roughness: m.world.hazard.roughness, metalness: 0.1 });
+      const skin = m.world.hazard;
+      if (skin.shape === 'rod') {
+        const map = hazardMap(m.world.id, skin);
+        mat = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: CANDY.glow, roughness: skin.roughness, metalness: 0.1 });
+      } else {
+        mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: skin.roughness, metalness: 0.05, flatShading: skin.shape === 'column', emissive: skin.body, emissiveIntensity: CANDY.glow * 0.6 });
+      }
       hazardMats.set(m, mat);
-    }
-    return mat;
-  };
-  // And one for the bars across its rings, in a world that makes them a thing of its own: its colours are in the shape.
-  const barMats = new Map<PieceMats, THREE.Material>();
-  const barMatOf = (m: PieceMats, bar: BarSkin): THREE.Material => {
-    let mat = barMats.get(m);
-    if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: bar.roughness, metalness: 0.05, flatShading: bar.shape === 'column', emissive: bar.body, emissiveIntensity: CANDY.glow * 0.6 });
-      barMats.set(m, mat);
     }
     return mat;
   };
@@ -506,11 +571,11 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
 
   const moving: { hazard: Hazard; obj: THREE.Object3D }[] = [];
   for (const h of level.hazards) {
-    // A hazard wears the skin of the world it stands in, as the pieces wear its colours. A moving one is placed by
-    // its pivot, which a hammer's head and its handle share: one hammer is never in two skins.
+    // A hazard is made of what the world it stands in makes them of, as the pieces wear its colours. A moving one is
+    // placed by its pivot, which a hammer's head and its handle share: one hammer is never of two worlds.
     const m = matsAt(progressAt(h.motion ? h.motion.pivot : h.center));
-    const bar = h.role === 'beam' ? m.world.hazard.bar : undefined;
-    const obj = new THREE.Mesh(hazardGeometry(h, bar), bar ? barMatOf(m, bar) : hazardMatOf(m));
+    const skin = m.world.hazard;
+    const obj = new THREE.Mesh(hazardGeometry(h, skin.shape === 'rod' ? undefined : skin), hazardMatOf(m));
     obj.position.set(h.center[0], h.center[1], h.center[2]);
     orient(obj, h.u, h.v, h.n);
     target.add(obj);

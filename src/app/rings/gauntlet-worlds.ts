@@ -25,23 +25,27 @@ export interface PiecePalette {
  * world's pieces or scenery wear, so a hazard reads as one wherever it stands: what changes is the
  * colour it is wound with, the fine line between the two, and how the paint shines.
  */
-export interface HazardSkin {
+/**
+ * What a world's hazards are (its hammers, its fans and the bars across its rings): things of that
+ * world, not one shape in four paints.
+ */
+export type HazardSkin = StripedSkin | ShapedSkin;
+
+/** A rod, a drum and a boss painted in stripes: red wound with a second colour, a fine line where the two meet (the second colour itself where there is none). */
+export interface StripedSkin {
+  shape: 'rod';
   red: number;
   second: number;
-  /** The fine line where the two colours meet; the second colour itself where there is none. */
   line: number;
   roughness: number;
-  /** What the bars across a ring are in this world. None: the striped rod, as the hammers' handles are. */
-  bar?: BarSkin;
 }
 
 /**
- * The bars that close part of a ring, as a thing of the world they stand in and not a rod in its
- * colours: a pipe with a collar at each end, a column of stone drums between two plinths, or a log
- * lashed with rope. `body` is most of it, `trim` its collars, joints or cut ends, `accent` the rest
- * (a pipe's seam, a column's moss, a log's rope).
+ * A thing of the world: pipes with a collar at each end, columns of stone drums between two plinths,
+ * or logs lashed with rope; a hammer's head is a fat length of the same. `body` is most of it,
+ * `trim` its collars, joints or cut ends, `accent` the rest (a pipe's seam, a column's moss, a log's rope).
  */
-export interface BarSkin {
+export interface ShapedSkin {
   shape: 'pipe' | 'column' | 'log';
   body: number;
   trim: number;
@@ -75,8 +79,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xffffff, particleRise: 0.25,
     },
     pieces: { top: 0x3fa9f5, side: 0xa3acb6, trim: 0xffffff, panel: 0x35506b, arrow: 0xffe066 },
-    // A stick of rock: red wound with white, glossy.
-    hazard: { red: 0xff3b30, second: 0xfff3e6, line: 0xfff3e6, roughness: 0.4, bar: { shape: 'pipe', body: 0x2bb24c, trim: 0x4fd66b, accent: 0x15702b, roughness: 0.28 } },
+    // Green pipes, glossy: a lighter collar at each end and a dark seam under it.
+    hazard: { shape: 'pipe', body: 0x2bb24c, trim: 0x4fd66b, accent: 0x15702b, roughness: 0.28 },
   },
   {
     id: 'grove',
@@ -90,8 +94,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xd8ffb0, particleRise: 0.5,
     },
     pieces: { top: 0x2fb5a0, side: 0x9a917f, trim: 0xeafff2, panel: 0x2e4a3c, arrow: 0xd6ff7a },
-    // A painted post: red paint on pale oak, a dark groove between, matt like old wood.
-    hazard: { red: 0xe5352b, second: 0xc08a48, line: 0x3a2414, roughness: 0.78, bar: { shape: 'column', body: 0xc4beae, trim: 0x8c8678, accent: 0x7c9a52, roughness: 0.92 } },
+    // Old stone: pale drums, darker joints and plinths, moss on one drum in three.
+    hazard: { shape: 'column', body: 0xc4beae, trim: 0x8c8678, accent: 0x7c9a52, roughness: 0.92 },
   },
   {
     id: 'jungle',
@@ -105,8 +109,8 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       particleColor: 0xfff0a0, particleRise: -0.4,
     },
     pieces: { top: 0x6fbf3b, side: 0x9a6532, trim: 0xfff3c4, panel: 0x4a3420, arrow: 0xffe14a },
-    // A coral snake: red and black bands with a yellow ring between.
-    hazard: { red: 0xff3b30, second: 0x1e1712, line: 0xffd23a, roughness: 0.55, bar: { shape: 'log', body: 0x8a5a2e, trim: 0xe0bd86, accent: 0xd9c693, roughness: 0.88 } },
+    // Logs: brown bark in ridges, pale cut ends, lashings of rope.
+    hazard: { shape: 'log', body: 0x8a5a2e, trim: 0xe0bd86, accent: 0xd9c693, roughness: 0.88 },
   },
   {
     id: 'dream',
@@ -121,7 +125,7 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
     },
     pieces: { top: 0x9c8cff, side: 0xfff0d6, trim: 0xffffff, panel: 0x5a4a8a, arrow: 0xfff06a },
     // A boiled sweet: red and mint with a white line between, the glossiest of the four.
-    hazard: { red: 0xff3b4e, second: 0x9ff2dc, line: 0xffffff, roughness: 0.3 },
+    hazard: { shape: 'rod', red: 0xff3b4e, second: 0x9ff2dc, line: 0xffffff, roughness: 0.3 },
   },
 ];
 

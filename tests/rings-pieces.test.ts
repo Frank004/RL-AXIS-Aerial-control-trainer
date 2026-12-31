@@ -13,18 +13,15 @@ import type { Surface } from '../src/core/rings/surfaces.ts';
 const course = getRingsCourse('gauntlet');
 const level = (n: number) => course[n - 1];
 
-/**
- * A level's pieces, and its hazards' meshes in the order the level lists its hazards (everything else is drawn
- * in groups); `striped` are those in a world's striped paint, which is all of them but the ring bars of a world
- * that makes its bars a thing of its own.
- */
+/** A level's pieces, and its hazards' meshes in the order the level lists its hazards (everything else is drawn in groups). */
 function built(n: number) {
   const group = new THREE.Group();
   const handle = buildCoursePieces(level(n), group);
   const meshes = group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh);
-  const striped = meshes.filter((m) => !!(m.material as THREE.MeshStandardMaterial).map);
-  return { group, handle, meshes, striped };
+  return { group, handle, meshes };
 }
+
+const worldOf = (n: number) => GAUNTLET_WORLDS[Math.floor((n - 1) / 5)];
 
 /** The furthest a mesh's shape reaches along each of its own axes, and from its local Z axis. */
 function reach(mesh: THREE.Mesh) {
@@ -39,22 +36,19 @@ function reach(mesh: THREE.Mesh) {
   return { x, y, z, round };
 }
 
-describe('Hazards as drawn: one mesh each, red wound with a second colour, and a ring’s bars in the shape of their world', () => {
-  it('draws every hazard of a level as one mesh: the hammers and fans in the one striped material of their world, the ring bars in one of their own where the world shapes them', () => {
-    for (const n of [3, 16, 19, 20]) {
-      const { meshes, striped } = built(n);
-      const world = GAUNTLET_WORLDS[Math.floor((n - 1) / 5)];
+describe('Hazards as drawn: one mesh each, and each a thing of the world it stands in', () => {
+  it('draws every hazard of a level as one mesh, all in the one material of the world they stand in', () => {
+    for (const n of [3, 8, 13, 16, 19, 20]) {
+      const { meshes } = built(n);
       expect(meshes, `L${n}`).toHaveLength(level(n).hazards.length);
-      expect(new Set(striped.map((m) => m.material)).size, `L${n}`).toBe(1);
-      const bars = meshes.filter((_, i) => level(n).hazards[i].role === 'beam');
-      expect(bars.length, `L${n}`).toBeGreaterThan(0);
-      // No more materials for it: one for the bars, however many rings are barred.
-      expect(new Set(bars.map((m) => m.material)).size, `L${n}`).toBe(1);
-      expect(striped.includes(bars[0]), `L${n}`).toBe(!world.hazard.bar);
-      expect(meshes.length - striped.length, `L${n}`).toBe(world.hazard.bar ? bars.length : 0);
+      expect(new Set(meshes.map((m) => m.material)).size, `L${n}`).toBe(1);
+      const mat = meshes[0].material as THREE.MeshStandardMaterial;
+      // A striped world's material is its paint; a shaped world's colours are in the shapes.
+      expect(!!mat.map, `L${n}`).toBe(worldOf(n).hazard.shape === 'rod');
+      expect(mat.vertexColors, `L${n}`).toBe(worldOf(n).hazard.shape !== 'rod');
     }
-    // The same paint in every level of a world: built once, not once a level.
-    const a = built(16).striped[0].material as THREE.MeshStandardMaterial, b = built(19).striped[0].material as THREE.MeshStandardMaterial;
+    // The same paint in every level of a striped world: built once, not once a level.
+    const a = built(16).meshes[0].material as THREE.MeshStandardMaterial, b = built(19).meshes[0].material as THREE.MeshStandardMaterial;
     expect(a).not.toBe(b);
     expect(a.map).toBe(b.map);
     expect(a.map!.colorSpace).toBe(THREE.SRGBColorSpace);
@@ -73,37 +67,94 @@ describe('Hazards as drawn: one mesh each, red wound with a second colour, and a
     for (let i = 0; i < px.length; i += 4) row.push((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
     return row;
   };
+  /** The colours a shaped hazard carries on its points. */
+  const coloursOf = (mesh: THREE.Mesh): Set<number> => {
+    const c = mesh.geometry.attributes.color, seen = new Set<number>();
+    for (let i = 0; i < c.count; i++) seen.add(new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)).getHex());
+    return seen;
+  };
 
-  it('gives each world its own skin for the same shapes, and leads every one with red', () => {
-    // One level in each world: the hazards' shapes are built by the same code, the paint is the world's.
-    const skins = [3, 8, 13, 18].map((n) => rowOf(built(n).striped[0].material as THREE.Material));
-    expect(new Set(skins.map((row) => row.join(','))).size).toBe(4);
-    GAUNTLET_WORLDS.forEach((world, i) => {
-      const row = skins[i];
-      // Red is the larger part of the stripe, so a bar far off still reads as a hazard; the second colour is the world's.
-      const red = row.filter((c) => c === world.hazard.red).length / row.length;
-      expect(red, world.id).toBeGreaterThan(0.5);
-      expect(red, world.id).toBeLessThan(0.75);
-      expect(row.filter((c) => c === world.hazard.second).length / row.length, world.id).toBeGreaterThan(0.25);
-      // Red in every world, whatever it is wound with: strong in red and weak in green and blue.
-      const r = world.hazard.red >> 16, g = (world.hazard.red >> 8) & 255, b = world.hazard.red & 255;
-      expect(r, world.id).toBeGreaterThan(220);
-      expect(Math.max(g, b), world.id).toBeLessThan(90);
-      // The plain parts read the middle of each band: neither falls on the fine line.
-      expect(row[Math.floor(row.length * 0.3)], world.id).toBe(world.hazard.red);
-      expect(row[Math.floor(row.length * 0.8)], world.id).toBe(world.hazard.second);
-    });
+  it('paints the striped world’s hazards red wound with its second colour', () => {
+    const striped = GAUNTLET_WORLDS.filter((w) => w.hazard.shape === 'rod');
+    expect(striped.map((w) => w.id)).toEqual(['dream']);
+    const skin = striped[0].hazard;
+    if (skin.shape !== 'rod') throw new Error('not striped');
+    const row = rowOf(built(18).meshes[0].material as THREE.Material);
+    // Red is the larger part of the stripe, so a bar far off still reads red; the second colour is the world's.
+    const red = row.filter((c) => c === skin.red).length / row.length;
+    expect(red).toBeGreaterThan(0.5);
+    expect(red).toBeLessThan(0.75);
+    expect(row.filter((c) => c === skin.second).length / row.length).toBeGreaterThan(0.25);
+    // The plain parts read the middle of each band: neither falls on the fine line.
+    expect(row[Math.floor(row.length * 0.3)]).toBe(skin.red);
+    expect(row[Math.floor(row.length * 0.8)]).toBe(skin.second);
   });
 
-  it('paints a hazard in the skin of the world it stands in where a level crosses from one world to the next', () => {
-    // Level 15 begins in the jungle and ends in the dream: it has hazards in both, and no hammer in two skins.
-    const { meshes, striped } = built(15);
+  it('makes every kind of hazard a thing of its world: pipes in the meadow, stone in the grove, logs in the jungle, the striped rod in the dream', () => {
+    // A level of each world that has a hammer, a fan and a barred ring.
+    const shapes = [3, 7, 13, 18].map((n) => {
+      const { meshes } = built(n);
+      const world = worldOf(n), skin = world.hazard;
+      const kinds: string[] = [];
+      for (const role of ['hammer', 'arm', 'rotor', 'beam'] as const) {
+        const at = level(n).hazards.findIndex((h) => h.role === role);
+        expect(at, `${world.id} ${role}`).toBeGreaterThanOrEqual(0);
+        const h = level(n).hazards[at], mesh = meshes[at], tag = `${world.id} ${role}`;
+        const r = reach(mesh);
+        const p = mesh.geometry.attributes.position;
+        kinds.push(`${role} ${p.count}`);
+        if (role === 'hammer') {
+          // Whatever it is made of, the head is the drum the car hits: its faces where they are struck, and nothing wider than it.
+          expect(r.z, tag).toBeCloseTo(h.half[2], 6);
+          expect(r.round, tag).toBeLessThanOrEqual(h.half[0] + 1e-6);
+          expect(r.round, tag).toBeGreaterThan(h.half[0] * 0.97);
+        } else {
+          // A bar runs its length and no further (a handle runs on into its head), and is as thick as what the car hits and not much more.
+          if (role === 'arm') expect(r.x, tag).toBeGreaterThan(h.half[0]);
+          else expect(r.x, tag).toBeCloseTo(h.half[0], 6);
+          expect(r.x, tag).toBeLessThan(h.half[0] * 1.2 + 1);
+          expect(Math.max(r.y, r.z), tag).toBeGreaterThanOrEqual(h.half[1]);
+        }
+        if (skin.shape === 'rod') {
+          expect(mesh.geometry.attributes.color, tag).toBeUndefined();
+          continue;
+        }
+        // Its colours are in the shape, and they are the world's.
+        const seen = coloursOf(mesh);
+        expect(seen, tag).toContain(skin.body);
+        expect(seen, tag).toContain(skin.trim);
+        expect(seen, tag).toContain(skin.accent);
+        if (role === 'hammer') continue;
+        // A bar's body is round and through the corners of the square bar the car hits or nearly, over most of its length: what is seen is what is hit.
+        let from = Infinity, to = -Infinity;
+        for (let i = 0; i < p.count; i++) {
+          const round = Math.hypot(p.getY(i), p.getZ(i));
+          if (round <= h.half[1] || round >= h.half[1] * 1.45) continue;
+          from = Math.min(from, p.getX(i));
+          to = Math.max(to, p.getX(i));
+        }
+        expect(from, tag).toBeLessThan(-h.half[0] * 0.6);
+        expect(to, tag).toBeGreaterThan(h.half[0] * 0.6);
+      }
+      return `${skin.shape}: ${kinds.join(', ')}`;
+    });
+    // Four worlds, four makes of hazard.
+    expect(new Set(shapes).size).toBe(4);
+    expect(shapes.map((q) => q.split(':')[0])).toEqual(['pipe', 'column', 'log', 'rod']);
+  });
+
+  it('makes a hazard of the world it stands in where a level crosses from one world to the next', () => {
+    // Level 15 begins in the jungle and ends in the dream: it has hazards in both, and no hammer of two worlds.
+    const { meshes } = built(15);
     const lvl = level(15);
-    const mats = [...new Set(striped.map((m) => m.material))];
+    const mats = [...new Set(meshes.map((m) => m.material))] as THREE.MeshStandardMaterial[];
     expect(mats).toHaveLength(2);
-    const jungle = rowOf(mats[0] as THREE.Material), dream = rowOf(mats[1] as THREE.Material);
-    expect(jungle).toContain(GAUNTLET_WORLDS[2].hazard.second);
-    expect(dream).toContain(GAUNTLET_WORLDS[3].hazard.second);
+    // Logs first, then the striped rod.
+    expect(mats[0].vertexColors).toBe(true);
+    expect(mats[0].map).toBeNull();
+    const dream = GAUNTLET_WORLDS[3].hazard;
+    if (dream.shape !== 'rod') throw new Error('not striped');
+    expect(rowOf(mats[1])).toContain(dream.second);
     lvl.hazards.forEach((h, i) => {
       if (h.role !== 'arm') return;
       const head = lvl.hazards.findIndex((q) => q.role === 'hammer' && q.motion?.pivot === h.motion?.pivot);
@@ -118,46 +169,6 @@ describe('Hazards as drawn: one mesh each, red wound with a second colour, and a
     buildCoursePieces({ ...level(1), hazards: [] }, group);
     expect(group.children.length).toBeGreaterThan(0);
     expect(group.children.filter((o) => o instanceof THREE.Mesh)).toHaveLength(0);
-  });
-
-  it('makes a ring’s bars a thing of the world they stand in: a pipe, a stone column, a log, and the striped rod where the world names none', () => {
-    const shapes = [3, 8, 13, 18].map((n) => {
-      const { meshes, striped } = built(n);
-      const world = GAUNTLET_WORLDS[Math.floor((n - 1) / 5)];
-      const at = level(n).hazards.findIndex((h) => h.role === 'beam');
-      const h = level(n).hazards[at], mesh = meshes[at], mat = mesh.material as THREE.MeshStandardMaterial;
-      const r = reach(mesh);
-      // Whatever it is, it runs from rim to rim and no further, and it is as thick as what the car hits and not much more.
-      expect(r.x, world.id).toBeCloseTo(h.half[0], 6);
-      const girth = Math.hypot(r.y, r.z);
-      expect(Math.max(r.y, r.z), world.id).toBeGreaterThanOrEqual(h.half[1]);
-      expect(girth, world.id).toBeLessThan(h.half[1] * 4.5);
-      if (!world.hazard.bar) {
-        expect(striped, world.id).toContain(mesh);
-        return 'rod';
-      }
-      // Its colours are in the shape: no paint, and the world's three colours somewhere on it.
-      expect(mat.map, world.id).toBeNull();
-      expect(mat.vertexColors, world.id).toBe(true);
-      const c = mesh.geometry.attributes.color, seen = new Set<number>();
-      for (let i = 0; i < c.count; i++) seen.add(new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)).getHex());
-      for (const hex of [world.hazard.bar.body, world.hazard.bar.trim, world.hazard.bar.accent]) expect(seen, world.id).toContain(hex);
-      // Its body is round and through the corners of the square bar the car hits or nearly, over most of its length: what is seen is what is hit.
-      const p = mesh.geometry.attributes.position;
-      let from = Infinity, to = -Infinity;
-      for (let i = 0; i < p.count; i++) {
-        const round = Math.hypot(p.getY(i), p.getZ(i));
-        if (round <= h.half[1] || round >= h.half[1] * 1.45) continue;
-        from = Math.min(from, p.getX(i));
-        to = Math.max(to, p.getX(i));
-      }
-      expect(from, world.id).toBeLessThan(-h.half[0] * 0.6);
-      expect(to, world.id).toBeGreaterThan(h.half[0] * 0.6);
-      return `${world.hazard.bar.shape} ${p.count}`;
-    });
-    // Four worlds, four things: the first three shaped, each its own, and the last the rod.
-    expect(new Set(shapes).size).toBe(4);
-    expect(shapes.map((q) => q.split(' ')[0])).toEqual(['pipe', 'column', 'log', 'rod']);
   });
 
   it('draws the lengths of one pipe together, and two pipes apart', () => {
