@@ -39,6 +39,11 @@ p { margin: 0; line-height: 1.5; }
 .btn.danger { border-color: #6b2a3a; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
+/* line icons (ui/icons.ts): they take the colour of the text beside them */
+.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ico-solid { fill: currentColor; stroke-width: 1; }
+.btn.back-btn { gap: 2px; padding-left: 8px; }
+.btn.hud-btn { gap: 6px; justify-content: center; white-space: nowrap; flex: none; }
 /* One-off spacing for templates. The Content-Security-Policy allows no style attribute (docs/SECURITY_HEADERS.md). */
 .mt-8 { margin-top: 8px; }
 .mt-14 { margin-top: 14px; }
@@ -85,18 +90,30 @@ html.reduced .badge-new { animation: none; }
 .field label { font-weight: 600; }
 .field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .field .note { grid-column: 1 / -1; font-size: 12.5px; color: var(--amber); }
+.field-check label { cursor: pointer; }
 input[type=number], select { font: 500 14px var(--mono); color: var(--ink); background: var(--void); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; width: 84px; }
 select { width: auto; }
 input[type=range] { accent-color: var(--amber); width: 150px; max-width: 100%; }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .bindrow { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(44, 55, 101, .5); }
 .bindrow .slot { display: flex; gap: 6px; align-items: center; }
+/* which device a slot is for: shown where the column headings are not (a narrow screen) */
+.slot-dev { display: none; color: var(--dim); }
+/* the slot's button: what is bound, then the word; pressing it binds again */
+.btn.bind-btn { justify-content: flex-start; gap: 8px; padding-left: 6px; min-width: 0; }
+.bind-btn .bind-word { color: var(--dim); font-weight: 500; }
+.btn.bind-clear { justify-content: center; flex: none; padding-left: 8px; padding-right: 8px; }
+.bind-clear .ico { width: 14px; height: 14px; }
+/* while a binding waits for a press, its prompt stays in sight at the foot of the page, wherever the row is */
+#cap-status.warn { position: sticky; bottom: -8px; z-index: 2; padding: 10px 12px; border: 1px solid var(--amber); border-radius: 6px; background: var(--hull); }
 .kbd { font: 500 13px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 7px; background: var(--void); min-width: 28px; text-align: center; display: inline-block; }
 .diag { display: grid; grid-template-columns: 110px 1fr; gap: 14px; align-items: center; }
 .diag canvas { width: 110px; height: 110px; }
 .diag dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font: 500 13px var(--mono); }
 .diag dt { color: var(--dim); font-family: var(--body); }
 .diag dd { margin: 0; }
+/* the stick calibrator of Settings > Controls: a panel in the flow of the page, under its heading */
+.stick-diag { position: static; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--void); }
 .carpick { display: grid; gap: 8px; }
 .skinpick { display: block; width: 100%; height: 130px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: rgba(10, 14, 28, .4); cursor: pointer; }
 .skinpick.sel { border-color: var(--ghost); box-shadow: inset 0 0 0 1px var(--ghost); }
@@ -106,6 +123,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 
 /* HUD */
 .hud-top { position: absolute; left: 0; right: 0; top: 0; display: flex; gap: 22px; align-items: flex-start; padding: 14px 18px; }
+.hud-stats, .hud-side { display: contents; }
 .stat { display: grid; gap: 1px; }
 .stat label { font: 500 12px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
 .stat b { font: 500 22px var(--mono); }
@@ -220,7 +238,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rev-bar input[type=range] { width: 100%; }
 
 /* Rings (setup, HUD, summary) */
-.rings-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* A button in play: its drawing, and its word where there is room for one. The camera button carries both of its drawings and shows the one in use. */
+.rings-cam-btn .ico-cam-ring, .rings-cam-btn[data-cam="beacon"] .ico-cam-chase { display: none; }
+.rings-cam-btn[data-cam="beacon"] .ico-cam-ring { display: block; }
+.rings-cam-btn[data-cam="beacon"] { border-color: var(--ghost); color: var(--ghost); }
 .rings-btn-short { display: none; }
 .rings-hud-chrome { position: absolute; inset: 0 0 auto 0; display: flex; flex-direction: column; gap: 8px; padding: max(14px, var(--sat)) max(18px, var(--sar)) 0 max(18px, var(--sal)); }
 .rings-hud-top { position: static; padding: 0; align-items: center; flex-wrap: nowrap; gap: 18px; text-shadow: 0 1px 3px rgba(6, 10, 18, 0.65); }
@@ -262,11 +283,23 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-banner .rings-ask { color: var(--amber); }
 .rings-banner[data-kind="ready"] { top: auto; bottom: max(26px, calc(var(--sab) + 18px)); padding: 10px 18px; border-radius: 8px; background: rgba(10, 14, 28, .78); border: 1px solid rgba(79, 227, 255, .3); backdrop-filter: blur(4px); font-size: 26px; letter-spacing: .08em; text-shadow: none; }
 .rings-banner[data-kind="ready"] small { font: 500 13.5px var(--body); letter-spacing: .01em; text-transform: none; color: var(--ink); opacity: .92; }
-.rings-setup { gap: 14px; }
-.rings-setup h3 { margin: 0 0 8px; font-size: 13px; }
-.rings-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* Rings setup: a page of its own. It takes the whole window (the overlay under it drops its backdrop and its
+   padding), scrolls as one piece when it has to, and keeps the title bar and the launch bar in reach. Maps on one
+   side, the run's options on the other; one under the other where the window is narrow. */
+#overlay.full { padding: 0; display: block; overflow: hidden; background: var(--void); backdrop-filter: none; }
+.rings-screen { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(90% 70% at 85% 0%, rgba(79, 227, 255, .08), transparent 62%), linear-gradient(180deg, #0e1429, var(--void) 70%); }
+.rings-top { flex: none; display: flex; align-items: center; gap: 14px; padding: max(12px, var(--sat)) max(24px, var(--sar)) 12px max(24px, var(--sal)); background: rgba(10, 14, 28, .95); border-bottom: 1px solid rgba(44, 55, 101, .6); }
+.rings-top h2 { font-size: 28px; }
+.rings-top .back-btn { order: -1; }
+/* the part that scrolls: the bars above and under it never move, and a control brought into view is never under one of them */
+.rings-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.rings-body { width: 100%; max-width: 1360px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 20px 32px; align-items: start; align-content: start; padding: 20px max(24px, var(--sar)) 20px max(24px, var(--sal)); }
+.rings-pane { min-width: 0; display: grid; gap: 14px; align-content: start; }
+.rings-pane-opts { gap: 16px; }
+/* as many columns as fit: the grid takes any number of maps, and a last line that is not full */
+.rings-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
 .rings-map-btn { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0; overflow: hidden; border-radius: 8px; background: var(--hull-2); transition: border-color .15s, box-shadow .15s, transform .15s; }
-.rings-map-shot { position: relative; display: block; aspect-ratio: 16 / 10; background: color-mix(in srgb, var(--map-accent, var(--ghost)) 22%, var(--void)); overflow: hidden; }
+.rings-map-shot { position: relative; display: block; aspect-ratio: 16 / 9; background: color-mix(in srgb, var(--map-accent, var(--ghost)) 22%, var(--void)); overflow: hidden; }
 .rings-map-shot img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(.85) brightness(.88); transition: filter .2s, transform .3s; }
 .rings-map-shot::after { content: ""; position: absolute; inset: 55% 0 0; background: linear-gradient(transparent, rgba(10, 14, 28, .7)); pointer-events: none; }
 .rings-map-btn.sel { border-color: var(--map-accent, var(--ghost)); box-shadow: 0 0 0 1px var(--map-accent, var(--ghost)), 0 10px 24px -14px var(--map-accent, var(--ghost)); background: color-mix(in srgb, var(--map-accent, var(--ghost)) 14%, var(--hull-2)); }
@@ -276,42 +309,67 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-map-btn.sel .rings-map-check { display: grid; }
 .rings-stars { position: absolute; top: 7px; right: 7px; z-index: 1; padding: 2px 6px; border-radius: 99px; background: rgba(10, 14, 28, .72); color: var(--map-accent, var(--amber)); font-size: 10px; letter-spacing: .04em; white-space: nowrap; }
 .rings-map-info { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 9px 11px 10px; min-width: 0; }
-.rings-map-head { font: 700 17px var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.rings-map-head { font: 700 17px var(--display); letter-spacing: .06em; text-transform: uppercase; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-map-count { font-size: 11px; color: var(--dim); letter-spacing: .03em; white-space: nowrap; }
 .rings-map-btn.sel .rings-map-count { color: var(--map-accent, var(--ghost)); }
-.rings-map-blurb { margin: -4px 0 0; padding-left: 10px; border-left: 3px solid var(--map-accent, var(--ghost)); font-size: 13.5px; line-height: 1.4; color: var(--ink); }
-.rings-options { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; padding-top: 14px; border-top: 1px solid rgba(44, 55, 101, .5); }
-.rings-opt { min-width: 0; display: grid; gap: 0; }
-.rings-opt .msg { margin: 8px 0 0; line-height: 1.4; }
-.rings-opt-route, .rings-opt-endless, .rings-opt-boost { grid-column: 1 / -1; }
+/* the chosen map, in words: its name, how hard it is, how many rings a level, and what it is like */
+.rings-map-detail { display: grid; gap: 3px; padding: 2px 0 2px 12px; border-left: 3px solid var(--map-accent, var(--ghost)); }
+.rings-map-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.rings-map-detail-name { font: 700 20px var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.rings-map-detail-stars { color: var(--map-accent, var(--amber)); font-size: 12px; letter-spacing: .06em; white-space: nowrap; }
+.rings-map-detail-count { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.rings-map-blurb { font-size: 13.5px; line-height: 1.4; color: var(--ink); }
+.rings-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.rings-opt { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.rings-opt h3 { margin: 0; font-size: 13px; }
+.rings-opt .msg { margin: 0; line-height: 1.4; }
+/* a choice of two or three: equal parts of one bar */
+.rings-modes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.rings-modes .btn { justify-content: center; text-align: center; min-width: 0; }
 .rings-endless-rules { color: var(--ink); }
-.rings-opt-boost { padding-top: 12px; border-top: 1px solid rgba(44, 55, 101, .5); }
+.rings-opt-boost { padding-top: 14px; border-top: 1px solid rgba(44, 55, 101, .5); }
 .rings-switch { width: 100%; min-width: 0; padding: 9px 12px; gap: 12px; justify-content: flex-start; }
 .rings-switch-track { flex: none; position: relative; width: 38px; height: 20px; border-radius: 99px; background: rgba(19, 26, 51, .95); border: 1px solid var(--line); transition: background .15s, border-color .15s; }
 .rings-switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
 .rings-switch.on .rings-switch-track { background: rgba(255, 178, 56, .22); border-color: var(--amber); }
 .rings-switch.on .rings-switch-knob { transform: translateX(18px); background: var(--amber); }
-.rings-switch-name { flex: 1 1 auto; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-switch-name { flex: 1 1 auto; text-align: left; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
 .rings-switch.on .rings-switch-state { color: var(--amber); }
 .rings-boost-desc { color: var(--ink); }
 .rings-lvl-trigger { width: 100%; min-width: 0; padding: 10px 12px; gap: 10px; }
 .rings-lvl-cur { display: flex; align-items: baseline; gap: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rings-lvl-chev { flex: none; color: var(--ghost); }
-.rings-lvl-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-height: 208px; overflow: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--void); }
-.rings-lvl-opt { justify-content: flex-start; gap: 8px; padding: 7px 10px; text-align: left; }
+/* every level in sight: the page scrolls, the list does not scroll inside it */
+.rings-lvl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--void); }
+.rings-lvl-opt { justify-content: flex-start; gap: 8px; padding: 7px 10px; text-align: left; min-width: 0; }
 .rings-lvl-num { color: var(--ghost); min-width: 18px; flex: none; }
-.rings-lvl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-lvl-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
 .rings-controls-msg { margin: 0; }
-.rings-launch-btn { flex: 0 1 300px; justify-content: center; font-weight: 700; padding: 13px 18px; font-size: 16px; }
 .rings-clock b.held { opacity: .55; }
-.rings-setup-foot { position: sticky; bottom: -24px; z-index: 2; margin: 4px -24px -24px; padding: 12px 24px; background: var(--hull); border-top: 1px solid rgba(44, 55, 101, .6); display: flex; gap: 10px; align-items: center; }
-.rings-controls-btn { flex: 0 0 auto; justify-content: center; margin-right: auto; }
-.rings-setup-foot .rings-launch-btn { order: 2; } /* fixed-width primary action, at the right end of the bar */
+.rings-setup-foot { flex: none; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px max(24px, var(--sar)) max(12px, var(--sab)) max(24px, var(--sal)); background: rgba(10, 14, 28, .95); border-top: 1px solid rgba(44, 55, 101, .6); }
+.rings-launch-btn { order: 2; flex: 0 1 340px; justify-content: center; gap: 8px; font-weight: 700; padding: 13px 18px; font-size: 16px; }
+.rings-controls-btn { flex: none; justify-content: center; gap: 8px; }
 .rings-summary-actions .rings-again-btn { justify-content: center; }
 
+/* A window too narrow for one row of counters (a tablet held sideways, a small laptop): three groups, so the
+   counters take a second line under themselves and nothing is pushed off the right edge. */
+@media (min-width: 861px) and (max-width: 1100px) {
+  .hud-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 16px; }
+  .hud-stats { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 18px; min-width: 0; }
+  .hud-side { display: flex; justify-content: flex-end; align-items: flex-start; gap: 18px; min-width: 0; }
+  .hud-top > .clock { margin: 0; }
+  .stat b.touch { min-width: 0; }
+  .rings-hud-top { display: flex; gap: 18px; }
+  .rings-hud-top > .rings-clock { margin: 0 auto; }
+}
+
 /* ---------- small screens ----------
-   Two cases, not one: a phone held upright (narrow) and a phone held sideways (short). A
-   sideways phone can be wider than 860px, so the short rules come last and win. */
+   Four cases, each with its own block, in this order (a later block wins):
+     1. any narrow window (860px or less)
+     2. upright, phone or tablet: the panels stack and the scene is pushed down (render-views.ts tests the same)
+     3. upright phone only (under 600px): one column, full-width cards, the leanest texts
+        upright tablet only (600px and up): the same stack, with cards and lists kept to a readable width
+     4. a phone held sideways (short): panels go to the sides. It can be wider than 860px, so it comes last. */
 @media (max-width: 860px) {
   .stat b.touch { min-width: 0; } .pad .info { min-width: 0; }
   .chips { flex-wrap: wrap; } .hud-top { gap: 12px; padding: 10px; flex-wrap: wrap; } .stat b { font-size: 17px; } .clock b { font-size: 30px; } .clock { min-width: 120px; }
@@ -319,36 +377,38 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .tiles { grid-template-columns: 1fr 1fr; } .rounds { grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); }
   .menu-col nav .btn { padding: 10px 12px; font-size: 15px; }
   .rings-hud-top { padding: 0; flex-wrap: nowrap; gap: 12px; }
-  .rings-hud-actions .rings-btn-full { display: none; }
-  .rings-hud-actions .rings-btn-short { display: inline; }
-  .rings-icon-btn { width: 38px; padding: 6px; }
+  /* in play there is no room for a word on a button: the drawing says what it does, and its name stays for a screen reader */
+  .btn.small.hud-btn { width: 44px; min-height: 44px; padding: 0; }
+  .hud-btn .hud-btn-text { display: none; }
+  .hud-btn .ico { width: 20px; height: 20px; }
+  /* Rings setup: maps on top, the options under them */
+  .rings-body { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; padding-bottom: 14px; }
+  .rings-top, .rings-body, .rings-setup-foot { padding-left: max(14px, var(--sal)); padding-right: max(14px, var(--sar)); }
+  .rings-top h2 { font-size: 24px; }
+  .rings-setup-foot .rings-btn-full { display: none; }
+  .rings-setup-foot .rings-btn-short { display: inline; }
+  .rings-launch-btn { flex: 1 1 auto; }
 }
 
-/* upright phone or narrow tablet */
+/* upright: phone or narrow tablet */
 @media (max-width: 860px) and (orientation: portrait) {
-  .center { padding: max(10px, var(--sat)) max(10px, var(--sar)) max(10px, var(--sab)) max(10px, var(--sal)); }
-  .card, .card.wide { width: 100%; padding: 18px; max-height: calc(100dvh - 20px); }
-  .credits { overflow-wrap: anywhere; }
-  .card header { top: -18px; margin: -18px -18px 0; padding: 14px 18px 8px; }
-  h2 { font-size: 24px; }
-  .grid2, .grid3 { grid-template-columns: 1fr; } .bindrow { grid-template-columns: 1fr; gap: 4px; }
-  .field { grid-template-columns: 1fr; gap: 4px; } .field .ctl { justify-content: flex-start; }
-  input[type=range] { width: 140px; flex: 1 1 140px; }
-  .carpick .vp { height: 150px; }
-  .diag { grid-template-columns: 96px 1fr; gap: 10px; } .diag canvas { width: 96px; height: 96px; }
-  /* menu: logo up top, the list fills the width */
+  /* menu: logo up top, the list under it */
   #menu { overflow: auto; pointer-events: auto; display: flex; flex-direction: column; padding: max(16px, var(--sat)) max(16px, var(--sar)) max(10px, var(--sab)) max(16px, var(--sal)); }
   .menu-col { position: static; width: 100%; transform: none; gap: 12px; }
   .menu-col .logo { font-size: 64px; } .menu-col .sub { font-size: 15px; letter-spacing: .22em; }
-  .corner { position: static; margin-top: auto; padding-top: 16px; }
+  /* one line along the bottom: who made it, the version, the credits */
+  .corner { position: static; margin-top: auto; padding-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 14px; text-align: left; }
   /* HUD: clock on its own line, the counters under it */
   .hud-top { padding: max(8px, var(--sat)) max(10px, var(--sar)) 6px max(10px, var(--sal)); gap: 4px 14px; align-items: center; }
-  .clock { order: -1; flex: 1 1 100%; min-width: 0; margin: 0 48px; }
+  .clock { order: -1; flex: 1 1 100%; min-width: 0; margin: 0 52px; }
   .clock b { font-size: 34px; } .clock .stat label { font-size: 11px; }
   .stat label { font-size: 10px; letter-spacing: .12em; } .stat b { font-size: 15px; }
   .stat b.touch { font-size: 14px; }
-  .hud-top > .btn { position: absolute; right: max(8px, var(--sar)); top: max(8px, var(--sat)); }
+  .hud-side > .hud-btn { position: absolute; right: max(8px, var(--sar)); top: max(8px, var(--sat)); }
   .banner { top: 28%; } .banner.side { top: auto; bottom: 40%; right: max(12px, var(--sar)); font-size: 26px; }
+  /* Rings HUD keeps its own row and its own padding (the phone block below gives it two bands) */
+  .rings-hud-top { padding: 0; }
+  .rings-clock { order: 0; flex: none; margin: 0 auto; }
   /* guide: a low bar along the bottom */
   #padpanel { left: max(8px, var(--sal)); right: max(8px, var(--sar)); bottom: max(8px, var(--sab)); width: auto; transform: none; }
   .pad { gap: 12px; padding: 8px 10px; }
@@ -358,7 +418,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .chip { padding: 5px 7px; font-size: 12px; }
   /* result: a sheet from the bottom, over the guide; the car stays in view above it */
   #result { left: 0; right: 0; bottom: 0; top: auto; width: 100%; transform: none; }
-  #result .card { border-radius: 10px 10px 0 0; border-left: 0; border-top: 4px solid var(--fail); max-height: 62dvh; padding: 14px max(14px, var(--sar)) max(14px, var(--sab)) max(14px, var(--sal)); grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+  #result .card { width: 100%; border-radius: 10px 10px 0 0; border-left: 0; border-top: 4px solid var(--fail); max-height: 62dvh; padding: 14px max(14px, var(--sar)) max(14px, var(--sab)) max(14px, var(--sal)); grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   #result .card.hit { border-top-color: var(--pass); }
   #result .card > :not(.verdict):not(.bigpct) { grid-column: 1 / -1; }
   .verdict { font-size: 26px; align-self: center; } .bigpct { font-size: 30px; text-align: right; align-self: center; }
@@ -379,43 +439,14 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rev-col { padding: 8px; gap: 4px; } .rev-col .vp { min-height: 90px; }
   .rev-col .foot canvas { width: 64px; height: 64px; } .rev-col .foot .data { font-size: 12px; }
   .rev-bar { padding: 8px 10px; }
-  /* Rings: 2x2 maps, sticky footer, 2-band top HUD with zero overlap */
-  .rings-setup { gap: 10px; padding: 16px; }
-  .rings-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .rings-map-shot { aspect-ratio: 16 / 9; }
-  .rings-map-info { padding: 7px 9px 8px; }
-  .rings-map-head { font-size: 15px; }
-  .rings-map-blurb { font-size: 12.5px; }
-  .rings-options { grid-template-columns: 1fr; gap: 12px; padding-top: 10px; }
-  .rings-lvl-list { grid-template-columns: 1fr 1fr; max-height: 200px; }
-  .rings-setup-foot .rings-launch-btn { order: 0; }
-  .rings-controls-btn { margin-right: 0; }
-  .rings-launch-btn { flex: 1 1 auto; padding: 12px 14px; justify-content: center; white-space: nowrap; }
-  .rings-setup header { top: -16px; margin: -16px -16px 0; padding: 12px 16px 8px; }
-  .rings-setup-foot { bottom: -16px; margin: 2px -16px -16px; padding: 10px 16px max(10px, var(--sab)); }
-  .rings-setup-foot .rings-btn-full { display: none; }
-  .rings-setup-foot .rings-btn-short { display: inline; }
-  .rings-hud-chrome { padding: max(8px, var(--sat)) max(10px, var(--sar)) 0 max(10px, var(--sal)); gap: 6px; }
-  .rings-hud-top { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; align-items: center; padding: 0; }
-  .rings-clock { order: 0; flex: none; margin: 0; grid-column: 1 / 6; grid-row: 1; text-align: left; gap: 2px; }
-  .rings-clock .stat label { font-size: 10px; letter-spacing: .1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rings-clock b { font-size: 24px; }
-  .rings-hud-actions { grid-column: 6 / 13; grid-row: 1; justify-self: end; gap: 5px; }
-  .rings-act-btn { padding: 6px 9px; font-size: 12.5px; min-height: 36px; }
-  .rings-stat { background: rgba(10, 14, 28, .58); border: 1px solid rgba(44, 55, 101, .65); border-radius: 5px; padding: 4px 8px; gap: 0; }
-  .rings-stat-level { grid-column: 1 / 5; grid-row: 2; }
-  .rings-stat-ring { grid-column: 5 / 9; grid-row: 2; text-align: center; }
-  .rings-stat-deaths { grid-column: 9 / 13; grid-row: 2; text-align: right; }
-  .rings-submeta { justify-content: space-between; gap: 6px; flex-wrap: nowrap; }
-  .rings-title-pill { font-size: 12.5px; padding: 3px 8px; min-width: 0; flex: 0 1 auto; }
-  .rings-flip-pill { font-size: 11px; padding: 3px 7px; }
-  .rings-banner { top: max(138px, calc(var(--sat) + 128px)); width: min(92vw, 440px); font-size: 26px; letter-spacing: .08em; }
+  /* Rings in play: the gauge and the level's banner share the bottom without covering one another */
+  .rings-banner { top: max(96px, calc(var(--sat) + 88px)); width: min(92vw, 520px); font-size: 28px; letter-spacing: .08em; }
   .rings-banner small { font-size: 13px; letter-spacing: .08em; }
-  .rings-banner[data-kind="ready"] { top: auto; bottom: max(18px, calc(var(--sab) + 12px)); padding: 8px 14px; font-size: 20px; }
-  .rings-boost-meter { width: 76px; height: 76px; right: max(10px, var(--sar)); bottom: max(12px, calc(var(--sab) + 8px)); }
-  .rings-boost-meter b { font-size: 22px; }
-  .rings-boost-meter.inf b { font-size: 26px; }
-  .rings-boost-meter label { font-size: 7px; bottom: 6px; }
+  .rings-boost-meter { width: 88px; height: 88px; right: max(10px, var(--sar)); bottom: max(12px, calc(var(--sab) + 8px)); }
+  .rings-boost-meter b { font-size: 25px; }
+  .rings-boost-meter.inf b { font-size: 30px; }
+  .rings-boost-meter label { font-size: 7px; bottom: 7px; }
+  .rings-banner[data-kind="ready"] { top: auto; left: max(10px, var(--sal)); right: calc(max(10px, var(--sar)) + 98px); bottom: max(18px, calc(var(--sab) + 12px)); width: auto; transform: none; padding: 8px 14px; font-size: 20px; }
   .rings-banner[data-kind="ready"] small { font-size: 12.5px; }
   .rings-summary-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
   .rings-summary-tiles .rings-tile-hero { grid-column: 1 / -1; text-align: center; }
@@ -425,50 +456,169 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-summary-actions .btn { justify-content: center; text-align: center; }
 }
 
+/* upright phone */
+@media (max-width: 599px) and (orientation: portrait) {
+  .center { padding: max(10px, var(--sat)) max(10px, var(--sar)) max(10px, var(--sab)) max(10px, var(--sal)); }
+  .card, .card.wide { width: 100%; padding: 18px; max-height: calc(100dvh - 20px); }
+  .credits { overflow-wrap: anywhere; }
+  .card header { top: -18px; margin: -18px -18px 0; padding: 14px 18px 8px; }
+  h2 { font-size: 24px; }
+  /* explanations the control already gives: left out where every line counts */
+  .hint, .menu-hint { display: none; }
+  .grid2 { grid-template-columns: 1fr; }
+  .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .skinpick { height: 100px; }
+  /* the one button that starts something takes the line */
+  .card > .row > .btn.primary:only-child { flex: 1 1 100%; }
+  .field { grid-template-columns: 1fr; gap: 4px; } .field .ctl { justify-content: flex-start; }
+  /* a switch stays on its label's line, at the end of it */
+  .field-check { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  input[type=range] { width: 140px; flex: 1 1 140px; }
+  .tabs { gap: 4px; } .tabs .tab { padding-left: 2px; padding-right: 2px; font-size: 12.5px; letter-spacing: .05em; min-width: 0; }
+  .carpick .vp { height: 150px; }
+  .diag { grid-template-columns: 96px 1fr; gap: 10px; } .diag canvas { width: 96px; height: 96px; }
+  /* bindings: the action's name, then its controller slot and its keyboard slot side by side. Each slot is one
+     button that shows what is bound, with its device drawn on it, and a cross to clear it. */
+  .bindhead { display: none; }
+  .bindrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 8px; padding: 8px 0; }
+  .bindrow > b { grid-column: 1 / -1; }
+  .bindrow .slot { min-width: 0; gap: 4px; }
+  .btn.bind-btn { flex: 1 1 auto; gap: 6px; padding-left: 8px; padding-right: 6px; }
+  .bind-btn .bind-word { display: none; }
+  .bind-btn .kbd { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 12.5px; overflow-wrap: anywhere; line-height: 1.15; }
+  .slot-dev { display: inline-flex; }
+  /* menu: the ways to play take a full line each; the car and the settings share the last one */
+  .menu-col nav { grid-template-columns: 1fr 1fr; }
+  .menu-col nav .btn { grid-column: 1 / -1; min-height: 50px; font-size: 16px; }
+  .menu-col nav .btn[data-act="cars"], .menu-col nav .btn[data-act="settings"] { grid-column: auto; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding-top: 7px; padding-bottom: 7px; }
+  /* HUD: the clock, then the counters in four even columns */
+  .hud-top { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 10px; align-items: start; }
+  .hud-top > .clock { grid-column: 1 / -1; }
+  .hud-top .stat { min-width: 0; }
+  .hud-top .stat label { display: block; font-size: 9.5px; letter-spacing: .08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stat-touch { grid-column: span 2; }
+  /* Rings HUD: two bands and nothing over anything: clock and buttons, then level, ring and deaths */
+  .rings-hud-chrome { padding: max(8px, var(--sat)) max(10px, var(--sar)) 0 max(10px, var(--sal)); gap: 6px; }
+  .rings-hud-top { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; align-items: center; padding: 0; }
+  .rings-hud-top > .rings-clock { order: 0; flex: none; margin: 0; min-width: 0; grid-column: 1 / 7; grid-row: 1; text-align: left; gap: 2px; }
+  .rings-clock .stat label { font-size: 10px; letter-spacing: .1em; }
+  .rings-clock b { font-size: 24px; }
+  .rings-hud-actions { grid-column: 7 / 13; grid-row: 1; justify-self: end; gap: 6px; }
+  .rings-stat { background: rgba(10, 14, 28, .58); border: 1px solid rgba(44, 55, 101, .65); border-radius: 5px; padding: 4px 8px; gap: 0; }
+  .rings-stat-level { grid-column: 1 / 5; grid-row: 2; }
+  .rings-stat-ring { grid-column: 5 / 9; grid-row: 2; text-align: center; }
+  .rings-stat-deaths { grid-column: 9 / 13; grid-row: 2; text-align: right; }
+  .rings-submeta { justify-content: space-between; gap: 6px; flex-wrap: nowrap; }
+  .rings-title-pill { font-size: 12.5px; padding: 3px 8px; min-width: 0; flex: 0 1 auto; }
+  .rings-flip-pill { font-size: 11px; padding: 3px 7px; }
+  .rings-banner { top: max(138px, calc(var(--sat) + 128px)); width: min(92vw, 440px); font-size: 26px; }
+  .rings-boost-meter { width: 76px; height: 76px; }
+  .rings-boost-meter b { font-size: 22px; }
+  .rings-boost-meter.inf b { font-size: 26px; }
+  .rings-boost-meter label { font-size: 7px; bottom: 6px; }
+  .rings-banner[data-kind="ready"] { right: calc(max(10px, var(--sar)) + 86px); padding: 8px 12px; font-size: 18px; }
+  /* Rings setup: three maps a line with the name under each; every option is one line, its title beside it */
+  .rings-body { gap: 12px; padding-top: 10px; padding-bottom: 10px; }
+  .rings-top { padding-top: max(8px, var(--sat)); padding-bottom: 8px; }
+  .rings-pane { gap: 10px; } .rings-pane-opts { gap: 10px; }
+  .rings-maps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .rings-map-info { padding: 5px 7px 6px; }
+  .rings-map-head { font-size: 14px; }
+  .rings-map-count { display: none; }
+  .rings-stars { top: auto; bottom: 4px; right: 4px; padding: 1px 5px; font-size: 8px; }
+  .rings-map-check { top: 5px; left: 5px; width: 18px; height: 18px; } .rings-map-check svg { width: 11px; height: 11px; }
+  .rings-map-detail-name { font-size: 17px; } .rings-map-blurb { font-size: 12.5px; }
+  .rings-options { gap: 10px; }
+  .rings-opt { gap: 5px; }
+  .rings-opt h3 { font-size: 11.5px; letter-spacing: .1em; }
+  .rings-opt .msg { font-size: 12px; }
+  .rings-modes .btn { padding-left: 6px; padding-right: 6px; }
+  .rings-route-desc, .rings-boost-desc, .rings-controls-msg:not(.warn) { display: none; }
+  .rings-opt-boost { padding-top: 10px; }
+  .rings-lvl-list { grid-template-columns: 1fr 1fr; }
+  .rings-setup-foot { padding-top: 10px; padding-bottom: max(10px, var(--sab)); }
+  .rings-launch-btn { padding: 12px 14px; white-space: nowrap; }
+}
+
+/* the narrowest phones */
+@media (max-width: 380px) and (orientation: portrait) {
+  .card, .card.wide { padding: 14px; }
+  .card header { top: -14px; margin: -14px -14px 0; padding: 12px 14px 8px; }
+  .tabs { gap: 3px; } .tabs .tab { font-size: 11.5px; letter-spacing: .02em; padding-left: 0; padding-right: 0; }
+}
+
+/* upright tablet: the phone's stack, with room. Cards and the menu keep a width that reads well. */
+@media (min-width: 600px) and (max-width: 860px) and (orientation: portrait) {
+  #menu { padding: max(32px, var(--sat)) max(36px, var(--sar)) max(20px, var(--sab)) max(36px, var(--sal)); }
+  .menu-col { width: min(480px, 100%); gap: 16px; }
+  .menu-col .logo { font-size: 104px; } .menu-col .sub { font-size: 18px; letter-spacing: .28em; }
+  .menu-col nav { gap: 10px; }
+  .menu-col nav .btn { min-height: 56px; padding: 12px 18px; font-size: 18px; }
+  .menu-col .meta, .corner { font-size: 14px; }
+  .hud-top { padding-left: max(18px, var(--sal)); padding-right: max(18px, var(--sar)); gap: 6px 22px; justify-content: center; }
+  .clock b { font-size: 40px; } .stat b { font-size: 19px; } .stat label { font-size: 11px; }
+  .pad { max-width: 620px; margin: 0 auto; } .pad canvas { width: 120px; height: 120px; }
+  #result .card { max-width: 640px; margin: 0 auto; }
+  /* Rings in play: one row along the top, as on a desktop */
+  .rings-hud-chrome { padding: max(14px, var(--sat)) max(18px, var(--sar)) 0 max(18px, var(--sal)); }
+  .rings-hud-top { gap: 18px; align-items: center; justify-content: flex-start; }
+  .rings-clock b { font-size: 32px; }
+  .rings-boost-meter { width: 104px; height: 104px; right: max(18px, var(--sar)); bottom: max(22px, calc(var(--sab) + 14px)); }
+  .rings-boost-meter b { font-size: 28px; } .rings-boost-meter.inf b { font-size: 34px; } .rings-boost-meter label { font-size: 8px; bottom: 9px; }
+  .rings-banner[data-kind="ready"] { left: 50%; right: auto; transform: translateX(-50%); width: min(calc(100vw - 280px), 520px); bottom: max(26px, calc(var(--sab) + 18px)); font-size: 24px; }
+  /* Rings setup: four maps a line; the options pair up under them */
+  .rings-body { padding-top: 20px; gap: 20px; }
+  .rings-top, .rings-body, .rings-setup-foot { padding-left: max(24px, var(--sal)); padding-right: max(24px, var(--sar)); }
+  .rings-maps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rings-pane-opts { grid-template-columns: 1fr 1fr; gap: 18px 24px; }
+  .rings-options { display: contents; }
+  .rings-lvl-list, .rings-controls-msg { grid-column: 1 / -1; }
+  .rings-opt-boost { padding-top: 0; border-top: 0; }
+  .rings-launch-btn { flex: 0 1 340px; }
+  .rings-setup-foot .rings-btn-full { display: inline; } .rings-setup-foot .rings-btn-short { display: none; }
+}
+
 /* sideways phone: little height, so panels go to the sides and the middle stays for the car */
 @media (max-height: 520px) and (orientation: landscape) {
   .center { padding: max(8px, var(--sat)) max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal)); }
   .card, .card.wide { width: min(760px, 100%); max-height: calc(100dvh - 16px); padding: 14px 18px 18px; gap: 8px; }
   .card header { top: -14px; margin: -14px -18px 0; padding: 10px 18px 8px; }
   h2 { font-size: 22px; } h3 { margin: 10px 0 4px; }
-  .rings-setup { gap: 8px; }
-  .rings-setup h3 { margin: 0 0 5px; }
-  .rings-map-shot { aspect-ratio: 16 / 7; }
-  .rings-map-info { padding: 5px 9px 6px; }
-  .rings-map-head { font-size: 14px; }
-  .rings-options { padding-top: 8px; gap: 14px; }
-  .rings-lvl-trigger { padding: 7px 8px; }
-  .rings-launch-btn { padding: 9px 14px; }
-  .carpick .vp { height: 110px; }
+  .hint, .menu-hint { display: none; }
+  .carpick .vp { height: 110px; } .skinpick { height: 96px; }
   .diag canvas, .diag { height: auto; }
   /* menu: logo small, the options in two columns, the whole thing scrolls if it must */
   #menu { overflow: auto; pointer-events: auto; display: flex; flex-direction: column; padding: max(10px, var(--sat)) max(16px, var(--sar)) max(8px, var(--sab)) max(16px, var(--sal)); }
   .menu-col { position: static; transform: none; width: min(520px, 100%); gap: 8px; }
   .menu-col > :first-child { display: flex; align-items: baseline; gap: 14px; }
   .menu-col .logo { font-size: 44px; } .menu-col .sub { font-size: 13px; letter-spacing: .22em; margin: 0; }
-  .menu-col > p { font-size: 13px; }
   .menu-col nav { grid-template-columns: 1fr 1fr; gap: 6px; }
   .menu-col nav .btn { padding: 8px 12px; font-size: 14px; }
+  .menu-col nav .btn[data-act="settings"] { grid-column: 1 / -1; }
   .menu-col .meta { font-size: 12px; }
-  .corner { position: static; margin-top: auto; padding-top: 8px; flex-direction: row; display: flex; gap: 12px; align-items: baseline; font-size: 12px; }
-  /* HUD: one tight row */
-  .hud-top { padding: max(6px, var(--sat)) max(10px, var(--sar)) 4px max(10px, var(--sal)); gap: 10px; flex-wrap: nowrap; }
-  .stat label { font-size: 10px; } .stat b { font-size: 15px; } .stat b.touch { font-size: 14px; min-width: 0; }
-  .clock { min-width: 100px; margin: 0 auto; } .clock b { font-size: 26px; }
-  .banner { font-size: 26px; top: 18%; } .banner.side { top: 56px; font-size: 24px; }
+  .corner { position: static; margin-top: auto; padding-top: 8px; flex-direction: row; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; justify-content: flex-start; text-align: left; font-size: 12px; }
+  /* HUD: the counters on the left (two lines if they need them), the clock in the middle, the pose and the pause on the right */
+  .btn.small.hud-btn { width: 44px; min-height: 44px; padding: 0; }
+  .hud-btn .hud-btn-text { display: none; }
+  .hud-btn .ico { width: 20px; height: 20px; }
+  .hud-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; padding: max(6px, var(--sat)) max(10px, var(--sar)) 4px max(10px, var(--sal)); gap: 10px; }
+  .hud-stats { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 2px 12px; min-width: 0; }
+  .hud-side { display: flex; justify-content: flex-end; align-items: center; gap: 12px; min-width: 0; }
+  .stat label { font-size: 9.5px; letter-spacing: .1em; white-space: nowrap; } .stat b { font-size: 15px; } .stat b.touch { font-size: 14px; min-width: 0; }
+  .clock { min-width: 100px; margin: 0; } .clock b { font-size: 26px; }
+  .banner { font-size: 26px; top: 22%; } .banner.side { top: 72px; font-size: 24px; }
   /* guide: a narrow column on one side, whatever Settings says */
-  #padpanel { top: calc(max(6px, var(--sat)) + 46px); bottom: max(8px, var(--sab)); left: auto; right: max(8px, var(--sar)); transform: none; width: auto; display: flex; align-items: center; } /* under the HUD row, never over it */
+  #padpanel { top: calc(max(6px, var(--sat)) + 54px); bottom: max(8px, var(--sab)); left: auto; right: max(8px, var(--sar)); transform: none; width: auto; display: flex; align-items: center; } /* under the HUD row, never over it */
   .pad { max-height: 100%; overflow: hidden; }
-  [data-guide=left] #padpanel { right: auto; left: max(8px, var(--sal)); }
+  [data-guide=left] #padpanel { right: auto; left: max(8px, var(--sal)); top: calc(max(6px, var(--sat)) + 70px); } /* on this side the counters can take two lines */
   .pad { flex-direction: column; gap: 6px; width: 176px; padding: 10px; }
   .pad canvas { width: 92px; height: 92px; }
   .pad .info { min-width: 0; width: 100%; gap: 5px; }
   .pad .phase { min-height: 0; line-height: 18px; font-size: 12px; }
   .pad .text { font-size: 14px; min-height: 60px; line-height: 20px; }
-  .pad .chips { flex-direction: column; gap: 4px; } .pad .chip { justify-content: space-between; padding: 4px 7px; font-size: 12px; }
+  .pad .chips { flex-direction: column; flex-wrap: nowrap; gap: 4px; } .pad .chip { justify-content: space-between; padding: 4px 7px; font-size: 12px; }
   .pad .legend > span { display: none; }
   /* free practice: options left, guide right either way */
-  [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: max(8px, var(--sar)); }
+  [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: max(8px, var(--sar)); top: calc(max(6px, var(--sat)) + 54px); }
   #practice .panel { left: max(8px, var(--sal)); top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); width: 210px; max-height: none; padding: 10px 12px; }
   #practice .panel.collapsed { bottom: auto; }
   #practice .panel.collapsed > :not(.phead) { display: none; }
@@ -493,28 +643,47 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rev-bar { padding: 6px 10px; gap: 4px; }
   /* summary */
   .tiles { grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { padding: 6px 10px; } .tile b { font-size: 20px; }
-  /* Rings: compact 2x2 setup, single-row top HUD, bottom-docked submeta & ready pill */
-  .rings-setup header { top: -12px; margin: -12px -16px 0; padding: 8px 16px 6px; }
-  .rings-mode-desc { font-size: 11.5px; }
-  .rings-setup-foot { bottom: -14px; margin: 2px -16px -14px; padding: 8px 16px max(8px, var(--sab)); }
+  /* Rings setup: the maps on the left, four a line; the options on the right, one line each; slim bars */
+  .rings-top { padding: max(6px, var(--sat)) max(14px, var(--sar)) 6px max(14px, var(--sal)); }
+  .rings-top h2 { font-size: 20px; }
+  .rings-body { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 10px 18px; padding: 10px max(14px, var(--sar)) 10px max(14px, var(--sal)); }
+  .rings-pane { gap: 8px; } .rings-pane-opts { gap: 8px; }
+  .rings-maps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .rings-map-info { padding: 3px 6px 4px; }
+  .rings-map-head { font-size: 12.5px; }
+  .rings-map-count, .rings-stars { display: none; }
+  .rings-map-check { top: 4px; left: 4px; width: 16px; height: 16px; } .rings-map-check svg { width: 10px; height: 10px; }
+  .rings-map-detail-name { font-size: 15px; } .rings-map-blurb { font-size: 12px; }
+  .rings-options { gap: 8px; }
+  .rings-opt { grid-template-columns: 86px minmax(0, 1fr); align-items: center; gap: 2px 10px; }
+  .rings-opt h3 { margin: 0; font-size: 10.5px; letter-spacing: .06em; }
+  .rings-opt .msg { grid-column: 2; font-size: 11.5px; }
+  .rings-modes .btn { padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
+  .rings-route-desc, .rings-boost-desc, .rings-mode-desc, .rings-controls-msg:not(.warn) { display: none; }
+  .rings-opt-endless { grid-template-columns: minmax(0, 1fr); } .rings-opt-endless .msg { grid-column: 1; }
+  .rings-opt-boost { padding-top: 8px; }
+  .rings-lvl-trigger { padding: 7px 10px; }
+  .rings-lvl-list { grid-template-columns: 1fr 1fr; }
+  .rings-setup-foot { padding: 6px max(14px, var(--sar)) max(6px, var(--sab)) max(14px, var(--sal)); }
   .rings-setup-foot .btn { padding: 8px 14px; font-size: 14px; }
+  .rings-setup-foot .rings-btn-full { display: none; } .rings-setup-foot .rings-btn-short { display: inline; }
+  .rings-launch-btn { flex: 0 1 300px; }
+  /* Rings in play: one tight row; the level's name bottom-left, the gauge bottom-right, the launch hint between them */
   .rings-hud-chrome { padding: max(6px, var(--sat)) max(10px, var(--sar)) 0 max(10px, var(--sal)); gap: 0; }
   .rings-hud-top { display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; padding: 0; }
   .rings-stat { background: none; border: 0; padding: 0; text-align: left; }
   .rings-clock { min-width: 110px; margin: 0 auto; text-align: center; gap: 2px; }
   .rings-clock b { font-size: 22px; }
   .rings-clock .stat label { font-size: 9.5px; }
-  .rings-hud-actions { gap: 5px; }
-  .rings-hud-actions .rings-btn-full { display: none; }
-  .rings-hud-actions .rings-btn-short { display: inline; }
-  .rings-act-btn { padding: 5px 8px; font-size: 12px; min-height: 34px; }
-  .rings-icon-btn { width: 34px; padding: 5px; }
-  .rings-submeta { position: fixed; left: max(10px, var(--sal)); bottom: max(8px, var(--sab)); max-width: 52vw; flex-wrap: nowrap; gap: 6px; }
+  .rings-hud-actions { gap: 6px; }
+  .rings-submeta { position: fixed; left: max(10px, var(--sal)); bottom: max(8px, var(--sab)); max-width: 44vw; flex-wrap: nowrap; gap: 6px; }
   .rings-title-pill { font-size: 12px; padding: 3px 8px; }
   .rings-flip-pill { font-size: 11px; padding: 3px 7px; }
-  .rings-banner { top: max(54px, calc(var(--sat) + 48px)); font-size: 24px; width: min(88vw, 480px); }
+  .rings-banner { top: max(60px, calc(var(--sat) + 54px)); font-size: 24px; width: min(88vw, 480px); }
   .rings-banner small { font-size: 12.5px; letter-spacing: .08em; }
-  .rings-banner[data-kind="ready"] { top: auto; left: auto; right: max(10px, var(--sar)); bottom: max(8px, var(--sab)); transform: none; width: auto; max-width: min(46vw, 340px); text-align: right; padding: 6px 12px; font-size: 15px; }
+  .rings-boost-meter { width: 84px; height: 84px; right: max(10px, var(--sar)); bottom: max(8px, var(--sab)); }
+  .rings-boost-meter b { font-size: 24px; } .rings-boost-meter.inf b { font-size: 28px; } .rings-boost-meter label { font-size: 7px; bottom: 7px; }
+  .rings-banner[data-kind="ready"] { top: auto; left: auto; right: calc(max(10px, var(--sar)) + 94px); bottom: max(8px, var(--sab)); transform: none; width: auto; max-width: min(40vw, 320px); text-align: right; padding: 6px 12px; font-size: 15px; }
   .rings-banner[data-kind="ready"] .rings-ready-title { display: none; }
   .rings-banner[data-kind="ready"] small { margin-top: 0; font-size: 12px; }
   .rings-summary-tiles { grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -528,22 +697,23 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .pad canvas { width: 68px; height: 68px; } .pad .text { min-height: 40px; }
   .rings-clock b { font-size: 19px; }
   .rings-submeta, .rings-banner[data-kind="ready"] { bottom: max(4px, var(--sab)); }
-  /* the ready banner takes the bottom-right corner here: the gauge moves to the bottom-left */
-  .rings-boost-meter { width: 58px; height: 58px; right: auto; left: max(10px, var(--sal)); bottom: max(6px, var(--sab)); }
-  .rings-boost-meter b { font-size: 17px; }
-  .rings-boost-meter.inf b { font-size: 20px; }
-  .rings-boost-meter label { font-size: 6px; bottom: 4px; }
+  .rings-boost-meter { width: 68px; height: 68px; bottom: max(4px, var(--sab)); }
+  .rings-boost-meter b { font-size: 19px; }
+  .rings-boost-meter.inf b { font-size: 23px; }
+  .rings-boost-meter label { font-size: 6px; bottom: 5px; }
+  .rings-banner[data-kind="ready"] { right: calc(max(10px, var(--sar)) + 76px); }
 }
 
 /* fingers, not pointers: bigger targets, no sticky hover or focus ring after a tap, no zoom on inputs */
 @media (hover: none) and (pointer: coarse) {
-  .btn { min-height: 44px; } .btn.small { min-height: 40px; padding: 8px 12px; }
-  .rings-act-btn { min-height: 40px; padding: 8px 10px; }
-  .rings-icon-btn { min-width: 40px; width: 40px; padding: 8px; }
-  .link { min-height: 40px; display: inline-flex; align-items: center; }
-  input[type=checkbox] { width: 24px; height: 24px; }
-  input[type=number], select { font-size: 16px; min-height: 40px; }
-  input[type=range] { min-height: 40px; }
+  .btn { min-height: 44px; } .btn.small { min-height: 44px; min-width: 44px; padding: 8px 12px; }
+  .hud-btn { min-width: 44px; min-height: 44px; }
+  .link { min-height: 44px; display: inline-flex; align-items: center; }
+  input[type=checkbox] { width: 26px; height: 26px; }
+  .field-check label { padding: 9px 0; }
+  input[type=number], select { font-size: 16px; min-height: 44px; }
+  input[type=range] { min-height: 44px; }
+  .skinpick { min-height: 44px; }
   /* after a tap the ring would stick to the tapped button; the next pad or keyboard move brings it back */
   html.touching .nav-on:not(:focus-visible) { outline: none; }
   /* with no controller there is nothing the hints or the chip labels could name */
@@ -569,9 +739,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .enter.intro .menu-col > :first-child { animation-delay: 80ms; }
 .enter.intro .menu-col nav .btn { animation-delay: calc(640ms + var(--i, 0) * 55ms); }
 .enter.intro .corner { animation-delay: 1s; }
-.enter .hud-top > * { animation: drop .36s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
-.enter .hud-top > :nth-child(2) { --i: 1; } .enter .hud-top > :nth-child(3) { --i: 2; } .enter .hud-top > :nth-child(4) { --i: 3; }
-.enter .hud-top > :nth-child(5) { --i: 4; } .enter .hud-top > :nth-child(6) { --i: 5; } .enter .hud-top > :nth-child(7) { --i: 6; } .enter .hud-top > :nth-child(8) { --i: 7; }
+.enter .hud-top > *, .enter .hud-stats > *, .enter .hud-side > * { animation: drop .36s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+.enter .hud-top > :nth-child(2), .enter .hud-stats > :nth-child(2) { --i: 1; } .enter .hud-top > :nth-child(3), .enter .hud-stats > :nth-child(3) { --i: 2; } .enter .hud-top > :nth-child(4), .enter .hud-stats > :nth-child(4) { --i: 3; }
+.enter .hud-top > :nth-child(5), .enter .hud-stats > :nth-child(5) { --i: 4; } .enter .hud-top > :nth-child(6), .enter .hud-stats > :nth-child(6) { --i: 5; } .enter .hud-top > :nth-child(7), .enter .hud-stats > :nth-child(7) { --i: 6; } .enter .hud-top > :nth-child(8) { --i: 7; }
+.enter .hud-top > .clock { --i: 4; } .enter .hud-side > * { --i: 5; } .enter .hud-side > :nth-child(2) { --i: 6; } .enter .hud-side > :nth-child(3) { --i: 7; }
 .enter .pad { animation: rise .42s var(--ease-out) .12s backwards; }
 .enter .banner > * { animation: settle .4s var(--ease-out) .2s backwards; }
 #practice.enter .panel, #practice.enter .live { animation: settle .42s var(--ease-out) .08s backwards; }
@@ -584,4 +755,4 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .vp canvas { width: 100%; height: 100%; display: block; }
 
 /* The readout `?diag` in the address asks for (diag.ts): what the picture is drawn with, for looking into a report on a phone. */
-.diag { position: fixed; left: 6px; top: 42%; z-index: 9999; margin: 0; padding: 4px 6px; font: 10px/1.25 ui-monospace, monospace; color: #d8ffe8; background: rgba(0, 0, 0, .55); pointer-events: none; white-space: pre; }
+.diag-readout { position: fixed; left: 6px; top: 42%; z-index: 9999; margin: 0; padding: 4px 6px; font: 10px/1.25 ui-monospace, monospace; color: #d8ffe8; background: rgba(0, 0, 0, .55); pointer-events: none; white-space: pre; }

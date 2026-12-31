@@ -1,7 +1,8 @@
 /**
  * Menus driven by a controller or the keyboard: D-pad, stick, arrows and T move the focus,
  * X / A confirms, Esc / B goes back. Settings and the Rings setup move by rows; everything
- * else moves in order.
+ * else moves by where the controls are on screen (a menu laid out in two columns is crossed the
+ * way it looks), and in order where that gives nothing: past the last line, or with no layout.
  */
 import { controller } from '../controller.ts';
 import { uiRoot, stickLocked } from './screens.ts';
@@ -212,6 +213,48 @@ export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: n
   return cur;
 }
 
+/** Two controls closer than this to the same line count as being on it (px). */
+const SAME_LINE = 10;
+
+/**
+ * The control that lies nearest in the direction pressed, by where the controls are on screen.
+ * A menu laid out as a grid (the main menu on a phone held sideways, a row of buttons under a
+ * card) is then crossed the way it looks: down goes to the line below and stays in the column,
+ * left and right stay on the line.
+ *
+ * Returns null when nothing lies that way, or when nothing is laid out (a test with no renderer):
+ * the caller then steps through the controls in their order, which also wraps round at the ends.
+ */
+export function spatialNext(items: HTMLElement[], cur: HTMLElement, vert: number, horiz: number): HTMLElement | null {
+  const from = cur.getBoundingClientRect();
+  if (!(from.width > 0 && from.height > 0)) return null;
+  const found: { el: HTMLElement; main: number; cross: number }[] = [];
+  for (const el of items) {
+    if (el === cur) continue;
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    if (vert) {
+      const main = vert > 0 ? r.top - from.bottom : from.top - r.bottom;
+      if (main < -SAME_LINE / 2) continue; // not past this control's edge: beside it, not under or over it
+      const gap = r.right < from.left ? from.left - r.right : r.left > from.right ? r.left - from.right : 0;
+      const centre = Math.abs((r.left + r.right) / 2 - (from.left + from.right) / 2);
+      found.push({ el, main: Math.max(0, main), cross: gap * 1000 + centre });
+    } else {
+      const main = horiz > 0 ? r.left - from.right : from.left - r.right;
+      if (main < -SAME_LINE / 2) continue;
+      const shared = Math.min(r.bottom, from.bottom) - Math.max(r.top, from.top);
+      if (shared < Math.min(r.height, from.height) / 2) continue; // on another line
+      found.push({ el, main: Math.max(0, main), cross: 0 });
+    }
+  }
+  if (!found.length) return null;
+  const nearest = Math.min(...found.map((f) => f.main));
+  // Up and down: the nearest line first, then the control of that line closest to this column.
+  const line = found.filter((f) => f.main <= nearest + (vert ? SAME_LINE : 0));
+  line.sort((a, b) => a.cross - b.cross || a.main - b.main);
+  return line[0].el;
+}
+
 export function navigate() {
   const cycle = controller.took('cycle');
   const confirm = controller.took('confirm');
@@ -236,9 +279,14 @@ export function navigate() {
   const top = S.overlays[S.overlays.length - 1];
   if ((top === 'settings' || top === 'rings') && (vert || horiz)) cur = top === 'settings' ? moveSettings(items, cur, vert, horiz) : moveRings(items, cur, vert, horiz);
   else {
-    if (vert) step(vert);
+    // By position where the controls are laid out; in their order otherwise, and past the last line.
+    const go = (v: number, h: number) => {
+      const to = cur ? spatialNext(items, cur, v, h) : null;
+      if (to) { cur = to; markNav(to); } else step(v || h);
+    };
+    if (vert) go(vert, 0);
     if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }
-    else if (horiz) step(horiz);
+    else if (horiz) go(0, horiz);
   }
   if (cycle) step(1);
   if (confirm) {

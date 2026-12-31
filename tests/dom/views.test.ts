@@ -239,6 +239,61 @@ describe('what the views still look like', () => {
     expect(view.querySelector('#set-device')!.childElementCount).toBe(0); // no controller: no name
     expect(view.querySelector('.bindrow:not(.dim) .slot:nth-of-type(2) .kbd')!.textContent).toBe(keyLabel(store.profile.keys[ACTIONS[0]]) ?? '—');
   });
+  it('settings: a switch is tied to its label, so a tap anywhere on the line turns it', () => {
+    for (const tab of ['gameplay', 'camera', 'controls', 'interface'] as const) {
+      const view = settings(tab);
+      const boxes = [...view.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const box of boxes) {
+        expect(box.id).not.toBe('');
+        const field = box.closest('.field')!;
+        expect(field.classList.contains('field-check')).toBe(true);
+        expect(field.querySelector('label')!.getAttribute('for')).toBe(box.id);
+      }
+      expect(new Set(boxes.map((b) => b.id)).size).toBe(boxes.length);
+    }
+  });
+  it('settings: each binding slot is one button that shows what is bound, with a named cross to clear it', () => {
+    const view = settings('controls');
+    const rows = [...view.querySelectorAll('.bindrow:not(.bindhead)')];
+    expect(rows).toHaveLength(ACTIONS.length);
+    rows.forEach((row, i) => {
+      const a = ACTIONS[i];
+      for (const dev of ['pad', 'key'] as const) {
+        const slot = row.querySelector(`.slot[data-dev="${dev}"]`)!;
+        const bind = slot.querySelector<HTMLElement>(`[data-act="bind-${dev}"]`)!;
+        expect(bind.dataset.v).toBe(a);
+        expect(bind.querySelector('.kbd')).not.toBeNull();
+        expect(bind.querySelector('svg.ico')).not.toBeNull(); // which device, where there is no column heading
+        expect(bind.querySelector('.bind-word')!.textContent).toBe(t('set.assign'));
+        expect(bind.getAttribute('aria-label')).toContain(t('set.assign'));
+        const clear = slot.querySelector<HTMLElement>(`[data-act="clear-${dev}"]`)!;
+        expect(clear.dataset.v).toBe(a);
+        expect(clear.getAttribute('aria-label')).toContain(t('set.clear'));
+        expect(clear.querySelector('svg.ico')).not.toBeNull();
+      }
+    });
+  });
+  it('settings: the stick calibrator sits in the page under its heading, with its four readings', () => {
+    const view = settings('controls');
+    const cal = view.querySelector('.stick-diag')!;
+    expect(cal.closest('.tabpage')).not.toBeNull();
+    expect(cal.previousElementSibling!.tagName).toBe('H3');
+    expect(cal.previousElementSibling!.textContent).toBe(t('set.diag'));
+    expect(cal.querySelector('canvas#diag-stick')).not.toBeNull();
+    expect(Array.from(cal.querySelectorAll('dd'), (d) => d.id)).toEqual(['d-raw', 'd-eff', 'd-out', 'd-ms']);
+    expect(Array.from(cal.querySelectorAll('dt'), (d) => d.textContent)).toEqual([t('set.raw'), t('set.eff'), t('set.out'), t('menu.guide')]);
+    // Only on the Controls tab.
+    expect(settings('gameplay').querySelector('.stick-diag')).toBeNull();
+  });
+  it('marks the texts a small screen can do without, and leaves the ones that warn', () => {
+    expect(attach(menuView()).querySelector('.menu-hint')!.textContent).toBe(t('menu.hint'));
+    expect(settings('camera').querySelector('.hint')!.textContent).toBe(t('set.cam.d'));
+    const hints = [...settings('controls').querySelectorAll('.hint')];
+    expect(hints.map((h) => h.textContent)).toEqual([t('set.rolls.d')]);
+    for (const tab of ['gameplay', 'camera', 'controls', 'interface'] as const) expect(settings(tab).querySelector('.hint.warn')).toBeNull();
+    expect(settings('gameplay', true).querySelector('.msg.warn')!.classList.contains('hint')).toBe(false);
+  });
   it('chips: one per roll in use, with the pressed and suggested ones marked', () => {
     const host = attach(html`<div class="chips"></div>`).querySelector('.chips')!;
     mount(host, chips({ l: true, m: false, r: false }, { sx: 0, sy: 0, roll: 'right' }, { left: true, right: true, mod: false }, false));

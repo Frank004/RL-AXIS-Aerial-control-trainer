@@ -115,6 +115,11 @@ Things to know about the defaults:
   B / ○ confirm and go back in menus whatever is bound to them for play.
 - In Settings and in the Rings setup, up and down jump a whole row and land on the option already
   chosen there. Left and right stay on that row, so a grid of maps or levels is crossed a row at a time.
+  The other menus are crossed by where their buttons are on the screen: on a phone held sideways the
+  main menu has two columns, and down keeps the column.
+- On a phone or a tablet the layout follows how it is held. The Rings setup is a page of its own that
+  fills the screen; in play the buttons of the HUD (camera, reset, pause) show a drawing instead of a
+  word; and the explanations a control already gives are left out where every line counts.
 - Controllers are recognised through the Gamepad API by their id; unknown pads work with generic
   button names (`Button 5`). The game uses one controller at a time, the first one that reports.
 - Losing focus, hiding the tab or unplugging the controller pauses the game and drops every held

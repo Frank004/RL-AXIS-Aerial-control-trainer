@@ -8,6 +8,7 @@ import { StickWidget } from '../stick.ts';
 import { store, BALL_SKINS } from '../store.ts';
 import { recordTag, settingsView, touchKind } from '../ui-views.ts';
 import { $, show, focusFirst } from './dom-util.ts';
+import { ICONS } from './icons.ts';
 import { processInput } from '../../core/input.ts';
 import { LEVEL_CONFIG } from '../../core/scoring.ts';
 import { TOUCH_PARTS } from '../../core/touch.ts';
@@ -16,7 +17,7 @@ export function renderOverlay() {
   const top = S.overlays[S.overlays.length - 1];
   show('overlay', !!top);
   const el = $('overlay');
-  if (!top) { mount(el); S.overlayShown = ''; S.ringsLevelOpen = false; return; }
+  if (!top) { mount(el); el.classList.remove('full'); S.overlayShown = ''; S.ringsLevelOpen = false; return; }
   // Re-rendering the same overlay (an option was picked) keeps the focus and scroll where they were.
   const key = `${S.overlays.length}:${top}${top === 'settings' ? `:${S.settingsTab}` : ''}${top === 'rings' ? `:${S.ringsLevelOpen ? 'lvl' : 'main'}` : ''}`; // a tab switch or level-list toggle moves focus intentionally
   const same = S.overlayShown === key;
@@ -25,8 +26,10 @@ export function renderOverlay() {
   const NAV = 'button, input, select, a';
   const active = document.activeElement;
   const keepIdx = same && active ? [...el.querySelectorAll(NAV)].indexOf(active) : -1;
-  const keepScroll = keepCardScroll ? [el.scrollTop, el.firstElementChild?.scrollTop ?? 0] : null;
-  const back = html`<button class="btn small" data-act="close" data-back>${t(S.overlays.length > 1 || top !== 'pause' ? 'common.back' : 'pause.continue')}</button>`;
+  // What scrolls inside the overlay: the part a page marks as its scroller, or the card itself.
+  const scroller = () => el.querySelector('[data-scroller]') ?? el.firstElementChild;
+  const keepScroll = keepCardScroll ? [el.scrollTop, scroller()?.scrollTop ?? 0] : null;
+  const back = html`<button class="btn small back-btn" data-act="close" data-back>${ICONS.back()}${t(S.overlays.length > 1 || top !== 'pause' ? 'common.back' : 'pause.continue')}</button>`;
   const p = store.prefs;
   if (top === 'pause') {
     const arcade = S.screen === 'arcade';
@@ -74,9 +77,11 @@ export function renderOverlay() {
       </ul>
       <p class="msg">${t('credits.disclaimer')}</p></div>`);
   } else mount(el, settingsView({ back, tab: S.settingsTab, inRun: S.screen === 'arcade' && !!S.match }));
+  // A page of its own (the Rings setup) takes the whole window: no backdrop, no card to cut it short.
+  el.classList.toggle('full', !!el.firstElementChild?.classList.contains('rings-screen'));
   S.diagStick = top === 'settings' && document.getElementById('diag-stick') ? new StickWidget($<HTMLCanvasElement>('diag-stick')) : null; // only the Controls tab has the canvas
   const kept = keepIdx >= 0 ? el.querySelectorAll<HTMLElement>(NAV)[keepIdx] : null;
-  if (keepScroll) { el.scrollTop = keepScroll[0]; if (el.firstElementChild) el.firstElementChild.scrollTop = keepScroll[1]; }
+  if (keepScroll) { el.scrollTop = keepScroll[0]; const inner = scroller(); if (inner) inner.scrollTop = keepScroll[1]; }
   if (kept) kept.focus({ preventScroll: true }); else focusFirst(el);
 }
 

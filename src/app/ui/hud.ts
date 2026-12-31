@@ -12,6 +12,7 @@ import { StickWidget } from '../stick.ts';
 import { store } from '../store.ts';
 import { chips, menuView } from '../ui-views.ts';
 import { $, focusFirst } from './dom-util.ts';
+import { ICONS } from './icons.ts';
 import { RECENT_WINDOW } from '../../core/endless.ts';
 import { TICK_RATE } from '../../core/physics.ts';
 import { ROUNDS_PER_MATCH, matchPercent, thresholdDeg } from '../../core/scoring.ts';
@@ -53,18 +54,22 @@ const infiniteRun = () => !!S.match?.endless && S.match.endless.lives === 0;
 
 export function renderHud() {
   const arcade = S.round?.kind === 'arcade';
+  // Three groups (the run's counters, the clock, the pose and the pause): a wide screen lays them out as one row
+  // and a small one gives each group its own place, so nothing lands on the clock.
   mount($('hud'), html`<div class="hud-top">
-    ${arcade ? html`<div class="stat"><label>${t('hud.round')}</label><b id="h-round"></b></div>
+    <div class="hud-stats">${arcade ? html`<div class="stat"><label>${t('hud.round')}</label><b id="h-round"></b></div>
     ${infiniteRun() ? html`<div class="stat"><label>${t('hud.accuracy')}</label><b id="h-acc"></b></div>` : html`<div class="stat"><label>${t('hud.score')}</label><b id="h-score"></b></div>`}
     <div class="stat"><label>${t('hud.streak')}</label><b id="h-streak"></b></div>
     ${infiniteRun() ? html`<div class="stat"><label>${t('hud.recent', RECENT_WINDOW)}</label><b id="h-recent"></b></div>` : html`<div class="stat"><label>${t('hud.record')}</label><b id="h-record"></b></div>`}
     ${S.match?.endless ? html`<div class="stat"><label>${t('hud.level')}</label><b id="h-level"></b></div>
     <div class="stat"><label>${t('hud.lives')}</label><b id="h-lives" class="lives"></b></div>` : ''}
-    ${S.match?.endless?.touch ? html`<div class="stat"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}
+    ${S.match?.endless?.touch ? html`<div class="stat stat-touch"><label>${t('hud.touch')}</label><b id="h-touch" class="touch"></b></div>` : ''}` : ''}</div>
     <div class="clock" id="h-clockbox"><div class="stat"><label>${t('hud.contact')}</label></div><b id="h-clock" class="num"></b><div class="bar"><i id="h-bar"></i></div></div>
-    <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
-    <div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>
-    <button class="btn small" data-act="pause">${t('hud.pause')}</button>
+    <div class="hud-side">
+      <div class="stat" id="h-matchbox"><label>${t('hud.match')}</label><b id="h-match"></b></div>
+      <div class="stat boost" id="h-boostbox"><label>${t('hud.boost')}</label><b id="h-boost">○</b></div>
+      <button class="btn small hud-btn" data-act="pause" aria-label="${t('hud.pause')}" title="${t('hud.pause')}">${ICONS.pause()}<span class="hud-btn-text">${t('hud.pause')}</span></button>
+    </div>
   </div><div class="banner" id="h-banner"></div><div class="balltag" id="h-balltag" hidden></div>`);
 }
 
