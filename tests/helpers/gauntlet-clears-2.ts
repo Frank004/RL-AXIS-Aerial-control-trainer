@@ -2,9 +2,9 @@ import type { PilotTuning } from './gauntlet-pilot.ts';
 
 /** The pilot settings found to clear levels 6 to 10 (see tests/rings-gauntlet-pilot.test.ts), one line a level. */
 export const CLEARS_2: readonly PilotTuning[] = [
-  { cruise: 43.71, lookSec: 0.55, lookMin: 17.35, lookMax: 25.95, spring: 4.72, damper: 5.35 }, // 6: 93.5 s, on floor > ramp > floor > ramp > floor
-  { cruise: 41.9, lookSec: 0.78, lookMin: 18.25, lookMax: 29.8, spring: 4.25, damper: 5.53 }, // 7: 87.6 s, on wall > floor > ramp > wall > floor > ramp > wall > floor > ramp
-  { cruise: 54.57, lookSec: 0.46, lookMin: 15.49, lookMax: 38.86, spring: 2.73, damper: 2.23 }, // 8: 84.9 s, on ramp > floor > wall > wall > floor > floor > floor > floor > ramp
-  { cruise: 39.81, lookSec: 0.43, lookMin: 13.72, lookMax: 35.87, spring: 5.39, damper: 5.16 }, // 9: 104.7 s, on floor > floor > ramp > floor > floor > floor
-  { cruise: 54.84, lookSec: 0.57, lookMin: 9.52, lookMax: 39.72, spring: 4.52, damper: 3.39 }, // 10: 83.9 s, on curve > floor > ramp > wall > wall > floor > floor > ramp > curve > floor
+  { cruise: 52.09, lookSec: 0.78, lookMin: 16.27, lookMax: 32.94, spring: 2.84, damper: 5.53 }, // 6: 113.1 s, on floor > ramp > ramp > curve > floor > ramp > curve > curve
+  { cruise: 48.26, lookSec: 0.53, lookMin: 12.84, lookMax: 30.91, spring: 2.69, damper: 4.04 }, // 7: 105.2 s, on wall > floor > ramp > wall > wall > floor > ramp > wall > wall
+  { cruise: 50.76, lookSec: 0.78, lookMin: 13.54, lookMax: 24.26, spring: 3.41, damper: 2.4 }, // 8: 105.3 s, on floor > ramp > curve > curve > floor > ramp > curve > floor
+  { cruise: 57.39, lookSec: 0.49, lookMin: 8.08, lookMax: 30.94, spring: 2.8, damper: 3.21 }, // 9: 95.8 s, on floor > wall > floor > floor > floor > floor > ramp > curve
+  { cruise: 54.06, lookSec: 0.74, lookMin: 14.56, lookMax: 38.14, spring: 2.55, damper: 3.91 }, // 10: 87.5 s, on curve > curve > curve > floor > ramp > curve
 ];
