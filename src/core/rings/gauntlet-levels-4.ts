@@ -1,15 +1,219 @@
-import { RUN, type LevelSpec } from './gauntlet-builder.ts';
+import { RING_GEOM } from './constants.ts';
+import { big, chainOf, G, gentle, looping, meet, PIECE, RUN, SPACE, type LevelBuilder, type LevelSpec, type PanelWay, type Run, type Side } from './gauntlet-builder.ts';
 
 /**
  * Levels 16 to 20 of the Gauntlet, the last world: every piece and every hazard.
  *
  * A level is its name and the runs it is made of, forty rings in all. A run used by this world alone
  * is written here, with the builder's pieces; one that more worlds share is in gauntlet-builder.ts.
+ * Every run here has eight rings.
  */
+
+/** The radius of a bent pipe, and the ring scale that stands clear inside it. */
+const BENT = PIECE.pipeRadius + 1;
+const INSIDE = (BENT - 4) / RING_GEOM.baseRadius;
+
+/**
+ * A pipe that winds: `turn` degrees in all, `rise` higher (or lower) at its far end, made of `parts`
+ * equal bends end to end with a ring between each two. `fans` says which of the bends has a fan
+ * turning half way round it.
+ */
+const windPipe = (turn: number, rise: number, parts: 2 | 3 | 4, fans: readonly number[], bend = 100): Run => looping((b, s) => {
+  chainOf(b, s, [1, 0]);
+  b.go(SPACE.before + 10, 0, 0, false);
+  for (let i = 0; i < parts; i++) {
+    b.bend(turn / parts, { radius: BENT, bend, rise: rise / parts, fans: fans.includes(i) ? [0.5] : [] });
+    if (i < parts - 1) b.ring(INSIDE);
+  }
+  b.go(SPACE.after * 0.7, rise * 0.1).ring(big(s, 1.2));
+  chainOf(b, s, ([[1, 1, -1, -1], [1, 0, -1], [0, -1]] as const)[parts - 2]);
+}, turn);
+
+/**
+ * A full circle on two walls, each a half turn, with a climb between them, so the line comes round
+ * a storey over its own way in. The climb is gentle enough to be made from the wheels' speed.
+ */
+const roundabout = (hand: 1 | -1): Run => looping((b, s) => {
+  chainOf(b, s, [1]);
+  b.go(SPACE.before + 14, 0, 0, false).curve(180 * hand, { radius: 60, height: 34 });
+  b.go(90, 15, 0, false).ring(big(s, 1.5), 0.12);
+  b.go(G, 17, 0, false).ring(big(s), 0.14);
+  b.go(SPACE.before + 14, 2, 0, false).curve(180 * hand, { radius: 60, height: 34 });
+  b.go(90, 12, 0, false).ring(big(s, 1.5), 0.1);
+  chainOf(b, s, [3, 0, -1, -1]);
+}, 360 * hand);
+
+/**
+ * A ramp that throws the car up at a flat roof tipped to one side, with a panel under it: the way on
+ * is along the roof. A larger ring out of the slot, on to a second launch and a weave that dives away.
+ */
+const roofThrow = (roll: number): Run => (b, s) => {
+  b.ramp(30);
+  b.fly(56).ringArc(big(s));
+  b.go(SPACE.before + 30, 3);
+  b.ceiling(50, { height: 11, roll, block: true }).go(50, 0, 0, false);
+  b.go(SPACE.after, -3).ring(big(s, 1.3));
+  chainOf(b, s, [-4], [9]);
+  stair(b, s);
+  chainOf(b, s, [-7, -9, -6, -2], [11, -10, -12, -6]);
+};
+
+/** A pad with a hammer over it: the line comes down onto it and climbs off it to the next ring. */
+function anvil(b: LevelBuilder, s: number, periodSec: number, phase = 0): void {
+  b.go(G, -5).hammer(24, { periodSec, phase }).floor(52, 14);
+  b.go(G, 6).ring(s);
+}
+
+/** A pad with two hammers over it, swinging against each other. */
+function twin(b: LevelBuilder, s: number, periodSec: number): void {
+  b.go(G, -5).hammer(14, { periodSec }).hammer(40, { periodSec, phase: Math.PI }).floor(56, 14);
+  b.go(G, 6).ring(s);
+}
+
+/** A straight ramp up off the line, flown from its end through a large ring. */
+function stair(b: LevelBuilder, s: number): void {
+  b.go(SPACE.before + 44, -4);
+  b.slope(40, 12);
+  b.fly(56).ringArc(big(s, 1.5));
+}
+
+/** A panel across the flight with a ring past it: the way round is where its arrow says. */
+function shutter(b: LevelBuilder, s: number, way: PanelWay, dy = 0): void {
+  b.go(60, 0, 0, false).panel(way, 0, 6);
+  b.go(60, dy).ring(s);
+}
+
+/** Two launches with a blocking panel to get round after each, and a third panel on the way down. */
+const panelSteps = (ways: readonly [PanelWay, PanelWay, PanelWay]): Run => gentle((b, s) => {
+  chainOf(b, s, [1]);
+  stair(b, s);
+  shutter(b, s, ways[0]);
+  stair(b, s);
+  shutter(b, s, ways[1], -8);
+  chainOf(b, s, [-8]);
+  shutter(b, s, ways[2]);
+  chainOf(b, s, [2]);
+}, 0.6);
+
+/** Launches one after another, with a hammer pad where the first comes down and two hammers where the second does. */
+const hammerSteps = (periodSec: number, stairs: 2 | 3 = 3): Run => gentle((b, s) => {
+  chainOf(b, s, [2, 3]);
+  stair(b, s);
+  anvil(b, s, periodSec);
+  stair(b, s);
+  twin(b, s, periodSec);
+  if (stairs === 3) {
+    stair(b, s);
+    chainOf(b, s, [-6]);
+  } else chainOf(b, s, [-3, -6]);
+}, 0.3);
+
+/** Two walls that turn the car one way and back, with a panel to get round as each lets go. */
+const panelCurves = (hand: 1 | -1, ways: readonly [PanelWay, PanelWay]): Run => gentle((b, s) => {
+  chainOf(b, s, [3, 4]);
+  [1, -1].forEach((way, i) => {
+    b.go(SPACE.before + 14).curve(70 * way * hand, { radius: 90, height: 34 });
+    b.go(76, -16).ring(big(s, 1.5), -0.15);
+    shutter(b, s, ways[i]);
+  });
+  chainOf(b, s, [4, 0]);
+}, 0.6);
+
+/**
+ * A wall that turns the car into the mouth of a bent pipe, `rise` higher or lower at its far end,
+ * with fans in its first and last bends.
+ */
+const curvePipe = (curveTurn: number, pipeTurn: number, rise: number): Run => looping((b, s) => {
+  chainOf(b, s, [1]);
+  b.go(SPACE.before + 14).curve(curveTurn, { radius: 56, height: 34 });
+  b.go(80).ring(big(s, 1.4));
+  b.go(SPACE.before + 10, 0, 0, false);
+  for (let i = 0; i < 3; i++) {
+    b.bend(pipeTurn / 3, { radius: BENT, bend: 100, rise: rise / 3, fans: i === 1 ? [] : [0.5] });
+    if (i < 2) b.ring(INSIDE);
+  }
+  b.go(SPACE.after * 0.7, rise * 0.1).ring(big(s, 1.2));
+  chainOf(b, s, [1, 0, -1]);
+}, curveTurn + pipeTurn);
+
+/**
+ * Off a ramp onto a cove, then down and across onto its twin, set the opposite way: one curve throws
+ * the car onto the other. The line bends `turn` degrees between the two.
+ */
+const coveSwap = (first: Side, turn: number, gap: number, len = 130): Run => (b, s) => {
+  const other: Side = first === 'right' ? 'left' : 'right';
+  b.ramp(30);
+  b.fly(56).ringArc(big(s));
+  meet(b, first, 20);
+  b.shift(0, -6);
+  b.cove(first, len).go(len, 0, 0, false);
+  meet(b, other, turn);
+  b.go(gap, -12, 0, false).ring(big(s, 1.4), -0.15);
+  b.go(SPACE.before + 6, -6, 0, false);
+  b.cove(other, len).go(len, 0, 0, false);
+  meet(b, first, 14);
+  b.go(SPACE.after, -4).ring(big(s, 1.3));
+  chainOf(b, s, [1, 1, 0, -1, -1]);
+};
+
+/**
+ * A wall that turns the car by `turn` degrees, a straight ramp to launch from as it lets go, a pad
+ * under two hammers where the flight comes down, and a chain out.
+ */
+const clockTower = (turn: number, periodSec: number): Run => looping((b, s) => {
+  chainOf(b, s, [3, 4]);
+  b.go(SPACE.before + 14).curve(turn, { radius: 100, height: 34 });
+  b.go(76, -20).ring(big(s, 1.5), -0.2);
+  b.go(SPACE.before + 10, -4);
+  b.slope(44, 16);
+  b.fly(56).ringArc(big(s));
+  twin(b, s, periodSec);
+  chainOf(b, s, [7, 3, -6]);
+}, turn);
+
+/**
+ * A leaning wall that the flight off a ramp runs onto, a slope to land on, and three hammers over two
+ * pads with a second launch between them.
+ */
+const wallForge = (side: Side, periodSec: number): Run => gentle((b, s) => {
+  b.ramp(30);
+  b.fly(56).ringArc(big(s));
+  b.fly(20);
+  meet(b, side);
+  b.wall(side, 110, { lean: 35, height: 40 }).go(110, 0, 0, false);
+  b.go(SPACE.before + 30, -19);
+  b.slope(56, -16);
+  b.go(SPACE.before + 20, -6).ring(big(s, 1.5), -0.15);
+  anvil(b, s, periodSec);
+  stair(b, s);
+  twin(b, s, periodSec);
+  chainOf(b, s, [1, 0, -2]);
+}, 0.3);
+
 export const LEVELS_4: readonly LevelSpec[] = [
-  { en: 'Blockers', es: 'Bloqueos', runs: [RUN.blockers(), RUN.hammers(4), RUN.gates(), RUN.wallRun('right', 35, 80), RUN.double()] },
-  { en: 'The Drop', es: 'La Caída', runs: [RUN.peak(), RUN.column(), RUN.drop(), RUN.rampCove('right', 110), RUN.steps([16, 16, 16])], bars: [[3, 'v'], [28, 'h']] },
-  { en: 'Needle', es: 'Aguja', runs: [RUN.needle(), RUN.wallRun('left', 15, 140), RUN.archRide(44, 90), RUN.zigzag(-1), RUN.sChain(-1)], bars: [[13, 'v'], [27, 'h']] },
-  { en: 'Clockwork', es: 'Relojería', runs: [RUN.tunnel(true), RUN.hammers(3), RUN.gates(), RUN.steps([12, 8, 16]), RUN.coveCross('left', 130)] },
-  { en: 'Gauntlet', es: 'El Desafío', runs: [RUN.corkscrew(-1), RUN.column(), RUN.drop(), RUN.hammers(2.8), RUN.wallRun('right', 40, 100)], bars: [[13, 'v'], [36, 'h']] },
+  {
+    en: 'Blockers', es: 'Bloqueos',
+    runs: [panelSteps(['left', 'down', 'right']), windPipe(150, 30, 3, [1]), hammerSteps(4, 2), RUN.sChain(-1), RUN.wallRun('right', 35, 80)],
+    bars: [[13, 'v'], [22, 'h'], [29, 'v'], [30, 'h'], [37, 'h']],
+  },
+  {
+    en: 'The Drop', es: 'La Caída',
+    runs: [RUN.pipe({ pitch: -12, fans: 2 }), RUN.column(), RUN.drop(), hammerSteps(3.6), panelCurves(1, ['down', 'left'])],
+    bars: [[3, 'h'], [5, 'v'], [6, 'h'], [13, 'v'], [38, 'v']],
+  },
+  {
+    en: 'Needle', es: 'Aguja',
+    runs: [RUN.needle(), hammerSteps(3.2), roundabout(-1), roofThrow(-20), windPipe(-150, -34, 3, [0, 2])],
+    bars: [[1, 'v'], [2, 'h'], [3, 'v'], [22, 'h'], [30, 'v'], [37, 'h']],
+  },
+  {
+    en: 'Clockwork', es: 'Relojería',
+    runs: [RUN.tunnel(true), hammerSteps(3), clockTower(-80, 3.2), windPipe(360, 90, 4, [1, 3]), coveSwap('left', 14, 84)],
+    bars: [[5, 'h'], [20, 'v'], [21, 'h'], [22, 'v'], [37, 'h']],
+  },
+  {
+    en: 'Gauntlet', es: 'El Desafío',
+    runs: [RUN.pipe({ pitch: 10, fans: 2 }), RUN.column(), RUN.drop(), wallForge('right', 2.8), curvePipe(90, -150, -30)],
+    bars: [[3, 'v'], [5, 'h'], [12, 'h'], [13, 'v'], [14, 'h'], [30, 'v'], [37, 'h'], [38, 'v']],
+  },
 ];
