@@ -478,7 +478,8 @@ export class LevelBuilder {
 
   /**
    * A cove beside the line, `len` long: a quarter of a tube that starts as a wall on `side` and
-   * curves over the line into a ceiling. The cursor stays.
+   * curves over the line into a ceiling. It is drawn see-through, the one slab that is: the car
+   * under it would be out of sight otherwise. The cursor stays.
    */
   cove(side: Side, len: number, o: { start?: number; radius?: number } = {}): this {
     const s = side === 'right' ? 1 : -1;
@@ -487,7 +488,7 @@ export class LevelBuilder {
     const f = this.f;
     const axis: Vec3 = [-f[0] * s, 0, -f[2] * s];
     const e0: Vec3 = [this.right[0] * s, 0, this.right[2] * s];
-    this.surfaces.push({ kind: 'arc', role: 'curve', drivable: true, origin: this.at(start + len / 2), axis, e0, radius, sweep: Math.PI / 2, halfLen: len / 2 });
+    this.surfaces.push({ kind: 'arc', role: 'curve', drivable: true, origin: this.at(start + len / 2), axis, e0, radius, sweep: Math.PI / 2, halfLen: len / 2, glass: true });
     const on = (t: number, a: number): Vec3 => addScaled3(addScaled3(this.at(start + len * t), e0, Math.cos(a) * (radius - REST)), UP, Math.sin(a) * (radius - REST));
     // The line rides the wall part only. Higher up nothing holds the car (the curve runs across its
     // travel, not along it), so going over the top is a move for the player to time, not the way through.
