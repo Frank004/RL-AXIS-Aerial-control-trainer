@@ -1,6 +1,6 @@
 # AXIS — Aerial control trainer
 
-Version 0.4.2.
+Version 0.4.3.
 
 A browser exercise for aerial car control. Your car floats at a fixed point, a ghost car
 flies in showing the orientation to match, and a stick guide shows which way to push and
@@ -72,7 +72,7 @@ the bundled assets and the contents of `public/`.
 
 ## Controls
 
-Defaults. These ten actions can be reassigned in Settings › Controls, on the controller
+Defaults. These eleven actions can be reassigned in Settings › Controls, on the controller
 (buttons, triggers or any axis that is not the steering stick) and on the keyboard.
 
 | Action | Xbox | PS4 / PS5 | Keyboard |
@@ -87,13 +87,13 @@ Defaults. These ten actions can be reassigned in Settings › Controls, on the c
 | Powerslide / Drift (Rings) | LB | L1 | Shift |
 | Hint (Brief help mode) | Y | △ | H |
 | Pause | Menu | Options | Esc |
+| Reset the try (Rings) | View | Share / Create | R |
 
 Not reassignable:
 
 | Input | Xbox | PS4 / PS5 | Keyboard |
 |---|---|---|---|
 | Pitch / yaw | Left stick (the right stick can be chosen in Settings) | same | Arrows or WASD |
-| Rings: reset the level | View | Share / Create | R |
 | Rings: switch camera | Y | △ | C |
 | Rings: boost | — | — | Left click on the 3D view |
 | Menus: move | D-pad or stick | D-pad or stick | Arrows |
@@ -109,6 +109,8 @@ Things to know about the defaults:
 - Powerslide shares the Air Roll button and key, as in Rocket League: on the ground it slides the
   car, in the air it rolls it. Settings does not count that pair as a clash.
 - With Air Roll bound to the left Shift, the right Shift works too.
+- Reset in Rings takes two presses of its button or key, so one touched by mistake does not throw
+  the try away: the first asks, a second within 2.5 s resets. The Reset button on the screen resets at once.
 - Y / △ is Hint during a round, next option in a menu and the camera switch in Rings. A / ✕ and
   B / ○ confirm and go back in menus whatever is bound to them for play.
 - In Settings and in the Rings setup, up and down jump a whole row and land on the option already
