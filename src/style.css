@@ -570,6 +570,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 
 /* upright tablet: the phone's stack, with room. Cards and the menu keep a width that reads well. */
 @media (min-width: 600px) and (max-width: 860px) and (orientation: portrait) {
+  .rings-modes .btn { padding-left: 4px; padding-right: 4px; } /* four words in half the page: "Impossible" needs the room */
   #menu { padding: max(32px, var(--sat)) max(36px, var(--sar)) max(20px, var(--sab)) max(36px, var(--sal)); }
   .menu-col { width: min(480px, 100%); gap: 16px; }
   .menu-col .logo { font-size: 104px; } .menu-col .sub { font-size: 18px; letter-spacing: .28em; }

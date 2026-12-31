@@ -25,6 +25,11 @@ function boxes(page: Page, selector: string): Promise<Box[]> {
     .filter((e) => e.getClientRects().length > 0 && !e.hidden)
     .map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.act ?? e.id ?? e.className, left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }), selector);
 }
+/** The HUD comes in piece by piece, each one dropping into place: wait until every piece has landed before measuring it. */
+async function hudSettled(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#hud *')]
+    .every((e) => e.getAnimations().every((a) => a.effect?.getComputedTiming().iterations === Infinity || a.playState === 'finished')))).toBe(true);
+}
 const inside = (b: Box, w: number, h: number) => b.left >= -0.5 && b.top >= -0.5 && b.right <= w + 0.5 && b.bottom <= h + 0.5;
 /** Pairs of boxes that share more than a hairline. */
 function overlaps(list: Box[]): string[] {
@@ -103,6 +108,7 @@ for (const [name, viewport] of Object.entries(SIZES)) {
       // Rings: camera, reset, pause.
       await startRings(page);
       await frames(page, 30);
+      await hudSettled(page);
       const ringsButtons = await boxes(page, '#hud .hud-btn');
       expect(ringsButtons.map((b) => b.name)).toEqual(['rings-cam', 'rings-reset', 'pause']);
       // Where the buttons lose their word (a narrow or a short window) they are squares a finger finds: 44px a side.
@@ -139,6 +145,7 @@ for (const [name, viewport] of Object.entries(SIZES)) {
       await act(page, 'overlay', 'touch-go').click();
       await expect(page.locator('#hud .hud-top')).toBeVisible();
       await frames(page, 30);
+      await hudSettled(page);
       const pauseBtn = (await boxes(page, '#hud .hud-btn'))[0];
       expect(pauseBtn.name).toBe('pause');
       expect(inside(pauseBtn, viewport.width, viewport.height)).toBe(true);
@@ -386,6 +393,7 @@ test.describe('a controller in the menus', () => {
     test.use({ viewport: { width: 800, height: 1280 } });
     test('the options sit two by two: down goes to the one under, not the one beside', async ({ page, pad }) => {
       await act(page, 'menu', 'rings').click();
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused(); // the page has opened and given its first focus
       await act(page, 'overlay', 'rings-route', 'course').focus();
       await pad.tap(BTN.DOWN);
       await expect(page.locator('#rings-lvl-btn')).toBeFocused();
