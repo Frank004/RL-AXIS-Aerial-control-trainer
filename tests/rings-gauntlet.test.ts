@@ -669,6 +669,57 @@ describe('Ramp lips', () => {
   });
 });
 
+describe('The column: a row of rings over a ramp that climbs to nearly upright', () => {
+  /** Drives off the pad before the ramp with the stick left alone, and gives how far off centre each ring was passed. */
+  const climb = (number: number, boostOnGround: boolean): number[] => {
+    const level = getRingsCourse('gauntlet')[number - 1];
+    const pad = level.platforms.find((p) => p.kind === 'break')!;
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: number });
+    sim.stepTick(GAS);
+    sim.checkpoint = { level: number, pad, ringIndex: 8 };
+    sim.triggerReset('manual');
+    for (let i = 0; i < 900 && sim.phase !== 'ready'; i++) sim.stepTick(NEUTRAL);
+    sim.drainEvents();
+    const off: number[] = [];
+    for (let tick = 0; tick < 120 * 12 && off.length < 3; tick++) {
+      sim.stepTick({ ...GAS, boost: boostOnGround || !sim.state.grounded ? 1 : 0 });
+      for (const ev of sim.drainEvents()) {
+        if (ev.type === 'ring_pass') off.push(ev.centerDist / level.rings[ev.ringIndex].radius);
+        if (ev.type === 'reset') return off;
+      }
+    }
+    return off;
+  };
+  const steep = (l: { surfaces: readonly Surface[] }) => l.surfaces.some((s) => s.kind === 'arc' && s.role === 'ramp' && s.sweep * DEG > 78);
+
+  it('is in three levels, and a car driven straight up the ramp under boost goes through the whole row near the middle', () => {
+    const levels = getRingsCourse('gauntlet').filter(steep).map((l) => l.number);
+    expect(levels).toEqual([15, 17, 20]);
+    for (const number of levels) for (const boostOnGround of [false, true]) {
+      const off = climb(number, boostOnGround);
+      expect(off.length, `L${number} boost on the ground ${boostOnGround}`).toBe(3);
+      for (const k of off) expect(k, `L${number} boost on the ground ${boostOnGround}`).toBeLessThan(0.5);
+    }
+  });
+
+  it('stands the row on one line that leans the way the ramp lets go, each ring square to it', () => {
+    for (const level of getRingsCourse('gauntlet').filter(steep)) {
+      const [a, b, c] = level.rings.slice(8, 11);
+      const step1 = [0, 1, 2].map((i) => b.center[i] - a.center[i]) as Vec3;
+      const step2 = [0, 1, 2].map((i) => c.center[i] - b.center[i]) as Vec3;
+      const len1 = Math.hypot(...step1), len2 = Math.hypot(...step2);
+      // one line: the second step turns less than 3° from the first
+      expect(Math.acos(dot3(step1, step2) / (len1 * len2)) * DEG).toBeLessThan(3);
+      // it climbs, and leans forward 10° to 20°
+      const lean = Math.acos(step1[1] / len1) * DEG;
+      expect(lean).toBeGreaterThan(10);
+      expect(lean).toBeLessThan(20);
+      // each ring faces along the row
+      for (const ring of [a, b, c]) expect(Math.acos(dot3(ring.normal, step1) / len1) * DEG).toBeLessThan(6);
+    }
+  });
+});
+
 describe('Wavedash: one rule for a pad, a wall and a curve', () => {
   const pad = { kind: 'start' as const, center: [0, 0, 0] as Vec3, surfaceY: 0, halfWidth: 500, halfLength: 5000, yawDeg: 0 };
   const wall = slab('wall', [0, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]);

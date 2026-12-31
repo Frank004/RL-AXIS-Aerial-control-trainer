@@ -84,8 +84,8 @@ class LevelBuilder {
   /** The line the car is meant to follow, for the tests that check the level can be flown. */
   readonly line: Vec3[] = [];
   readonly startY: number;
-  /** After a ramp: the car's speed along the line and upward, as it flies with no input (u/s). */
-  private air: { vx: number; vy: number } | null = null;
+  /** After a ramp: the car's speed along the line and upward, as it flies with no input (u/s), and the slope it left the ramp at (rad). */
+  private air: { vx: number; vy: number; slope: number } | null = null;
   /** Height added per unit of every free move of the cursor: tilts the whole level so it ends as high as it starts. */
   private readonly bias: number;
   /** How far the cursor has moved under `bias`. */
@@ -137,12 +137,6 @@ class LevelBuilder {
     return this;
   }
 
-  /** A ring lying flat, flown through straight up (`dir` 1) or straight down (-1). */
-  ringFlat(scale: number, dir: 1 | -1 = 1): this {
-    this.rings.push({ center: this.p, normal: dir > 0 ? UP : DOWN, radius: RING_GEOM.baseRadius * scale });
-    return this;
-  }
-
   /** Moves the cursor `dist` along the arc the car flies after the last ramp, with no input. */
   fly(dist: number): this {
     if (!this.air) throw new Error('fly() needs a ramp before it');
@@ -150,6 +144,27 @@ class LevelBuilder {
     const dy = this.air.vy * t - 0.5 * FLIGHT.gravity * t * t;
     this.air.vy -= FLIGHT.gravity * t;
     return this.go(dist, dy, 0, false);
+  }
+
+  /**
+   * Moves the cursor `rise` higher along the line the car takes after the last ramp when it is driven
+   * straight up it and keeps boosting, the stick left alone: its nose stays as the ramp left it, so
+   * the push is along the ramp's last slope and gravity leans the line forward as it climbs.
+   */
+  boostUp(rise: number): this {
+    if (!this.air) throw new Error('boostUp() needs a ramp before it');
+    const air = this.air, push = FLIGHT.boostAccelAir + FLIGHT.throttleAirAccel, dt = 1 / 120;
+    let fwd = 0, up = 0;
+    while (up < rise) {
+      air.vx += push * Math.cos(air.slope) * dt;
+      air.vy += (push * Math.sin(air.slope) - FLIGHT.gravity) * dt;
+      const over = Math.hypot(air.vx, air.vy) / FLIGHT.maxSpeed;
+      if (over > 1) { air.vx /= over; air.vy /= over; }
+      if (air.vy <= 0) throw new Error('boostUp() cannot climb from a ramp this shallow');
+      fwd += air.vx * dt;
+      up += air.vy * dt;
+    }
+    return this.go(fwd, up, 0, false);
   }
 
   /** A ring at the cursor, square to the arc the car is flying after the last ramp. */
@@ -330,7 +345,7 @@ class LevelBuilder {
     this.line.push(this.p);
     // What the climb leaves of the driving speed, by the height gained.
     const lip = Math.sqrt(Math.max(144, SPACE.driveSpeed * SPACE.driveSpeed - 2 * FLIGHT.gravity * radius * (1 - Math.cos(sweep))));
-    this.air = { vx: Math.max(4, lip * Math.cos(sweep)), vy: lip * Math.sin(sweep) };
+    this.air = { vx: Math.max(4, lip * Math.cos(sweep)), vy: lip * Math.sin(sweep), slope: sweep };
     return this;
   }
 
@@ -351,7 +366,7 @@ class LevelBuilder {
     });
     this.p = addScaled3(this.p, u, run);
     this.line.push(this.p);
-    this.air = rise > 0 ? { vx: (SPACE.driveSpeed * len) / run, vy: (SPACE.driveSpeed * rise) / run } : null;
+    this.air = rise > 0 ? { vx: (SPACE.driveSpeed * len) / run, vy: (SPACE.driveSpeed * rise) / run, slope: Math.atan2(rise, len) } : null;
     return this;
   }
 
@@ -748,10 +763,14 @@ const RUN = {
     chainOf(b, s, [-6, -4, -2, -1, 0, 0]);
   },
 
-  /** A quarter pipe and a column of flat rings over it, flown straight up. */
+  /**
+   * A quarter pipe and a column of rings over it. The rings stand in a row on the line the car takes
+   * when it is driven straight up the ramp and keeps boosting, each square to that line: the ramp
+   * lets go ten degrees short of upright, so the row leans forward with it.
+   */
   column: (): Run => (b, s) => {
     b.ramp(80, { radius: 28, runIn: 40 });
-    for (let i = 0; i < 3; i++) b.go(3, i === 0 ? 14 : 40, 0, false).ringFlat(s);
+    for (const rise of [14, 40, 40]) b.boostUp(rise).ringArc(s);
     b.go(70, 20).ring(0.86, 0.4);
     chainOf(b, s, [-6, -6, -4, -2]);
   },
