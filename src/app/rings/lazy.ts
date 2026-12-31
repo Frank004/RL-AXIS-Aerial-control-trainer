@@ -65,7 +65,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
   const set = (s: RingsLoadState) => {
     state = s;
     diagNote('rings', error ? s + ' (' + error.slice(0, 60) + ')' : s);
-    try { onChange(); } catch (e) { console.error(e); }
+    try { onChange(); } catch (e) { console.error(e); diagNote('rings', s + ', card not drawn (' + (e instanceof Error ? e.message : String(e)).slice(0, 60) + ')'); }
   };
   const unwatch = () => { clearTimeout(watch); watch = undefined; };
 
