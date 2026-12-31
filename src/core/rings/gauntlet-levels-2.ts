@@ -1,5 +1,5 @@
 import { RAD } from '../math.ts';
-import { big, chainOf, G, lift, looping, meet, PIECE, RUN, SPACE, times, type LevelBuilder, type LevelSpec, type Run, type Side } from './gauntlet-builder.ts';
+import { big, chainOf, G, lift, looping, meet, RUN, SPACE, times, type LevelBuilder, type LevelSpec, type Run, type Side } from './gauntlet-builder.ts';
 
 /**
  * Levels 6 to 10 of the Gauntlet, the second world: pieces start to follow one another.
@@ -26,15 +26,12 @@ const hop = (hand: 1 | -1 = 1): Run => (b, s) => {
 
 /**
  * Off a ramp to an arched ceiling with its panel, down onto a slope, and away along a chain that weaves.
- * The roof's own panel ends above the straight way to the ring beyond, so a second one stands flush
- * under it: the way on is over both, along the arch.
+ * The panel reaches under the straight way to the ring beyond: the way on is over it, along the arch.
  */
 const archWeave = (angle: number, len: number, hand: 1 | -1 = 1): Run => (b, s) => {
   b.ramp(angle, { runIn: 30 });
   b.fly(44).ringArc(big(s));
-  // Where the roof's panel ends, over the cursor: the arch's top, less the slot and the panel under it.
-  const under = 16 + 150 * (1 - Math.cos(len / 300)) - PIECE.roofSlot - PIECE.roofPanel;
-  b.arch(len, { clear: 16, radius: 150, block: true }).panel('up', len / 2, -under).go(len, 0, 0, false);
+  b.arch(len, { clear: 16, radius: 150, block: true }).go(len, 0, 0, false);
   b.go(SPACE.before + 24, -17);
   b.slope(56, -16);
   b.go(SPACE.before + 20, -6).ring(s, -0.15);

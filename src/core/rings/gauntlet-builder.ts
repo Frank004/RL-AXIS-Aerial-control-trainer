@@ -51,9 +51,13 @@ export const PIECE = {
   /** A pipe's radius, and the most a bent pipe turns from one of its lengths to the next, degrees. */
   pipeRadius: 15,
   pipeStep: 10,
-  /** Under a roof with a panel: the height of the slot left between the two, and of the panel under it. */
+  /**
+   * Under a roof with a panel: the height of the slot left between the two, and of the panel under it.
+   * The panel reaches well under the straight way from the ring before the roof to the one after it,
+   * which sinks as it goes: a shorter one is flown under.
+   */
   roofSlot: 8,
-  roofPanel: 26,
+  roofPanel: 44,
 } as const;
 
 /**

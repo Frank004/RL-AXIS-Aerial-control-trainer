@@ -1,5 +1,4 @@
 import { big, chainOf, G, LevelBuilder, looping, meet, RUN, SPACE, type LevelSpec, type Run, type Side } from './gauntlet-builder.ts';
-import { cross3, dot3 } from './surfaces.ts';
 
 /**
  * Levels 1 to 5 of the Gauntlet, the first world. Every obstacle and every kind of platform is here
@@ -8,20 +7,6 @@ import { cross3, dot3 } from './surfaces.ts';
  * A level is its name and the runs it is made of, forty rings in all. A run used by this world alone
  * is written here, with the builder's pieces; one that more worlds share is in gauntlet-builder.ts.
  */
-
-/**
- * A pipe's fan comes from the builder with a mirrored frame (u x v = -n), which cannot be drawn as
- * a turn of the bar. Turning the bar's `v` round sets it right and hits nothing differently: the bar
- * is the same either way up.
- */
-const squareFans = (run: Run): Run => (b, s) => {
-  const from = b.hazards.length;
-  run(b, s);
-  for (let i = from; i < b.hazards.length; i++) {
-    const h = b.hazards[i];
-    if (h.role === 'rotor' && dot3(cross3(h.u, h.v), h.n) < 0) b.hazards[i] = { ...h, v: [-h.v[0], -h.v[1], -h.v[2]] };
-  }
-};
 
 /**
  * A pad with a slow hammer swinging over it: down onto the pad, through while the head is away, and
@@ -208,7 +193,7 @@ const wallSwap = (first: Side): Run => (b, s) => {
  * A pipe that bends and winds down with a slow fan in it, and out of it to a pad under a hammer: two
  * moving things to time, one after the other.
  */
-const bentFan = (turn: number): Run => looping(squareFans((b, s) => {
+const bentFan = (turn: number): Run => looping((b, s) => {
   chainOf(b, s, [1, 0]);
   b.go(SPACE.before + 10, 0, 0, false);
   b.bend(turn, { rise: -20, rate: 0.5, fans: [0.5] });
@@ -216,7 +201,7 @@ const bentFan = (turn: number): Run => looping(squareFans((b, s) => {
   chainOf(b, s, [-4]);
   hammerPad(b).ring(big(s, 1.2), 0.15);
   chainOf(b, s, [10, 6, -4], [-10, -10, -8]);
-}), turn);
+}, turn);
 
 /**
  * Blocking panels, each across the straight way from one ring to the next: the first is passed
@@ -274,7 +259,7 @@ const firstRoof: Run = (b, s) => {
 export const LEVELS_1: readonly LevelSpec[] = [
   { en: 'First Contact', es: 'Primer Contacto', runs: [RUN.bank(-1), rampTurn(-45), wallLand('right'), hammerSlopes(1), wallCrest('left')], bars: [[3, 'v']] },
   { en: 'Rise and Fall', es: 'Sube y Baja', runs: [climbTurns, slopeTurn, pipeLand, diveUnder, rampWall('right', [6, 10, -4, -10, -8, -4], [-10, -10, 0, 12, 12, 0])], bars: [[5, 'h'], [37, 'v']] },
-  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [swingOut, catchHammer, squareFans(RUN.pipe({ pitch: -9, fans: 1, rate: 0.6 })), swingBack, rampWall('left', [8, 10, -6, -12, -6, 2], [10, 10, -4, -12, -12, 0])], bars: [[5, 'h'], [37, 'v']] },
+  { en: 'Launch and Catch', es: 'Salto y Atrapa', runs: [swingOut, catchHammer, RUN.pipe({ pitch: -9, fans: 1, rate: 0.6 }), swingBack, rampWall('left', [8, 10, -6, -12, -6, 2], [10, 10, -4, -12, -12, 0])], bars: [[5, 'h'], [37, 'v']] },
   { en: 'Horseshoe', es: 'Herradura', runs: [panels, curveCrest(-45), coveHammer('left'), horseshoe, RUN.plunge()], bars: [[1, 'v'], [13, 'v'], [38, 'h']] },
   { en: 'Left and Right', es: 'Izquierda y Derecha', runs: [curveCrest(-60), wallSwap('left'), bentFan(80), firstRoof, RUN.sChain()], bars: [[6, 'h'], [13, 'v'], [29, 'h']] },
 ];
