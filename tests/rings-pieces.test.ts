@@ -4,7 +4,7 @@ import { buildCoursePieces } from '../src/app/rings/rings-pieces.ts';
 import { getRingsCourse } from '../src/core/rings/index.ts';
 import { GAUNTLET_WORLDS } from '../src/app/rings/gauntlet-worlds.ts';
 import { hazardPose, type Hazard } from '../src/core/rings/hazards.ts';
-import type { Surface } from '../src/core/rings/surfaces.ts';
+import { SURFACE, type Surface } from '../src/core/rings/surfaces.ts';
 
 // Three.js builds its objects without a renderer, so what a level's hazards are drawn with can be
 // checked here: one mesh a hazard, one material for all of them, and a shape that is the one the
@@ -206,9 +206,13 @@ describe('Hazards as drawn: one mesh each, and each a thing of the world it stan
       });
       expect(slabs, `L${n}`).toBeGreaterThan(5);
       // Everything that is not a hazard: one group for the slabs, one for the panels, one for each pipe (levels 1, 12 and 16 stand in one world each).
+      // Level 12 has a cove: its see-through curves are one object more in the slabs' group.
+      const coves = lvl.surfaces.filter((s) => s.kind === 'arc' && s.glass).length;
+      expect(coves > 0, `L${n}`).toBe(n === 12);
       const groups = group.children.filter((o) => !(o instanceof THREE.Mesh));
       const threes = groups.filter((g) => g.children.length === 3);
-      expect(threes.length, `L${n}`).toBe(groups.length);
+      expect(threes.length, `L${n}`).toBe(groups.length - (coves ? 1 : 0));
+      expect(groups.filter((g) => g.children.length === 4).length, `L${n}`).toBe(coves ? 1 : 0);
       const drawn = (kind: 'top' | 'panel') => groups.filter((g) => {
         const first = g.children[0] as THREE.Mesh;
         const tris = first.geometry.attributes.position.count / (first.geometry.index ? 1 : 3);
@@ -218,8 +222,71 @@ describe('Hazards as drawn: one mesh each, and each a thing of the world it stan
       expect(drawn('panel').length, `L${n} panel groups`).toBe(panels ? 1 : 0);
       // The slabs' driven faces are all there: a flat slab's is two triangles, a curved one's more.
       const faces = drawn('top')[0].children[0] as THREE.Mesh;
-      expect(faces.geometry.attributes.position.count / 3, `L${n}`).toBeGreaterThanOrEqual(slabs * 2);
+      expect(faces.geometry.attributes.position.count / 3, `L${n}`).toBeGreaterThanOrEqual((slabs - coves) * 2);
     }
+  });
+
+  it('draws every cove see-through, the whole slab in one thin layer, and nothing else of the slabs', () => {
+    let seen = 0;
+    for (let n = 1; n <= 20; n++) {
+      const lvl = level(n);
+      const group = new THREE.Group();
+      buildCoursePieces(lvl, group);
+      const coves = lvl.surfaces.filter((s): s is Extract<Surface, { kind: 'arc' }> => s.kind === 'arc' && s.glass === true);
+      // The slabs' groups: the ones with rims, whose first object is not a panel's (a panel's slab keeps its index).
+      const slabGroups = group.children.filter((g) => !(g instanceof THREE.Mesh) && g.children.some((o) => o instanceof THREE.LineSegments) &&
+        !(g.children[0] instanceof THREE.Mesh && (g.children[0] as THREE.Mesh).geometry.index !== null));
+      const meshes = slabGroups.flatMap((g) => g.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh));
+      const clear = meshes.filter((m) => (m.material as THREE.Material).transparent);
+      const solid = meshes.filter((m) => !(m.material as THREE.Material).transparent);
+      if (!coves.length) {
+        // A level without one has nothing more to draw than before.
+        expect(clear.length, `L${n}`).toBe(0);
+        for (const g of slabGroups) expect(g.children.length, `L${n}`).toBe(3);
+        continue;
+      }
+      seen += coves.length;
+      expect(clear.length, `L${n}`).toBeGreaterThan(0);
+      expect(clear.length, `L${n}`).toBeLessThanOrEqual(slabGroups.length);
+      for (const m of clear) {
+        const mat = m.material as THREE.MeshStandardMaterial;
+        expect(mat.opacity, `L${n}`).toBeLessThan(0.45);
+        expect(mat.opacity, `L${n}`).toBeGreaterThan(0.15);
+        // One layer from any side, and nothing behind it is hidden by it.
+        expect(mat.side, `L${n}`).toBe(THREE.FrontSide);
+        expect(mat.depthWrite, `L${n}`).toBe(false);
+      }
+      // What is see-through is the coves, each a whole slab: face, back and ends.
+      const want = new THREE.Box3(), got = new THREE.Box3();
+      for (const m of clear) got.union(new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position as THREE.BufferAttribute));
+      for (const s of coves) {
+        const e1 = [s.axis[1] * s.e0[2] - s.axis[2] * s.e0[1], s.axis[2] * s.e0[0] - s.axis[0] * s.e0[2], s.axis[0] * s.e0[1] - s.axis[1] * s.e0[0]];
+        for (const end of [-1, 1]) for (const r of [s.radius, s.radius + SURFACE.thickness]) for (const e of [s.e0, e1]) {
+          want.expandByPoint(new THREE.Vector3(...s.origin.map((c, k) => c + s.axis[k] * s.halfLen * end + e[k] * r)));
+        }
+      }
+      for (const k of ['x', 'y', 'z'] as const) {
+        expect(got.min[k], `L${n} ${k}`).toBeCloseTo(want.min[k], 3);
+        expect(got.max[k], `L${n} ${k}`).toBeCloseTo(want.max[k], 3);
+      }
+      // And no solid slab is drawn where a cove's face is.
+      const p = new THREE.Vector3();
+      for (const m of solid) {
+        const at = m.geometry.attributes.position;
+        for (const s of coves) {
+          const e1 = [s.axis[1] * s.e0[2] - s.axis[2] * s.e0[1], s.axis[2] * s.e0[0] - s.axis[0] * s.e0[2], s.axis[0] * s.e0[1] - s.axis[1] * s.e0[0]];
+          let on = 0;
+          for (let i = 0; i < at.count; i++) {
+            p.fromBufferAttribute(at, i).sub(new THREE.Vector3(...s.origin));
+            const along = p.x * s.axis[0] + p.y * s.axis[1] + p.z * s.axis[2];
+            const a = p.x * s.e0[0] + p.y * s.e0[1] + p.z * s.e0[2], b = p.x * e1[0] + p.y * e1[1] + p.z * e1[2];
+            if (Math.abs(along) < s.halfLen - 1 && Math.abs(Math.hypot(a, b) - s.radius) < 1e-3 && a > 1 && b > 1) on++;
+          }
+          expect(on, `L${n}`).toBe(0);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(4);
   });
 
   it('winds the stripes as wide on a long bar as on a short one', () => {

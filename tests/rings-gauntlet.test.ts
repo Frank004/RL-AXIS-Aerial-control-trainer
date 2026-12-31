@@ -718,6 +718,25 @@ describe('Gauntlet: the twenty levels', () => {
     }
   });
 
+  it('marks every cove see-through and no other piece, in a level alone and joined into Endless', () => {
+    // A cove by its make: a quarter turn about a level axis that begins as a wall and curls up and over the line.
+    const isCove = (s: Surface): boolean =>
+      s.kind === 'arc' && s.role === 'curve' && Math.abs(s.axis[1]) < 1e-9 && Math.abs(s.e0[1]) < 1e-9 &&
+      Math.abs(s.sweep - Math.PI / 2) < 1e-9 && cross3(s.axis, s.e0)[1] > 0.99;
+    const counts = [course, getEndlessCourse('gauntlet')].map((levels) => {
+      let coves = 0;
+      for (const lvl of levels) {
+        for (const s of lvl.surfaces) {
+          expect(s.kind === 'arc' && s.glass === true, `L${lvl.number} ${s.role}`).toBe(isCove(s));
+          if (isCove(s)) coves++;
+        }
+      }
+      return coves;
+    });
+    expect(counts[0]).toBeGreaterThan(4);
+    expect(counts[1]).toBe(counts[0]);
+  });
+
   it('opens level 19 with a ramp straight off its pad and a column of rings over it, so its long way down starts from a pad no higher than any other', () => {
     const lvl = course[18];
     // The pad stands where Endless puts every level's: at the first level's height.

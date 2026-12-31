@@ -57,7 +57,7 @@ function arrowGeometry(): THREE.ShapeGeometry {
 }
 
 /** The materials of one world's pieces. */
-interface PieceMats { world: GauntletWorld; top: THREE.Material; side: THREE.Material; rim: THREE.Material; panel: THREE.Material; panelRim: THREE.Material; arrow: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
+interface PieceMats { world: GauntletWorld; top: THREE.Material; side: THREE.Material; rim: THREE.Material; panel: THREE.Material; panelRim: THREE.Material; arrow: THREE.Material; glass: THREE.Material; shell: THREE.Material; shellBack: THREE.Material; hoop: THREE.Material; pal: PiecePalette }
 
 /** The part of `geo` that is in the given groups, as a geometry of its own. `geo` has no index. */
 function partOf(geo: THREE.BufferGeometry, groups: readonly number[]): THREE.BufferGeometry {
@@ -74,10 +74,34 @@ function partOf(geo: THREE.BufferGeometry, groups: readonly number[]): THREE.Buf
   return out;
 }
 
+/** How much of a see-through curve's colour is laid over what is behind it. */
+const GLASS_OPACITY = 0.3;
+/** How far apart the lines across a see-through curve are, along its length. */
+const RIB_STEP = 12.5;
+
+/**
+ * The lines across the driven face of a see-through curve, in its own frame (see `slabParts`): an
+ * arc from one edge to the other every `RIB_STEP` along it. With its rim they are all of it that is
+ * not seen through, so they are what shows where its face is.
+ */
+function ribs(s: ArcSurface, segs: number): THREE.BufferGeometry {
+  const at: number[] = [];
+  const count = Math.max(1, Math.round((s.halfLen * 2) / RIB_STEP));
+  for (let i = 1; i < count; i++) {
+    const y = -s.halfLen + (s.halfLen * 2 * i) / count;
+    for (let k = 0; k < segs; k++) {
+      const a = (s.sweep * k) / segs, b = (s.sweep * (k + 1)) / segs;
+      at.push(Math.sin(a) * s.radius, y, Math.cos(a) * s.radius, Math.sin(b) * s.radius, y, Math.cos(b) * s.radius);
+    }
+  }
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+}
+
 /** A slab where it stands in the level, in the three parts it is drawn in: the face that is driven on, the rest of it, and its rim. */
 function slabParts(s: Surface): { top: THREE.BufferGeometry; side: THREE.BufferGeometry; rim: THREE.BufferGeometry } {
   const place = new THREE.Matrix4();
   let solid: THREE.BufferGeometry, top: number[], side: number[];
+  let lines: THREE.BufferGeometry | null = null;
   if (s.kind === 'quad') {
     // Local X along the length, Y along the width, Z out of the driven face; the slab lies behind it.
     solid = new THREE.BoxGeometry(s.halfU * 2, s.halfV * 2, SURFACE.thickness).toNonIndexed();
@@ -110,12 +134,14 @@ function slabParts(s: Surface): { top: THREE.BufferGeometry; side: THREE.BufferG
     // An extruded shape has two groups: its two flat ends, then everything round them.
     top = [1];
     side = [0];
+    if (s.glass) lines = ribs(s, segs);
     // Angle 0 is local +Z and grows toward local +X: local Z = e0, local X = axis x e0, local Y = axis.
     const e1 = e1Of(s);
     place.makeBasis(vx.set(e1[0], e1[1], e1[2]), vy.set(s.axis[0], s.axis[1], s.axis[2]), vz.set(s.e0[0], s.e0[1], s.e0[2])).setPosition(s.origin[0], s.origin[1], s.origin[2]);
   }
+  const edges = new THREE.EdgesGeometry(solid, 30);
   return {
-    rim: new THREE.EdgesGeometry(solid, 30).applyMatrix4(place),
+    rim: (lines ? mergeGeometries([edges, lines], false) : edges).applyMatrix4(place),
     top: partOf(solid, top).applyMatrix4(place),
     side: partOf(solid, side).applyMatrix4(place),
   };
@@ -126,19 +152,28 @@ function slabParts(s: Surface): { top: THREE.BufferGeometry; side: THREE.BufferG
  * coves), drawn as three objects however many there are: the faces that are driven on, the rest of
  * each slab, and the rims. Each slab alone would be several: a mesh is drawn once for every
  * material it wears, and a flat slab wears one on each of its six faces.
+ * The see-through curves among them (the coves) are a fourth object, all of them together and each
+ * one whole, back and ends too: the car is looked for from outside the curve. Their rims are with
+ * the others'. A level with none has no fourth object.
  * (A whole tube is not built here: a pipe's lengths are drawn together, see `buildPipe`. Nor is a
  * panel: see `buildPanels`.)
  */
 function buildSlabs(slabs: readonly Surface[], m: PieceMats): THREE.Object3D {
-  const parts = slabs.map(slabParts);
+  const parts = slabs.map((s) => ({ ...slabParts(s), clear: isGlass(s) }));
+  const solid = parts.filter((q) => !q.clear), clear = parts.filter((q) => q.clear);
   const g = new THREE.Group();
-  g.add(
-    new THREE.Mesh(mergeGeometries(parts.map((q) => q.top), false), m.top),
-    new THREE.Mesh(mergeGeometries(parts.map((q) => q.side), false), m.side),
-    new THREE.LineSegments(mergeGeometries(parts.map((q) => q.rim), false), m.rim),
-  );
+  if (solid.length) {
+    g.add(
+      new THREE.Mesh(mergeGeometries(solid.map((q) => q.top), false), m.top),
+      new THREE.Mesh(mergeGeometries(solid.map((q) => q.side), false), m.side),
+    );
+  }
+  g.add(new THREE.LineSegments(mergeGeometries(parts.map((q) => q.rim), false), m.rim));
+  if (clear.length) g.add(new THREE.Mesh(mergeGeometries(clear.flatMap((q) => [q.top, q.side]), false), m.glass));
   return g;
 }
+
+const isGlass = (s: Surface): boolean => s.kind === 'arc' && s.glass === true;
 
 function e1Of(s: ArcSurface): [number, number, number] {
   return [
@@ -510,6 +545,8 @@ export function buildCoursePieces(level: RingsLevel, target: THREE.Group): Piece
         panelRim: new THREE.LineBasicMaterial({ color: pal.arrow }),
         // The arrow lies a hair off its panel's face: from far off the two would be at one depth and flicker, so it is drawn as the nearer.
         arrow: new THREE.MeshBasicMaterial({ color: pal.arrow, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+        // A see-through curve is a closed slab drawn by its near faces alone: one thin layer whichever side it is seen from.
+        glass: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.5, metalness: 0.05, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }),
         shell: new THREE.MeshStandardMaterial({ color: pal.top, roughness: 0.5, metalness: 0.05, side: THREE.BackSide, transparent: true, opacity: 0.4, depthWrite: false }),
         shellBack: new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.8, side: THREE.FrontSide, transparent: true, opacity: 0.2, depthWrite: false }),
         hoop: new THREE.MeshBasicMaterial({ color: pal.trim }),
