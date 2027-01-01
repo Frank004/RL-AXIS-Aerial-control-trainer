@@ -129,8 +129,17 @@ the bottom, with the car in between. Held sideways, the guide is a column on one
 side chosen in Settings; "Bottom" counts as right), the result is a column on the other, the
 menu lists its options in two columns and the review keeps both views side by side. Long
 menus scroll with the title and Back pinned. Touch targets are at least 40 px, the menu
-hints are hidden until a controller is found, and the Hint button of Brief help mode stays in the guide. Play still needs
-a controller: pair one over Bluetooth, and the menu says so until one is found.
+hints are hidden until a controller is found, and the Hint button of Brief help mode stays in the guide. Play needs
+a controller paired over Bluetooth or the on-screen controls, and the menu says which is in use.
+
+### On-screen controls
+
+Settings › Controls › **On-screen controls** (off by default) draws a stick and buttons over the
+game for a phone or tablet. The stick appears where the left thumb lands, and goes through the same
+dead zone and sensitivity as a controller stick. In the matches, endless runs, ball touches and free
+practice there is one button, Air Roll. In Rings there are four: Gas, Jump, Powerslide and Air
+Roll. Boost and Brake have no button on screen, so flying a Rings course still needs a controller or
+a keyboard. The keyboard and a controller work as always alongside them.
 
 ## How it is built
 
@@ -218,7 +227,8 @@ tank shares the map's best times: it can only be slower than the same run with i
 - **No physical controller in the automated checks.** Detection, labels, bindings, disconnects and
   held buttons are tested with a simulated Gamepad. Real pads, and switching windows for real
   rather than through synthetic blur and visibility events, are manual checks.
-- **Play needs a keyboard or a controller.** There are no on-screen touch controls.
+- **The on-screen controls have no Boost or Brake button,** so flying a Rings course needs a
+  keyboard or a controller. They have only been checked in emulated browsers, not on a phone.
 - **Everything stays in this browser.** Settings, the controller profile, records, the last 30
   sessions and the top 10 of each board live in `localStorage`; there is no account or sync, and
   clearing site data erases them. Stored values that are corrupt or out of range go back to their

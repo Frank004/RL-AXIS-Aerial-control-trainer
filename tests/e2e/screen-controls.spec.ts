@@ -1,0 +1,112 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from '../helpers/fixtures.ts';
+import { act, blurWindow, closeOverlays, expectSettled, openApp, openSettings, sampleText, startPractice, startRings } from '../helpers/app.ts';
+import { frames } from '../helpers/gamepad.ts';
+
+/** The on-screen stick and buttons on an iPhone-sized touch screen. */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const button = (page: Page, id: string) => page.locator(`#screen-controls [data-b="${id}"]`);
+
+/** A finger of its own: a pointer event at the element's centre, moved by `dx`, `dy`. Several can be down at once. */
+async function finger(page: Page, selector: string, type: string, pointerId: number, dx = 0, dy = 0) {
+  await page.evaluate(({ selector: s, type: kind, pointerId: id, dx: x, dy: y }) => {
+    const el = document.querySelector(s)!, r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent(kind, { pointerId: id, pointerType: 'touch', clientX: r.left + r.width / 2 + x, clientY: r.top + r.height / 2 + y, bubbles: true, cancelable: true }));
+  }, { selector, type, pointerId, dx, dy });
+}
+
+async function turnOn(page: Page) {
+  await openSettings(page, 'controls');
+  await page.locator('#overlay [data-in="screen-controls"]').check();
+  await closeOverlays(page);
+}
+
+test.describe('on-screen controls', () => {
+  test.beforeEach(async ({ page }) => { await openApp(page); });
+
+  test('absent until the setting is on, kept over a reload, and gone when it is off again', async ({ page }) => {
+    await startRings(page);
+    await expect(page.locator('#screen-controls')).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('#menu')).toBeVisible();
+    await turnOn(page);
+    await page.reload();
+    await expect(page.locator('#menu')).toBeVisible();
+    await expect(page.locator('#screen-controls')).toBeHidden();
+    await startRings(page);
+    for (const id of ['gas', 'jump', 'handbrake', 'airRoll']) await expect(button(page, id)).toBeVisible();
+    await expect(page.locator('#screen-controls [data-b]')).toHaveCount(4);
+    // Over the pause card there is nothing of them.
+    await act(page, 'hud', 'pause').click();
+    await expect(page.locator('#screen-controls')).toBeHidden();
+    await openSettings(page, 'controls');
+    await page.locator('#overlay [data-in="screen-controls"]').uncheck();
+    await expect(page.locator('#screen-controls')).toHaveCount(0);
+  });
+
+  test('a press on gas moves the car in Rings, and the stick registers with it', async ({ page }) => {
+    await turnOn(page);
+    await startRings(page);
+    await expect(page.locator('#r-time')).toHaveClass(/\bheld\b/);
+    await finger(page, '.sc-zone', 'pointerdown', 11);
+    await finger(page, '.sc-zone', 'pointermove', 11, 40, 0);
+    await finger(page, '#screen-controls [data-b="gas"]', 'pointerdown', 12);
+    await expect(page.locator('#r-time')).not.toHaveClass(/\bheld\b/, { timeout: 20_000 });
+    await expect(page.locator('#r-time')).not.toHaveText('00:00.0');
+    await expect(button(page, 'gas')).toHaveClass(/\bdown\b/);
+    await expect(page.locator('.sc-base')).toHaveClass(/\bon\b/);
+    await finger(page, '#screen-controls [data-b="gas"]', 'pointercancel', 12);
+    await finger(page, '.sc-zone', 'pointercancel', 11);
+    await expect(button(page, 'gas')).not.toHaveClass(/\bdown\b/);
+    await expect(page.locator('.sc-base')).not.toHaveClass(/\bon\b/);
+  });
+
+  test('stick and Air Roll held together reach the car, and pointercancel lets both go', async ({ page }) => {
+    await turnOn(page);
+    await startPractice(page);
+    await expect(button(page, 'airRoll')).toBeVisible();
+    await expect(button(page, 'gas')).toBeHidden();
+    await frames(page, 3);
+    const chip = page.locator('#g-chips .chip.on');
+    await finger(page, '.sc-zone', 'pointerdown', 21);
+    await finger(page, '.sc-zone', 'pointermove', 21, 52, 0);
+    await finger(page, '#screen-controls [data-b="airRoll"]', 'pointerdown', 22);
+    await expect(chip).toHaveCount(1); // the guide's Air Roll chip: the game reads the button
+    const [a, b] = await sampleText(page, '#practice .live b');
+    expect(b, 'the car turns under the stick').not.toBe(a);
+    await finger(page, '#screen-controls [data-b="airRoll"]', 'pointercancel', 22);
+    await finger(page, '.sc-zone', 'pointercancel', 21);
+    await expect(chip).toHaveCount(0);
+    await expectSettled(page, '#practice .live b'); // the stick is back at the centre
+  });
+
+  test('losing focus lets everything go', async ({ page }) => {
+    await turnOn(page);
+    await startRings(page);
+    await finger(page, '#screen-controls [data-b="gas"]', 'pointerdown', 31);
+    await expect(button(page, 'gas')).toHaveClass(/\bdown\b/);
+    await blurWindow(page);
+    await expect(page.locator('#overlay')).toBeVisible();
+    await expect(page.locator('#screen-controls [data-b].down')).toHaveCount(0);
+  });
+
+  test('two real touches at once: the stick and a button', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'real multitouch is driven through the DevTools protocol');
+    await turnOn(page);
+    await startRings(page);
+    const centre = async (s: string) => { const r = (await page.locator(s).boundingBox())!; return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+    const stick = await centre('.sc-zone'), gas = await centre('#screen-controls [data-b="gas"]');
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', [{ ...stick, id: 1 }]);
+    await touch('touchStart', [{ ...stick, id: 1 }, { ...gas, id: 2 }]);
+    await touch('touchMove', [{ x: stick.x + 40, y: stick.y, id: 1 }, { ...gas, id: 2 }]);
+    await expect(button(page, 'gas')).toHaveClass(/\bdown\b/);
+    await expect(page.locator('.sc-knob')).toHaveAttribute('style', /translate\(/);
+    await expect(page.locator('#r-time')).not.toHaveClass(/\bheld\b/, { timeout: 20_000 });
+    await touch('touchEnd', []);
+    await expect(button(page, 'gas')).not.toHaveClass(/\bdown\b/);
+    await expect(page.locator('.sc-base')).not.toHaveClass(/\bon\b/);
+  });
+});
