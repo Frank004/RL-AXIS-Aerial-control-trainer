@@ -11,7 +11,7 @@ import { installGrade } from './grade.ts';
 import { ROOM_LIGHT, type LightRig } from './light-rig.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
-import { TyreSmoke } from './tyre-smoke.ts';
+import { BOOST_TRAIL, Puffs, TYRE_SMOKE } from './puffs.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
@@ -29,6 +29,8 @@ const KEY_DISTANCE = 20;
 const SHADOW_HALF = 2.9;
 /** Layer of the shapes only the shadow pass draws. */
 const SHADOW_LAYER = 1;
+/** How far behind the car's middle the boost's trail starts: the end of the flame. */
+const TRAIL_BACK = 2;
 /** Grid the shadow's stand-in car is snapped to: finer than the blur. */
 const SHADOW_CELL = 0.09;
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
@@ -142,7 +144,10 @@ export class Scene3D {
   private readonly vPivot = new THREE.Vector3();
   private wheelRoll = 0;
   private wheelRollRate = 0;
-  private smoke = new TyreSmoke();
+  private smoke = new Puffs(TYRE_SMOKE);
+  /** The boost's trail, in Rings only: in the simulator room the car flies on the spot, and a trail would pile up behind it. */
+  private trail = new Puffs(BOOST_TRAIL);
+  private trailAt = [new THREE.Vector3()];
   private smokeAmount = 0;
   private smokeDt = 0;
   private smokeAt = [new THREE.Vector3(), new THREE.Vector3()];
@@ -274,7 +279,7 @@ export class Scene3D {
     const ballBody = this.ball.children[0];
     ballBody.castShadow = true;
     ballBody.layers.enable(SHADOW_LAYER);
-    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points);
+    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points, this.trail.points);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
     zm.renderOrder = 4;
@@ -493,6 +498,7 @@ export class Scene3D {
         for (const k of CAR_KINDS) for (const p of this.wheelParts[k] ?? []) p.node.quaternion.copy(p.base);
         this.wheelsPosed = false;
         this.smoke.clear();
+        this.trail.clear();
       }
       this.wheelRoll = this.wheelRollRate = this.smokeAmount = this.smokeDt = 0;
       return;
@@ -572,6 +578,13 @@ export class Scene3D {
       }
     }
     this.smoke.step(this.smokeDt, this.smokeAmount, this.smokeAt, Math.min(tyres.length, this.smokeAt.length));
+    // The trail starts where the flame ends. Not in the lighter drawing: it is the one effect here that adds to the picture's fill.
+    const burning = this.flame.visible && this.player.visible && !this.lowDetail;
+    if (burning) {
+      this.flame.updateWorldMatrix(true, false);
+      this.flame.localToWorld(this.trailAt[0].set(0, 0, -TRAIL_BACK));
+    }
+    this.trail.step(this.smokeDt, burning ? 1 : 0, this.trailAt, 1);
     this.smokeDt = 0;
   }
 
@@ -1024,13 +1037,15 @@ export class Scene3D {
     }
     r.setViewport(0, 0, w, h); r.setScissor(0, 0, w, h);
     r.clear();
-    // Tyre smoke belongs to the Rings drive only.
+    // Tyre smoke and the boost's trail belong to the Rings drive only.
     this.smoke.points.visible = false;
+    this.trail.points.visible = false;
     for (const v of views) {
       if (v.el) continue;
       v.before?.();
       if (v.cam === 'rings') {
         this.smoke.setScale(h * pr * 0.5);
+        this.trail.setScale(h * pr * 0.5);
         this.stepSmoke();
       }
       this.updateView(v.cam);
