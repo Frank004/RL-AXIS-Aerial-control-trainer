@@ -487,3 +487,56 @@ describe('RingsWorld landing', () => {
     expect(placed.playerPos[1]).toBeCloseTo(restY, 9);
   });
 });
+
+describe('The flash on the next ring when one is passed', () => {
+  const flashOf = (scene: THREE.Scene): THREE.Mesh => {
+    const found: THREE.Mesh[] = [];
+    scene.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.TorusGeometry && o.geometry.parameters.radius === 1) found.push(o); });
+    expect(found.length).toBe(1); // one mesh for every ring
+    return found[0];
+  };
+
+  it('opens out from the ring after the one the car flew through and is gone a third of a second later', () => {
+    const { scene, world } = makeWorld();
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal', route: 'endless', flightModel: carried });
+    world.sync(sim, 0, 'chase', 0, 1 / 60);
+    const flash = flashOf(scene), mat = flash.material as THREE.MeshBasicMaterial;
+    expect(flash.visible).toBe(false);
+
+    // The ring flown through is behind the camera by then; the next one is what the player looks at.
+    const ring = sim.currentLevel.rings[1];
+    passRing(world, sim, 0);
+    expect(sim.ringIndex).toBe(1);
+    expect(flash.visible).toBe(true);
+    expect(flash.position.toArray()).toEqual([...ring.center]);
+    expect(flash.scale.x).toBeCloseTo(ring.radius, 6);
+    const bright = mat.opacity;
+    expect(bright).toBeGreaterThan(0.5);
+    // It writes no depth and takes no fog: it is light, not a thing in the world.
+    expect(mat.depthWrite).toBe(false);
+    expect(mat.blending).toBe(THREE.AdditiveBlending);
+
+    world.sync(sim, 0, 'chase', 0.2, 1 / 60);
+    expect(flash.visible).toBe(true);
+    expect(flash.scale.x).toBeGreaterThan(ring.radius * 1.2);
+    expect(mat.opacity).toBeLessThan(bright * 0.5);
+
+    world.sync(sim, 0, 'chase', 0.4, 1 / 60);
+    expect(flash.visible).toBe(false);
+  });
+
+  it('is left out of the lighter drawing, and a level shown already cleared does not flash', () => {
+    const { scene, world } = makeWorld();
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal', route: 'endless', flightModel: carried });
+    world.sync(sim, 0, 'chase', 0, 1 / 60);
+    const flash = flashOf(scene);
+    world.setLowDetail(true);
+    passRing(world, sim, 0);
+    expect(sim.ringIndex).toBe(1);
+    expect(flash.visible).toBe(false);
+    // Back in full detail nothing plays late: the pass was not kept.
+    world.setLowDetail(false);
+    world.sync(sim, 0, 'chase', 0.05, 1 / 60);
+    expect(flash.visible).toBe(false);
+  });
+});
