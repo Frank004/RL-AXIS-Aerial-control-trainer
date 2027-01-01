@@ -34,6 +34,10 @@ describe.each(CAR_KINDS)('assembled %s car', (kind) => {
     }
   });
 
+  it('gives every part vertex colours, so the whole car shares one shader', () => {
+    for (const m of meshes(car)) expect(m.geometry.hasAttribute('color')).toBe(true);
+  });
+
   it('casts its shadow with a much lighter shape of the same size', () => {
     const shape = joinShape(src, () => true), coarse = coarseShape(shape, 0.09);
     expect(coarse.index!.count).toBeLessThan(shape.index!.count / 2);

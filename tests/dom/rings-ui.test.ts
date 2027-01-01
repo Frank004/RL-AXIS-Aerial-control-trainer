@@ -26,6 +26,31 @@ describe('Rings setup menu', () => {
     expect(el.querySelector('[data-back]')).not.toBeNull();
   });
 
+  it('is a page of its own: a title bar, one part that scrolls with the maps and the options, and the launch bar', () => {
+    const el = setup({ mapId: 'caves' });
+    const page = el.querySelector('.rings-screen')!;
+    expect(page.classList.contains('card')).toBe(false); // a card is cut to the window's height and scrolls inside it
+    expect(Array.from(page.children, (c) => c.classList[0])).toEqual(['rings-top', 'rings-scroll', 'rings-setup-foot']);
+    const scroller = page.querySelector('[data-scroller]')!;
+    expect(scroller).toBe(page.querySelector('.rings-scroll'));
+    for (const act of ['rings-map', 'rings-route', 'rings-mode', 'rings-lvl-toggle', 'rings-boost']) expect(scroller.querySelector(`[data-act="${act}"]`)).not.toBeNull();
+    // Back and Play stay put while the middle scrolls.
+    expect(scroller.querySelector('[data-back]')).toBeNull();
+    expect(scroller.querySelector('[data-act="rings-go"]')).toBeNull();
+    expect(page.querySelector('.rings-top [data-back]')).not.toBeNull();
+    expect(page.querySelector('.rings-setup-foot [data-act="rings-go"]')).not.toBeNull();
+    expect(page.querySelector('.rings-setup-foot [data-act="rings-controls"]')!.getAttribute('aria-label')).toBe(t('rings.remapControls'));
+  });
+
+  it('says in words which map is chosen: its name, its rings a level and what it is like', () => {
+    const el = setup({ mapId: 'caves' });
+    const card = el.querySelector('[data-act="rings-map"][data-v="caves"]')!;
+    expect(el.querySelector('.rings-map-detail-name')!.textContent).toBe(t('rings.map.caves'));
+    expect(el.querySelector('.rings-map-detail-count')!.textContent).toBe(card.querySelector('.rings-map-count')!.textContent);
+    expect(el.querySelector('.rings-map-detail-stars')!.textContent).toBe(card.querySelector('.rings-stars')!.textContent);
+    expect(el.querySelector('.rings-map-detail .rings-map-blurb')!.textContent).toBe(t('rings.map.caves.d'));
+  });
+
   it('gives the launch button the default focus and summarises the run', () => {
     const el = setup();
     const go = el.querySelector<HTMLElement>('[data-act="rings-go"]')!;
@@ -199,6 +224,31 @@ describe('Rings HUD', () => {
     const el = mount(renderRingsHud('fire', 'normal', 'chase'));
     for (const act of ['rings-cam', 'rings-reset', 'pause']) expect(el.querySelector(`[data-act="${act}"]`)).not.toBeNull();
     expect(el.querySelector('.rings-clock label')!.textContent).toBe(`${t('rings.map.fire')} · ${t('rings.mode.normal')}`);
+  });
+
+  it('every button of the HUD has a drawing and a name; the camera button follows the camera in use', () => {
+    const el = mount(renderRingsHud('ice', 'normal', 'chase'));
+    for (const act of ['rings-cam', 'rings-reset', 'pause']) {
+      const b = el.querySelector<HTMLElement>(`[data-act="${act}"]`)!;
+      expect(b.classList.contains('hud-btn')).toBe(true);
+      expect(b.querySelector('svg.ico')).not.toBeNull();
+      expect(b.getAttribute('aria-label')).toBeTruthy(); // the word may be hidden: the name must not depend on it
+      expect(b.getAttribute('title')).toBe(b.getAttribute('aria-label'));
+      expect(b.querySelector('.hud-btn-text')!.textContent).toBe(b.getAttribute('aria-label'));
+    }
+    expect(el.querySelector('[data-act="rings-reset"]')!.getAttribute('aria-label')).toBe(t('rings.hud.reset'));
+    expect(el.querySelector('[data-act="pause"]')!.getAttribute('aria-label')).toBe(t('hud.pause'));
+    const cam = document.getElementById('r-cam')!;
+    expect(cam.dataset.cam).toBe('chase');
+    expect(cam.querySelectorAll('svg.ico')).toHaveLength(2); // one per camera; the stylesheet shows the one in use
+    const sim = new RingsSim({ mapId: 'ice', mode: 'normal', startLevel: 1 });
+    updateRingsHud(sim, 'beacon', null);
+    expect(cam.dataset.cam).toBe('beacon');
+    expect(cam.getAttribute('aria-label')).toBe(t('rings.cam.beacon'));
+    expect(cam.getAttribute('title')).toBe(t('rings.cam.beacon'));
+    updateRingsHud(sim, 'chase', null);
+    expect(cam.dataset.cam).toBe('chase');
+    expect(cam.getAttribute('aria-label')).toBe(t('rings.cam.chase'));
   });
 
   it('names an Endless run by its map and Endless, and counts its levels and rings as any run', () => {

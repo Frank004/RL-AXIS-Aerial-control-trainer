@@ -107,6 +107,9 @@ class Controller {
    * Stop listening and forget everything held: a capture in progress is cancelled, the callbacks
    * are dropped and no controller is selected. `init` starts it again. Calling it twice does nothing more.
    */
+  /** Give up the capture in progress, if there is one: its promise resolves `undefined`, as with Escape. */
+  stopCapture() { this.cancelCapture?.(); }
+
   dispose() {
     this.cancelCapture?.();
     this.scope?.dispose();

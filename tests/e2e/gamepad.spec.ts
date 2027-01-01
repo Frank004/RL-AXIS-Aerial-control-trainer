@@ -245,13 +245,15 @@ test.describe('gamepad: binding assignment in Settings › Controls', () => {
     await expect(page.locator('#overlay')).toBeHidden();
   });
 
-  test('while capturing, clicks are ignored and the Menu button is captured instead of closing', async ({ page, pad }) => {
+  test('while capturing, a click only gives the capture up, and the Menu button is captured instead of closing', async ({ page, pad }) => {
     await act(page, 'overlay', 'bind-pad', 'hint').click();
     await expect(page.locator(status)).toHaveText(en('set.capture.press'));
+    // A click is the way out for someone with no keyboard: it ends the capture and does nothing else, whatever it landed on.
     await act(page, 'overlay', 'set-tab', 'interface').click();
-    await act(page, 'overlay', 'bind-pad', 'boost').click();
     await frames(page, 5);
     await expect(act(page, 'overlay', 'set-tab', 'controls')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator(status)).toHaveText(en('set.keys'));
+    await act(page, 'overlay', 'bind-pad', 'hint').click();
     await expect(page.locator(status)).toHaveText(en('set.capture.press'));
     await pad.tap(BTN.MENU);
     await expect(padBindingLabel(page, 'hint')).toHaveText('Menu');
@@ -265,10 +267,8 @@ test.describe('gamepad: binding assignment in Settings › Controls', () => {
     await pad.disconnect();
     await frames(page, 10);
     // Fixed in AXIS-06: the prompt used to stay as it was, with nothing telling the player the controller was gone.
-    await expect(page.locator(status)).toHaveText(`${en('dev.none')} (Esc)`);
+    await expect(page.locator(status)).toHaveText(`${en('dev.none')} (${en('set.capture.cancel')})`);
     await expect(page.locator('#overlay h2')).toHaveText(en('set.title'));
-    await act(page, 'overlay', 'set-tab', 'interface').click(); // still capturing: ignored
-    await expect(act(page, 'overlay', 'set-tab', 'controls')).toHaveAttribute('aria-selected', 'true');
     await pad.connect();
     await expect(page.locator(status)).toHaveText(en('set.capture.press')); // back: the prompt asks for the press again
     await pad.tap(BTN.LS);
@@ -290,7 +290,7 @@ test.describe('gamepad: binding assignment in Settings › Controls', () => {
     await pad.disconnect();
     await expect(page.locator('#set-device')).toContainText(en('dev.none'));
     await act(page, 'overlay', 'bind-pad', 'boost').click();
-    await expect(page.locator(status)).toHaveText(`${en('dev.none')} (Esc)`);
+    await expect(page.locator(status)).toHaveText(`${en('dev.none')} (${en('set.capture.cancel')})`);
     await page.keyboard.press('Escape');
     await expect(page.locator(status)).toHaveText(en('set.keys'));
     await selectSettingsTab(page, 'gameplay');

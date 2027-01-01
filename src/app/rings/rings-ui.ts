@@ -16,6 +16,7 @@ import { controller } from '../controller.ts';
 import { html, mount } from '../dom.ts';
 import { getLang, t, type Key } from '../i18n.ts';
 import type { RingsBest } from '../store.ts';
+import { ICONS } from '../ui/icons.ts';
 
 export interface RingsSetupOpts {
   mapId: RingsMapId;
@@ -36,12 +37,6 @@ export interface RingsSetupOpts {
 export function ringsRunLabel(mapId: RingsMapId, mode: RingsMode, route: RingsRoute = 'course'): string {
   return `${t(`rings.map.${mapId}` as Key)} · ${route === 'endless' ? t('rings.route.endless') : t(`rings.mode.${mode}` as Key)}`;
 }
-
-const HUD_ICONS = {
-  cam: () => html`<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 4.75h7.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="m10.75 7.2 3.5-2v5.6l-3.5-2"/></svg>`,
-  reset: () => html`<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 7.5a4.8 4.8 0 1 1 1.2 3.7"/><path d="M2.2 4.3v3.3h3.3"/></svg>`,
-  pause: () => html`<svg class="rings-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6M10.5 3.2v9.6"/></svg>`,
-} as const;
 
 /** In-engine screenshots of each world, shown on the map cards (`public/rings/`). */
 const MAP_SHOT: Record<RingsMapId, string> = {
@@ -90,9 +85,13 @@ function controlsSummary(): DocumentFragment {
 }
 
 /**
- * Builds the Rings setup modal with the 6 escalating maps, the route, and for the level-by-level
- * route the checkpoint mode and start level. Endless always starts at Level 1 and the checkpoint
- * mode has no effect on it, so those two controls make way for its rules and its own best time.
+ * Builds the Rings setup screen: a page of its own that fills the window, so nothing is cut off
+ * by a card. The maps are on one side, the route and its options on the other (one under the
+ * other on an upright phone), and the launch bar stays in reach at the bottom.
+ *
+ * On the level-by-level route it offers the checkpoint mode and the start level. Endless always
+ * starts at Level 1 and the checkpoint mode has no effect on it, so those two controls make way
+ * for its rules and its own best time.
  */
 export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
   const lang = getLang();
@@ -105,104 +104,119 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
   const bestLine = o.best
     ? t('rings.bestVal', formatRingsTime(o.best.timeSec), o.best.deaths)
     : t('rings.noBest');
+  const chosen = RINGS_MAP_META[o.mapId];
 
   const check = () => html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.6"/></svg>`;
 
-  const view = html`<div class="card wide rings-setup">
-    <header><h2>${t('rings.title')}</h2>${o.backButton}</header>
+  const view = html`<div class="rings-screen rings-setup">
+    <header class="rings-top"><h2>${t('rings.title')}</h2>${o.backButton}</header>
 
-    <div class="rings-maps" role="group" aria-label="${t('rings.map.title')}">
-      ${RINGS_MAPS.map((m) => {
-        const meta = RINGS_MAP_META[m];
-        const selected = o.mapId === m;
-        const card = html`<button class="btn rings-map-btn${selected ? ' sel' : ''}" data-act="rings-map" data-v="${m}" aria-pressed="${selected}">
-          <span class="rings-map-shot">
-            <img alt="" width="720" height="405" decoding="async">
-            <span class="rings-map-check">${check()}</span>
-            <span class="rings-stars" aria-label="${meta.tier}/${MAX_TIER}">${stars(meta.tier)}</span>
-          </span>
-          <span class="rings-map-info">
-            <span class="rings-map-head">${t(`rings.map.${m}` as Key)}</span>
-            <span class="rings-map-count num">${t('rings.map.ringsPerLvl', mapRingsRange(m))}</span>
-          </span>
-        </button>`;
-        // The accent colour and the picture are set as properties, never written into markup.
-        card.querySelector<HTMLElement>('button')!.style.setProperty('--map-accent', meta.accent);
-        card.querySelector('img')!.src = MAP_SHOT[m];
-        return card;
-      })}
-    </div>
-    <p class="rings-map-blurb">${t(`rings.map.${o.mapId}.d` as Key)}</p>
-
-    <div class="rings-options">
-      <section class="rings-opt rings-opt-route">
-        <h3>${t('rings.route.title')}</h3>
-        <div class="row rings-modes rings-routes" role="group" aria-label="${t('rings.route.title')}">
-          ${RINGS_ROUTES.map((r) => {
-            const selected = route === r;
-            return html`<button class="btn small${selected ? ' sel' : ''}" data-act="rings-route" data-v="${r}" aria-pressed="${selected}">${t(`rings.route.${r}` as Key)}</button>`;
+    <div class="rings-scroll" data-scroller><div class="rings-body">
+      <section class="rings-pane rings-pane-maps">
+        <div class="rings-maps" role="group" aria-label="${t('rings.map.title')}">
+          ${RINGS_MAPS.map((m) => {
+            const meta = RINGS_MAP_META[m];
+            const selected = o.mapId === m;
+            const card = html`<button class="btn rings-map-btn${selected ? ' sel' : ''}" data-act="rings-map" data-v="${m}" aria-pressed="${selected}">
+              <span class="rings-map-shot">
+                <img alt="" width="720" height="405" decoding="async">
+                <span class="rings-map-check">${check()}</span>
+                <span class="rings-stars" aria-label="${meta.tier}/${MAX_TIER}">${stars(meta.tier)}</span>
+              </span>
+              <span class="rings-map-info">
+                <span class="rings-map-head">${t(`rings.map.${m}` as Key)}</span>
+                <span class="rings-map-count num">${t('rings.map.ringsPerLvl', mapRingsRange(m))}</span>
+              </span>
+            </button>`;
+            // The accent colour and the picture are set as properties, never written into markup.
+            card.querySelector<HTMLElement>('button')!.style.setProperty('--map-accent', meta.accent);
+            card.querySelector('img')!.src = MAP_SHOT[m];
+            return card;
           })}
         </div>
-        <p class="msg rings-route-desc">${t(`rings.route.${route}.d` as Key)}</p>
-      </section>
-
-      ${endless ? html`<section class="rings-opt rings-opt-endless">
-        <h3>${t('rings.route.endless')}</h3>
-        <p class="msg rings-endless-rules">${t('rings.endless.rules')}</p>
-        <p class="msg rings-lvl-note">${t('rings.best')}: ${bestLine}</p>
-      </section>` : html`<section class="rings-opt">
-        <h3>${t('rings.mode.title')}</h3>
-        <div class="row rings-modes" role="group" aria-label="${t('rings.mode.title')}">
-          ${RINGS_MODES.map((m) => {
-            const selected = o.mode === m;
-            return html`<button class="btn small${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
-          })}
+        <div class="rings-map-detail">
+          <p class="rings-map-detail-head">
+            <b class="rings-map-detail-name">${t(`rings.map.${o.mapId}` as Key)}</b>
+            <span class="rings-map-detail-stars" aria-hidden="true">${stars(chosen.tier)}</span>
+            <span class="rings-map-detail-count num">${t('rings.map.ringsPerLvl', mapRingsRange(o.mapId))}</span>
+          </p>
+          <p class="rings-map-blurb">${t(`rings.map.${o.mapId}.d` as Key)}</p>
         </div>
-        <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
       </section>
 
-      <section class="rings-opt">
-        <h3 id="rings-lvl-label">${t('rings.startLevel')}</h3>
-        <button id="rings-lvl-btn" class="btn rings-lvl-trigger" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox" aria-labelledby="rings-lvl-label rings-lvl-cur">
-          <span class="rings-lvl-cur" id="rings-lvl-cur"><span class="rings-lvl-num num">${currentLvl.number}</span>${currentLvl.title[lang]}</span>
-          <span class="val rings-lvl-chev" aria-hidden="true">${pickerOpen ? '▴' : '▾'}</span>
-        </button>
-        <p class="msg rings-lvl-note${o.startLevel > 1 ? ' warn' : ''}">${o.startLevel > 1 ? t('rings.practiceNote') : `${t('rings.best')}: ${bestLine}`}</p>
-      </section>`}
-    </div>
-    ${pickerOpen ? html`<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
-      ${course.map((lvl) => {
-        const sel = lvl.number === o.startLevel;
-        return html`<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}" ?data-focus="${sel}">
-          <span class="rings-lvl-num num">${lvl.number}</span>
-          <span class="rings-lvl-name">${lvl.title[lang]}</span>
-        </button>`;
-      })}
-    </div>` : ''}
+      <section class="rings-pane rings-pane-opts">
+        <div class="rings-options">
+          <section class="rings-opt rings-opt-route">
+            <h3>${t('rings.route.title')}</h3>
+            <div class="row rings-modes rings-routes" role="group" aria-label="${t('rings.route.title')}">
+              ${RINGS_ROUTES.map((r) => {
+                const selected = route === r;
+                return html`<button class="btn small${selected ? ' sel' : ''}" data-act="rings-route" data-v="${r}" aria-pressed="${selected}">${t(`rings.route.${r}` as Key)}</button>`;
+              })}
+            </div>
+            <p class="msg rings-route-desc">${t(`rings.route.${route}.d` as Key)}</p>
+          </section>
 
-    <section class="rings-opt rings-opt-boost">
-      <h3 id="rings-boost-label">${t('rings.boost.title')}</h3>
-      <button class="btn rings-switch${tank ? ' on' : ''}" role="switch" aria-checked="${tank}" data-act="rings-boost" aria-labelledby="rings-boost-label rings-boost-name">
-        <span class="rings-switch-track" aria-hidden="true"><span class="rings-switch-knob"></span></span>
-        <span class="rings-switch-name" id="rings-boost-name">${t('rings.boost.tank')}</span>
-        <span class="val rings-switch-state">${t(tank ? 'rings.boost.on' : 'rings.boost.off')}</span>
-      </button>
-      <p class="msg rings-boost-desc">${t(tank ? 'rings.boost.on.d' : 'rings.boost.off.d')}</p>
-    </section>
+          ${endless ? html`<section class="rings-opt rings-opt-endless">
+            <h3>${t('rings.route.endless')}</h3>
+            <p class="msg rings-endless-rules">${t('rings.endless.rules')}</p>
+            <p class="msg rings-lvl-note">${t('rings.best')}: ${bestLine}</p>
+          </section>` : html`<section class="rings-opt rings-opt-mode">
+            <h3>${t('rings.mode.title')}</h3>
+            <div class="row rings-modes" role="group" aria-label="${t('rings.mode.title')}">
+              ${RINGS_MODES.map((m) => {
+                const selected = o.mode === m;
+                return html`<button class="btn small${selected ? ' sel' : ''}" data-act="rings-mode" data-v="${m}" aria-pressed="${selected}">${t(`rings.mode.${m}` as Key)}</button>`;
+              })}
+            </div>
+            <p class="msg rings-mode-desc">${t(`rings.mode.${o.mode}.d` as Key)}</p>
+          </section>
 
-    ${controlsSummary()}
+          <section class="rings-opt rings-opt-level">
+            <h3 id="rings-lvl-label">${t('rings.startLevel')}</h3>
+            <button id="rings-lvl-btn" class="btn rings-lvl-trigger" data-act="rings-lvl-toggle" aria-expanded="${pickerOpen}" aria-haspopup="listbox" aria-labelledby="rings-lvl-label rings-lvl-cur">
+              <span class="rings-lvl-cur" id="rings-lvl-cur"><span class="rings-lvl-num num">${currentLvl.number}</span>${currentLvl.title[lang]}</span>
+              <span class="val rings-lvl-chev" aria-hidden="true">${pickerOpen ? '▴' : '▾'}</span>
+            </button>
+            <p class="msg rings-lvl-note${o.startLevel > 1 ? ' warn' : ''}">${o.startLevel > 1 ? t('rings.practiceNote') : `${t('rings.best')}: ${bestLine}`}</p>
+          </section>`}
+        </div>
+        ${pickerOpen ? html`<div class="rings-lvl-list" role="listbox" aria-label="${t('rings.startLevel')}">
+          ${course.map((lvl) => {
+            const sel = lvl.number === o.startLevel;
+            return html`<button class="btn small rings-lvl-opt${sel ? ' sel' : ''}" role="option" aria-selected="${sel}" data-act="rings-lvl-pick" data-v="${lvl.number}" ?data-focus="${sel}">
+              <span class="rings-lvl-num num">${lvl.number}</span>
+              <span class="rings-lvl-name">${lvl.title[lang]}</span>
+            </button>`;
+          })}
+        </div>` : ''}
+
+        <section class="rings-opt rings-opt-boost">
+          <h3 id="rings-boost-label">${t('rings.boost.title')}</h3>
+          <button class="btn rings-switch${tank ? ' on' : ''}" role="switch" aria-checked="${tank}" data-act="rings-boost" aria-labelledby="rings-boost-label rings-boost-name">
+            <span class="rings-switch-track" aria-hidden="true"><span class="rings-switch-knob"></span></span>
+            <span class="rings-switch-name" id="rings-boost-name">${t('rings.boost.tank')}</span>
+            <span class="val rings-switch-state">${t(tank ? 'rings.boost.on' : 'rings.boost.off')}</span>
+          </button>
+          <p class="msg rings-boost-desc">${t(tank ? 'rings.boost.on.d' : 'rings.boost.off.d')}</p>
+        </section>
+
+        ${controlsSummary()}
+      </section>
+    </div></div>
 
     <footer class="rings-setup-foot">
       <button class="btn primary rings-launch-btn" data-act="rings-go" ?data-focus="${!pickerOpen}">
-        <span>${t('rings.launch')}</span>
+        ${ICONS.play()}<span>${t('rings.launch')}</span>
       </button>
-      <button class="btn rings-controls-btn" data-act="rings-controls">
+      <button class="btn rings-controls-btn" data-act="rings-controls" aria-label="${t('rings.remapControls')}" title="${t('rings.remapControls')}">
+        ${ICONS.pad()}
         <span class="rings-btn-full">${t('rings.remapControls')}</span>
         <span class="rings-btn-short">${t('rings.remapShort')}</span>
       </button>
     </footer>
   </div>`;
-  view.querySelector<HTMLElement>('.rings-map-blurb')!.style.setProperty('--map-accent', RINGS_MAP_META[o.mapId].accent);
+  view.querySelector<HTMLElement>('.rings-map-detail')!.style.setProperty('--map-accent', chosen.accent);
   return view;
 }
 
@@ -210,7 +224,6 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
 export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCamera, route: RingsRoute = 'course'): DocumentFragment {
   const accent = RINGS_MAP_META[mapId].accent;
   const camFull = t(`rings.cam.${cam}` as Key);
-  const camShort = t(`rings.cam.${cam}.short` as Key);
   const resetLbl = t('rings.hud.reset');
   const pauseLbl = t('hud.pause');
 
@@ -225,14 +238,14 @@ export function renderRingsHud(mapId: RingsMapId, mode: RingsMode, cam: RingsCam
       </div>
       <div class="stat rings-stat rings-stat-deaths"><label>${t('rings.hud.deaths')}</label><b id="r-deaths" class="lives">0</b></div>
       <div class="rings-hud-actions">
-        <button class="btn small rings-act-btn rings-cam-btn" data-act="rings-cam" id="r-cam" aria-label="${camFull}" title="${camFull}">
-          ${HUD_ICONS.cam()}<span id="r-cam-full" class="rings-btn-full">${camFull}</span><span id="r-cam-short" class="rings-btn-short">${camShort}</span>
+        <button class="btn small hud-btn rings-act-btn rings-cam-btn" data-act="rings-cam" id="r-cam" data-cam="${cam}" aria-label="${camFull}" title="${camFull}">
+          ${ICONS.cam()}${ICONS.camRing()}<span id="r-cam-full" class="hud-btn-text">${camFull}</span>
         </button>
-        <button class="btn small rings-act-btn rings-icon-btn" data-act="rings-reset" aria-label="${resetLbl}" title="${resetLbl}">
-          ${HUD_ICONS.reset()}<span class="rings-btn-full">${resetLbl}</span>
+        <button class="btn small hud-btn rings-act-btn" data-act="rings-reset" aria-label="${resetLbl}" title="${resetLbl}">
+          ${ICONS.reset()}<span class="hud-btn-text">${resetLbl}</span>
         </button>
-        <button class="btn small rings-act-btn rings-icon-btn" data-act="pause" aria-label="${pauseLbl}" title="${pauseLbl}">
-          ${HUD_ICONS.pause()}<span class="rings-btn-full">${pauseLbl}</span>
+        <button class="btn small hud-btn rings-act-btn" data-act="pause" aria-label="${pauseLbl}" title="${pauseLbl}">
+          ${ICONS.pause()}<span class="hud-btn-text">${pauseLbl}</span>
         </button>
       </div>
     </div>
@@ -304,15 +317,15 @@ export function updateRingsHud(
   set('r-deaths', String(sim.deaths));
   set('r-title', lvl.title[lang]);
 
+  // The camera button names the camera in use and shows its drawing: the word is hidden where there is no room for it.
   const camFull = t(`rings.cam.${cam}` as Key);
-  const camShort = t(`rings.cam.${cam}.short` as Key);
   set('r-cam-full', camFull);
-  set('r-cam-short', camShort);
   const camBtn = document.getElementById('r-cam');
   if (camBtn && camBtn.getAttribute('aria-label') !== camFull) {
     camBtn.setAttribute('aria-label', camFull);
     camBtn.setAttribute('title', camFull);
   }
+  if (camBtn && camBtn.dataset.cam !== cam) camBtn.dataset.cam = cam;
 
   const flipEl = document.getElementById('r-flip');
   if (flipEl) {

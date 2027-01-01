@@ -314,11 +314,9 @@ describe('binding captures and the app', () => {
     const loop = frames.queue.size;
     act('overlay', 'bind-pad', 'boost').click();
     expect(controller.capturing).toBe(true);
-    expect($('cap-status').textContent).toBe(`${t('dev.none')} (Esc)`);
+    expect($('cap-status').textContent).toBe(`${t('dev.none')} (${t('set.capture.cancel')})`);
     expect(win.live).toBe(1);
     expect(frames.queue.size).toBe(loop + 1);
-    act('overlay', 'set-tab', 'interface').click(); // ignored while capturing
-    expect(act('overlay', 'set-tab', 'controls').getAttribute('aria-selected')).toBe('true');
 
     key('keydown', 'Escape');
     await settle();
@@ -330,6 +328,29 @@ describe('binding captures and the app', () => {
     expect(act('overlay', 'set-tab', 'interface').getAttribute('aria-selected')).toBe('true');
     frames.step(3);
     expect(frames.queue.size).toBe(loop);
+  });
+
+  it('a tap anywhere gives a capture up, and does nothing else: without a keyboard there is no Escape', async () => {
+    await start();
+    openControls();
+    const saved = JSON.stringify(store.profile);
+    const win = trackListeners(window);
+    const loop = frames.queue.size;
+    for (const [bind, tap] of [['bind-pad', () => act('overlay', 'set-tab', 'interface')], ['bind-key', () => act('overlay', 'bind-key', 'jump')], ['bind-pad', () => $('overlay').querySelector<HTMLElement>('h3')!]] as const) {
+      act('overlay', bind, 'boost').click();
+      expect(controller.capturing).toBe(true);
+      tap().click(); // on a tab, on another slot, on a heading: the wait ends and the tap is spent
+      await settle();
+      expect(controller.capturing).toBe(false);
+      expect(win.live).toBe(0);
+      expect(frames.queue.size).toBe(loop);
+      expect(act('overlay', 'set-tab', 'controls').getAttribute('aria-selected')).toBe('true');
+      expect($('cap-status').textContent).toBe(t('set.keys'));
+      expect(JSON.stringify(store.profile)).toBe(saved);
+    }
+    // and the page works again at once
+    act('overlay', 'set-tab', 'interface').click();
+    expect(act('overlay', 'set-tab', 'interface').getAttribute('aria-selected')).toBe('true');
   });
 
   it('a key capture cancelled with Escape leaves the binding and the screen as they were', async () => {

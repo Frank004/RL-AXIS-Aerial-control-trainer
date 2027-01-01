@@ -18,6 +18,19 @@ export function menuItems(root: HTMLElement): HTMLElement[] {
 export function markNav(el: HTMLElement) {
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'nearest' });
+  uncover(el);
+}
+
+/**
+ * A card keeps its header (and the tabs in it) at the top while it scrolls. `scrollIntoView` does not know that:
+ * going up, it stops with the control under the header. Scroll the card on until the control is clear of it.
+ */
+function uncover(el: HTMLElement) {
+  const card = el.closest<HTMLElement>('.card');
+  const head = card && [...card.children].find((c) => c.tagName === 'HEADER');
+  if (!card || !head || head.contains(el)) return;
+  const over = head.getBoundingClientRect().bottom + 8 - el.getBoundingClientRect().top;
+  if (over > 0) card.scrollTop -= over;
 }
 
 export function focusFirst(root: HTMLElement) {

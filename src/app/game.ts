@@ -89,7 +89,7 @@ async function loadAll() {
 function resetPage() {
   for (const id of SECTIONS) { const el = $(id); mount(el); el.hidden = true; el.classList.remove('enter', 'intro'); }
   const overlay = $('overlay');
-  mount(overlay); overlay.hidden = true;
+  mount(overlay); overlay.hidden = true; overlay.classList.remove('full');
   $('load-error').hidden = true; $('load-retry').hidden = true;
   $('load-bar').style.width = '0%';
   $('loading').hidden = false;
