@@ -120,7 +120,7 @@ Corregidos el 2027-01-01 y borrados de aquí: el piloto de Retro en Linux x64 (v
 
 ### 1. WebKit: el primer clic sobre el menú no abre nada — causa probada para `navigation.spec.ts:46`, espera añadida, en observación
 
-- `navigation.spec.ts:46` («credits, ball touches and rings setup open and go back»): no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en los PR #11, #13 y #15.
+- `navigation.spec.ts:46` (hoy `:47`, «credits, ball touches and rings setup open and go back»): no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en los PR #11, #13 y #15.
 - `small-screens.spec.ts:160` y `:309`: un `click` se queda esperando hasta agotar el minuto. La primera suele tardar menos de 20 s, así que no es solo lentitud.
 - En `b385df1` ([ejecución 53129637661](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53129637661)) `small-screens.spec.ts:309` a 667x375 falló las dos veces, el intento y el reintento, y dejó el job en rojo. En un Mac, sobre ese mismo commit, pasó 9 de 9.
 - Del mismo tipo, vistas una vez cada una: `headers-flows.spec.ts:207` (Credits, 13,9 s) y `small-screens.spec.ts:68` (13,3 s).
@@ -129,12 +129,12 @@ Todas fallan igual: el primer clic tras abrir la app, sobre Settings o Credits d
 
 **La causa, vista en la primera traza** (`navigation.spec.ts:46`, PR #15, [ejecución 53159687514](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53159687514), los dos intentos iguales):
 
-- Al entrar el menú (`.enter.intro`), cada botón espera invisible y por debajo de su sitio, y luego sube: Credits espera 1 s y sube 14 px (mide 21); Settings espera cerca de 1 s y sube 28 px (mide 48; 36 en 667x375).
-- Playwright encuentra el botón quieto mientras espera y guarda su centro: (1210,96, 787,5) para Credits a 1280x800. Con el menú en reposo el botón ocupa de y 763 a 784; ese punto queda 3,5 px por debajo y lo que hay ahí es el canvas.
-- En el runner el clic salió 1,07 s después de verse el menú (0,67 s en dar el botón por quieto, 0,19 s en el desplazamiento, 0,19 s más hasta apretar), con el botón ya subiendo. En un Mac el `click()` termina entre 30 y 57 ms después, dentro de la espera, y por eso no se reproducía: 0 perdidos de 520.
+- Al entrar el menú (`.enter.intro`), cada botón espera invisible y por debajo de su sitio, y luego sube: Credits espera 1 s y sube 14 px (mide 21); Settings sube 28 px en total (mide 48; 36 en 667x375).
+- Playwright encuentra el botón quieto mientras espera y guarda su centro: (1210,96, 787,5) para Credits a 1280x800. Con el menú en reposo el botón ocupa de y 763 a 784; ese punto queda 3,5 px por debajo, sobre el canvas.
+- En el runner el clic salió 1,07 s después de verse el menú (0,67 s en dar el botón por quieto, 0,19 s en el desplazamiento, 0,19 s más hasta apretar), con el botón ya subiendo. La captura del fallo muestra el foco en Credits, lo que indica que apretó sobre el botón cuando aún pasaba por ese punto y soltó cuando ya estaba arriba, y un clic así no cuenta para el botón (en WebKit de Linux apretar da el foco; en Safari no). En un Mac el `click()` termina entre 30 y 57 ms después, dentro de la espera, y por eso no se reproducía: 0 perdidos de 520.
 - Comprobado en un Mac, en WebKit: un clic en ese punto hasta 0,95 s después de verse el menú abre Credits; desde 1,1 s no abre nada.
 
-**Qué se hizo (2027-01-01):** las pruebas esperan a que termine la entrada del menú antes del primer clic. `menuReady` (`tests/helpers/app.ts`) espera a que no quede ninguna animación de entrada en `#menu`; la usa `openApp`, y también las pruebas que recargan la página o vuelven al menú desde otra pantalla y hacen clic después. La prueba «the menu at rest» (`navigation.spec.ts`) comprueba que tras esas esperas ningún botón se mueve más: sin la espera falla en Chromium, Firefox y WebKit, a 1280x800 y a 667x375. No se subió ningún límite.
+**Qué se hizo (2027-01-01):** las pruebas esperan a que termine la entrada del menú antes del primer clic. `menuReady` (`tests/helpers/app.ts`) espera a que no quede ninguna animación de entrada en `#menu`; la usa `openApp`, y también las pruebas que recargan la página, reinician la app o vuelven al menú desde otra pantalla y hacen clic después. La prueba «the menu at rest» (`navigation.spec.ts`) comprueba que tras esas esperas ningún botón se mueve más: sin la espera falla en Chromium, Firefox y WebKit, a 1280x800 y a 667x375. No se subió ningún límite.
 
 - **Coste:** cerca de 1,4 s por prueba que abre la app (la entrada acaba a los 1,4 s). Con unas 150 pruebas y 2 workers, unos 2 minutos más por job de navegador.
 - **Sin probar:** que las demás pruebas de la lista fallen por lo mismo; tienen la misma forma, pero ninguna tiene traza propia todavía. Tampoco se reprodujo la falla con el `click()` de Playwright en un Mac (0 de 520, y 0 de 42 más empezados entre 0 y 1,3 s después de verse el menú, con cuadros de 120 ms).
@@ -152,7 +152,7 @@ Todas fallan igual: el primer clic tras abrir la app, sobre Settings o Credits d
 
 ### Con arreglo en curso
 
-- **Pruebas de WebKit que tardan casi lo mismo que su límite**: `rings.spec.ts:99`, `small-screens.spec.ts:367` y `:389` rondan de 45 a 60 s en el runner cuando pasan, con un límite de 60. En el PR #11 el runner iba un 29 % más lento (mediana de 107 pruebas) y cayeron las tres. La rama `fix/endless-scenery` sube el límite a 120 s solo en CI. Si alguna agota también ese margen, ya no es lentitud: hay que investigarla.
+- **Pruebas de WebKit que tardan casi lo mismo que su límite**: `rings.spec.ts:99` (hoy `:100`), `small-screens.spec.ts:367` y `:389` rondan de 45 a 60 s en el runner cuando pasan, con un límite de 60. En el PR #11 el runner iba un 29 % más lento (mediana de 107 pruebas) y cayeron las tres. La rama `fix/endless-scenery` sube el límite a 120 s solo en CI. Si alguna agota también ese margen, ya no es lentitud: hay que investigarla.
 - **Dos avisos altos de `ws`** (`GHSA-25qv-j4h4-x525`, `GHSA-8862-65x6-997w`), job `Dependency audit`: los corrige el PR #11.
 - **`tests/rings-scene.test.ts`, «gives the making of the next level a few milliseconds of each frame…»**: agotaba los 5 s en el runner. La rama `fix/endless-scenery` le da 30 s.
 
