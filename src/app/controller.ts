@@ -2,6 +2,7 @@ import { applyDeadzone, NEUTRAL_RAW, TRIGGER_DEADZONE, type RawInput } from '../
 import { freeLookAxis } from '../core/rings/camera.ts';
 import { store, ACTIONS, SHARED_ACTIONS, type ActionId, type PadBinding } from './store.ts';
 import { Scope } from './lifecycle.ts';
+import { ScreenInput } from './screen-input.ts';
 
 export type DeviceKind = 'xbox' | 'ps4' | 'ps5' | 'generic';
 
@@ -47,6 +48,8 @@ class Controller {
   /** Reset's controller binding was down on the last poll. Its own flag: the binding can be a trigger read as an axis. */
   private resetHeld = false;
   private mouseBoost = false;
+  /** The on-screen stick and buttons, fed by ui/screen-controls.ts. */
+  readonly screen = new ScreenInput();
   private edges = new Set<Edge>();
   /** Analog stick. Kept apart from the D-pad so a stick still tilted after an aerial cannot swallow the pad. */
   private navHeld = { up: false, down: false, left: false, right: false };
@@ -135,6 +138,7 @@ class Controller {
   /** Drop every held input (focus loss, disconnect, entering settings). */
   clear() {
     this.keys.clear(); this.edges.clear(); this.mouseBoost = false;
+    this.screen.releaseAll();
     // treat everything as already held so a button still down does not fire again
     this.prevButtons = Array.from({ length: 32 }, () => true);
     this.resetHeld = true;
@@ -229,7 +233,17 @@ class Controller {
     if (key('rollRight')) raw.rollRight = 1;
     if (key('airRoll')) raw.airRoll = true;
     if (key('boost')) raw.boost = true;
+    // The on-screen stick takes over while a thumb has it pushed, as the keys do.
+    const s = this.screen;
+    if (s.x || s.y) { raw.sx = s.x; raw.sy = s.y; this.diag.rawX = s.x; this.diag.rawY = s.y; }
+    if (s.held('airRoll')) raw.airRoll = true;
+    if (s.held('boost')) raw.boost = true;
     return raw;
+  }
+
+  /** A touch screen played with its on-screen controls alone: there are no keys or pad buttons to name. */
+  onScreenOnly(): boolean {
+    return store.prefs.screenControls && !this.pad() && typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
   }
 
   /** True once per press. */
@@ -267,16 +281,18 @@ class Controller {
     };
     const padVal = (a: ActionId) => (p ? applyDeadzone(this.bindValue(p, pr.pad[a]), TRIGGER_DEADZONE) : 0);
 
-    const gas = Math.min(1, Math.max(padVal('gas'), keyDown('gas') ? 1 : 0));
+    const s = this.screen;
+    const gas = Math.min(1, Math.max(padVal('gas'), keyDown('gas') || s.held('gas') ? 1 : 0));
     const brake = Math.min(1, Math.max(padVal('brake'), keyDown('brake') ? 1 : 0));
-    const jump = (p ? this.bindValue(p, pr.pad.jump) > 0.5 : false) || keyDown('jump');
-    const boost = Math.min(1, Math.max(padVal('boost'), keyDown('boost') || this.mouseBoost ? 1 : 0));
-    const handbrake = Math.min(1, Math.max(padVal('handbrake'), keyDown('handbrake') ? 1 : 0));
+    const jump = (p ? this.bindValue(p, pr.pad.jump) > 0.5 : false) || keyDown('jump') || s.held('jump');
+    const boost = Math.min(1, Math.max(padVal('boost'), keyDown('boost') || this.mouseBoost || s.held('boost') ? 1 : 0));
+    const handbrake = Math.min(1, Math.max(padVal('handbrake'), keyDown('handbrake') || s.held('handbrake') ? 1 : 0));
     return { gas, brake, jump, boost, handbrake };
   }
 
   /** Which roll actions exist for the device in use (the guide only suggests buttons the player has). */
   boundRolls() {
+    if (this.onScreenOnly()) return { left: false, right: false, mod: true }; // the only roll on screen
     const pr = store.profile;
     const usePad = this.lastDevice === 'pad' && !!this.pad();
     const has = (a: ActionId) => (usePad ? !!pr.pad[a] : !!pr.keys[a]);
@@ -284,6 +300,7 @@ class Controller {
   }
 
   actionLabel(a: ActionId): string | null {
+    if (this.onScreenOnly()) return null;
     const pr = store.profile;
     const kind = this.deviceKind();
     if (this.lastDevice === 'pad' && kind) return bindingLabel(pr.pad[a], kind) ?? keyLabel(pr.keys[a]);
