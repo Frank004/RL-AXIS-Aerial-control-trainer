@@ -1,6 +1,6 @@
 # AXIS — Aerial control trainer
 
-Version 0.4.4.
+Version 0.4.5.
 
 A browser exercise for aerial car control. Your car floats at a fixed point, a ghost car
 flies in showing the orientation to match, and a stick guide shows which way to push and
