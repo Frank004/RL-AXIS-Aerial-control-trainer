@@ -584,7 +584,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .vp canvas { width: 100%; height: 100%; display: block; }
 
 /* The readout `?diag` in the address asks for (diag.ts): what the picture is drawn with, for looking into a report on a phone. */
-.diag { position: fixed; left: 6px; top: 42%; z-index: 9999; margin: 0; padding: 4px 6px; font: 10px/1.25 ui-monospace, monospace; color: #d8ffe8; background: rgba(0, 0, 0, .55); pointer-events: none; white-space: pre; }
+.diag-readout { position: fixed; left: 6px; top: 42%; z-index: 9999; margin: 0; padding: 4px 6px; font: 10px/1.25 ui-monospace, monospace; color: #d8ffe8; background: rgba(0, 0, 0, .55); pointer-events: none; white-space: pre; }
 
 /* ---------- on-screen controls ----------
    The setting is off by default and then none of this matches. `data-controls` names what is on screen:

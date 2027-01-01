@@ -32,7 +32,7 @@ export function diagReadout(): DiagReadout | null {
   const asked = diagAsked();
   if (asked === null || typeof document === 'undefined') return null;
   const el = document.createElement('pre');
-  el.className = 'diag';
+  el.className = 'diag-readout'; // not 'diag': that is the stick's diagnostics in the settings and the practice panel
   document.body.appendChild(el);
   const log: string[] = [];
   let start = 0, shown = 0, avg = 16.7, worst = 0, last = '', builds = 0, wasBuilding = false;
