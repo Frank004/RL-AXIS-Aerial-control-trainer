@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './headers-fixtures.ts';
-import { act, openApp, selectSettingsTab, setShortTimer, startMatch, startPractice, startRings, waitForResult } from '../helpers/app.ts';
+import { act, menuReady, openApp, selectSettingsTab, setShortTimer, startMatch, startPractice, startRings, waitForResult } from '../helpers/app.ts';
 import { BTN, frames } from '../helpers/gamepad.ts';
 import { en, es } from '../helpers/i18n.ts';
 import type { Key } from '../helpers/i18n.ts';
@@ -86,7 +86,7 @@ test.describe('flows under the production headers', () => {
     await act(page, 'overlay', 'close').click();
     await expect(act(page, 'menu', 'practice')).toHaveText(es('menu.practice'));
     await page.reload(); // the saved language is read again under the policy
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await expect(page.locator('html')).toHaveAttribute('lang', 'es');
     await act(page, 'menu', 'settings').click();
     await selectSettingsTab(page, 'interface');
@@ -142,7 +142,7 @@ test.describe('flows under the production headers', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#overlay h2')).toHaveText(en('pause.title'));
     await act(page, 'overlay', 'menu').click();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
 
     // The skin tiles draw every ball: the two flags are the only images the 3D scene fetches, and only here.
     const flags = Promise.all(['pr', 'us'].map((f) => page.waitForResponse((r) => new URL(r.url()).pathname === `/flags/${f}.svg`)));
@@ -184,7 +184,7 @@ test.describe('flows under the production headers', () => {
       await page.keyboard.press('Escape');
       await expect(page.locator('#overlay h2')).toHaveText(en('pause.title'));
       await act(page, 'overlay', 'menu').click();
-      await expect(page.locator('#menu')).toBeVisible();
+      await menuReady(page);
     }
   });
 
@@ -200,7 +200,7 @@ test.describe('flows under the production headers', () => {
       await startPractice(page);
       await expect(page.locator('#p-err')).toHaveText(/^\d+\.\d°$/);
       await act(page, 'practice', 'menu').click();
-      await expect(page.locator('#menu')).toBeVisible();
+      await menuReady(page);
     }
   });
 

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, openApp, openSettings, padBindingLabel, startPractice, startRings } from '../helpers/app.ts';
+import { act, menuReady, openApp, openSettings, padBindingLabel, startPractice, startRings } from '../helpers/app.ts';
 import { BTN, frames } from '../helpers/gamepad.ts';
 import { en, es } from '../helpers/i18n.ts';
 
@@ -18,6 +18,7 @@ async function restart(page: Page, times = 1): Promise<void> {
   }, times);
   // Each start builds a renderer and loads the models again; with software WebGL that is slow.
   await expect(page.locator('#menu')).toBeVisible({ timeout: 45_000 });
+  await menuReady(page); // the menu comes in again after a start, and the tests click it next
 }
 
 /**

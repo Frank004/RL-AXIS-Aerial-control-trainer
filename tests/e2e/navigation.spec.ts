@@ -1,5 +1,6 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, openApp, selectSettingsTab } from '../helpers/app.ts';
+import { act, menuReady, openApp, selectSettingsTab, startPractice } from '../helpers/app.ts';
 import { frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 
@@ -123,3 +124,35 @@ test.describe('navigation between screens', () => {
     await expect(page.locator('#practice .panel')).toBeHidden();
   });
 });
+
+/**
+ * The buttons of the menu come in from below, each after its own wait. A click aimed at one that has
+ * not risen yet lands under it once it has, so `openApp` and `menuReady` must only return with the
+ * menu at rest: nothing a test may click moves after them.
+ */
+for (const viewport of [{ width: 1280, height: 800 }, { width: 667, height: 375 }]) {
+  test.describe(`the menu at rest, ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+    const places = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#menu [data-act]')]
+      .map((e) => { const r = e.getBoundingClientRect(); return `${e.dataset.act} ${r.left.toFixed(1)} ${r.top.toFixed(1)}`; }));
+
+    test('once the app is open nothing in the menu moves again: after a load, a reload and a return from practice', async ({ page }) => {
+      await openApp(page);
+      const rest = await places(page);
+      expect(rest.length).toBeGreaterThan(6);
+      await page.waitForTimeout(2200); // longer than the whole entrance (1.8 s)
+      expect(await places(page)).toEqual(rest);
+
+      await page.reload();
+      await menuReady(page);
+      expect(await places(page)).toEqual(rest);
+
+      await startPractice(page);
+      await act(page, 'practice', 'menu').click();
+      await menuReady(page);
+      expect(await places(page)).toEqual(rest);
+      await page.waitForTimeout(1200); // longer than the entrance on a return (0.9 s)
+      expect(await places(page)).toEqual(rest);
+    });
+  });
+}

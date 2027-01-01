@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, expectSettled, openApp, openSettings, padBindingLabel, sampleText, selectSettingsTab, setTimer, startMatch, startPractice, startRings } from '../helpers/app.ts';
+import { act, expectSettled, menuReady, openApp, openSettings, padBindingLabel, sampleText, selectSettingsTab, setTimer, startMatch, startPractice, startRings } from '../helpers/app.ts';
 import { BTN, DUALSENSE_ID, frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 
@@ -142,7 +142,7 @@ test.describe('gamepad: binding assignment in Settings › Controls', () => {
     await pad.release(BTN.LS);
 
     await page.reload();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await pad.connect();
     await openSettings(page, 'controls');
     await expect(padBindingLabel(page, 'boost')).toHaveText('LS');

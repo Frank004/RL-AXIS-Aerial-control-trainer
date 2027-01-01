@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, openApp, sampleText, startRings } from '../helpers/app.ts';
+import { act, menuReady, openApp, sampleText, startRings } from '../helpers/app.ts';
 import { frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
@@ -92,6 +92,7 @@ test.describe('rings', () => {
     await expect(page.locator('#menu')).toBeVisible();
     // The route is remembered.
     await page.reload();
+    await menuReady(page);
     await act(page, 'menu', 'rings').click();
     await expect(act(page, 'overlay', 'rings-route', 'endless')).toHaveAttribute('aria-pressed', 'true');
   });
@@ -112,7 +113,7 @@ test.describe('rings', () => {
       await page.keyboard.press('Escape');
       await expect(page.locator('#overlay h2')).toHaveText(en('pause.title'));
       await act(page, 'overlay', 'menu').click();
-      await expect(page.locator('#menu')).toBeVisible();
+      await menuReady(page);
       await expect(page.locator('#hud .rings-hud-top')).toBeHidden();
     }
   });

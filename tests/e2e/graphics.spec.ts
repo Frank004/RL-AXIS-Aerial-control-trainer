@@ -1,5 +1,5 @@
 import { expect, test } from '../helpers/fixtures.ts';
-import { act, closeOverlays, openApp, openSettings, startRings } from '../helpers/app.ts';
+import { act, closeOverlays, menuReady, openApp, openSettings, startRings } from '../helpers/app.ts';
 
 test('the graphics effects switch is on by default, is kept after a reload, and Rings plays with it off', async ({ page }) => {
   await openApp(page);
@@ -9,6 +9,7 @@ test('the graphics effects switch is on by default, is kept after a reload, and 
   await box.uncheck();
   await closeOverlays(page);
   await page.reload();
+  await menuReady(page);
   await openSettings(page, 'interface');
   await expect(box).not.toBeChecked();
   await closeOverlays(page);
