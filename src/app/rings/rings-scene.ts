@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OFF, cellSteps, cullCells, type Cell } from './rings-cells.ts';
+import { beyond, bringCopies, meets, partSlices, setCopies, unseen, type Part, type Sight } from './rings-stream.ts';
 import { drain, type Slices, type Step } from './rings-steps.ts';
 import { diagAsked } from '../diag.ts';
 import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
@@ -33,10 +34,11 @@ import {
 import { DT } from '../../core/physics.ts';
 import { sampleSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { SuspensionView } from '../scene.ts';
+import type { Beside } from './gauntlet-land.ts';
 import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
-import { atmosphereAt, lightAt, worldMixAt } from './gauntlet-worlds.ts';
+import { GAUNTLET_WORLDS, atmosphereAt, lightAt, worldMixAt } from './gauntlet-worlds.ts';
 import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
-import { buildBackdrop, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
+import { buildBackdrop, lastRow, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
   LANDSCAPE,
@@ -75,6 +77,8 @@ interface Segment {
   ringBundles: RingMeshBundle[];
   occluders: CameraOccluder[];
   beaconMesh: THREE.Mesh | null;
+  /** The dashed line through its rings. On Endless it is drawn from when its level begins, and fades in. */
+  guide: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial> | null;
   beaconHalo: THREE.Mesh | null;
   /** Build steps still to run, in order; empty once the segment is complete. */
   steps: Step[];
@@ -82,6 +86,10 @@ interface Segment {
   running: Slices | null;
   /** Its scenery in cells, each left out when it cannot be seen (rings-cells.ts). */
   cells: Cell[];
+  /** Its rings, each left out once it is behind the last row of the horizon. */
+  rings: Cell[];
+  /** On Endless, everything in it that comes and goes out of sight, in the scene or not; empty until it is made. */
+  parts: Part[];
   /** The Gauntlet's moving hazards in this level, if it has any pieces. */
   pieces: PiecesHandle | null;
 }
@@ -91,8 +99,23 @@ const CAM_SLAB_CLEARANCE = 0.8;
 
 interface PadEntry {
   group: THREE.Group;
+  /** The whole pad, as one of the things that come and go out of sight. */
+  part: Part;
   occluder: CameraOccluder | null;
   deckMat: THREE.MeshStandardMaterial;
+}
+
+/** The line through a level's rings: how clear it is, and how long it takes to come up. */
+const GUIDE = { opacity: 0.35, fadeSec: 0.8 };
+/** How many levels apart two may be and still be in the scene at once. */
+const TOGETHER = 4;
+const GAUNTLET_FAR = Math.max(...GAUNTLET_WORLDS.map((w) => w.theme.fogFar));
+const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** From a level's start to its end, ring by ring (u). */
+function lengthOf(level: RingsLevel): number {
+  let at: readonly number[] = level.startPlatform.center, way = 0;
+  for (const r of level.rings) { way += apart(at, r.center); at = r.center; }
+  return way + apart(at, level.endPlatform.center);
 }
 
 /** The car's height over its rest at which the contact patch is gone. */
@@ -122,12 +145,14 @@ export const BUILD_BUDGET_MS = 4;
 /** How much more of a frame the work may have as the car closes on the level being made: two rings off, one, and waiting on its pad. */
 const HURRY = { two: 1.5, one: 2.5, pad: 4, back: 2 };
 /**
- * On Endless, the next level is prepared once the car is this many rings from the gold one. The Gauntlet's
- * scenery is some ten times the work of a generated map's (half a second of it on a fast desktop, and a phone
- * is several times slower): at a few milliseconds a frame it needs the time the car takes over a dozen rings
- * at full speed.
+ * On Endless, a level is made once its start is this much farther along the course than the fog lets one see (u),
+ * so that it stands complete before any of it can be in the picture. The Gauntlet's scenery is some ten times the
+ * work of a generated map's (a third of a second of it on a fast desktop, and a phone is several times slower):
+ * at a few milliseconds a frame it needs the longer way.
  */
-const PREPARE_AHEAD_RINGS = { gauntlet: 12, other: 3 };
+const PREPARE_LEAD = { gauntlet: 1000, other: 400 };
+/** Room left round the picture where levels are brought in and taken out: the camera may have turned by the next frame. */
+const SIGHT_ROOM = 1.1;
 
 /** The boost walls' colour: the HUD's amber, the colour of the boost bar and the flame. */
 const BOOST_WALL_COLOR = 0xffb238;
@@ -234,10 +259,10 @@ function disposeObject(root: THREE.Object3D): void {
  * and pre-allocated scratch vectors for silky 60-120 FPS in the browser.
  *
  * Level by level, one level is in the scene at a time and is built the frame it is needed. On
- * Endless the levels are joined, so up to three are in the scene: the current one, the next one,
- * prepared in small steps over several frames from the last rings of the current one so it is
- * complete before the car lands on the pad, and the previous one, kept until the car has passed
- * the first ring ahead and left the shared pad. Pads are shared between neighbouring levels and
+ * Endless the levels are joined, and nothing may come or go in plain sight: the current level and the
+ * one behind it are whole; the next ones are made in small steps over many frames, well before the fog
+ * lets them be seen, and brought in a part at a time where it does not show; the oldest are taken out
+ * the same way (`stream`). Pads are shared between neighbouring levels and
  * have their own lifetime: one is built once and goes when no level in the scene stands on it.
  */
 export class RingsWorld {
@@ -296,6 +321,11 @@ export class RingsWorld {
   private built = false;
   private camPos = new THREE.Vector3(0, 26, -24);
   private readonly ahead = new THREE.Vector3();
+  /** What the camera takes in this frame, with room to spare. */
+  private readonly sight: Sight = { pos: this.camPos, ahead: this.ahead, right: new THREE.Vector3(), up: new THREE.Vector3(), tanH: 1, tanV: 1, far: Infinity };
+  /** The picture of this frame does not follow from the last one: a start, a respawn. */
+  private sceneCut = true;
+  private curKey = '';
   private camLook = new THREE.Vector3(0, 22, 20);
   private smoothAim = new THREE.Vector3(0, 26, 60);
   private lastCarPos = new THREE.Vector3();
@@ -438,7 +468,7 @@ export class RingsWorld {
     if (low === this.lowDetail) return;
     this.lowDetail = low;
     for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
-    for (const seg of this.segments.values()) this.dress(seg.group);
+    for (const seg of this.segments.values()) this.dress(seg.group.children);
   }
 
   /**
@@ -449,13 +479,13 @@ export class RingsWorld {
   setLandscape(on: boolean): void {
     if (on === this.landscape) return;
     this.landscape = on;
-    for (const seg of this.segments.values()) this.dress(seg.group);
+    for (const seg of this.segments.values()) this.dress(seg.group.children);
     if (!on) for (const m of this.backdrops.values()) m.visible = false;
   }
 
   /** What of a level's dressing is drawn: not the trim in low detail, not the landscape when it is off. */
-  private dress(group: THREE.Group): void {
-    for (const o of group.children) {
+  private dress(objects: readonly THREE.Object3D[]): void {
+    for (const o of objects) {
       const trim = TRIM.has(o.name), land = o.userData[LANDSCAPE] === true;
       if (!trim && !land) continue;
       const off = (trim && this.lowDetail) || (land && !this.landscape);
@@ -567,7 +597,10 @@ export class RingsWorld {
       this.useMap(level);
       // On Endless the levels stand end to end in one world: scenery has to know its neighbours' rings.
       const at = route === 'endless' ? course.indexOf(level) : -1;
-      seg = this.makeSegment(key, level, at < 0 ? null : { before: course[at - 1], after: course[at + 1] });
+      seg = this.makeSegment(key, level, at < 0 ? null : {
+        before: course[at - 1], after: course[at + 1],
+        others: course.filter((_, i) => Math.abs(i - at) > 1 && Math.abs(i - at) <= TOGETHER),
+      });
       this.segments.set(key, seg);
     }
     if (immediate) while (seg.steps.length || seg.running) this.runStep(seg);
@@ -598,20 +631,23 @@ export class RingsWorld {
   }
 
   /** A segment with its group in the scene and every build step queued, none run. */
-  private makeSegment(key: string, level: RingsLevel, beside: { before?: RingsLevel; after?: RingsLevel } | null): Segment {
+  private makeSegment(key: string, level: RingsLevel, beside: Beside | null): Segment {
     const th = themeOf(level);
     const seg: Segment = {
       key,
       level,
-      group: Object.assign(new THREE.Group(), { name: 'level-' + level.number }),
+      group: Object.assign(new THREE.Group(), { name: 'level-' + level.number, visible: false }),
       ringBundles: [],
       occluders: [],
       beaconMesh: null,
+      guide: null,
       beaconHalo: null,
       pieces: null,
       steps: [],
       running: null,
       cells: [],
+      rings: [],
+      parts: [],
     };
     this.levelGroup.add(seg.group);
 
@@ -647,7 +683,7 @@ export class RingsWorld {
     seg.steps.push(() => {
       if (diagAsked() === 'nocells') return; // looking into a report: the scenery left whole, as before cells
       const keep = new Set(seg.occluders.map((o) => o.obj));
-      seg.steps.unshift(...cellSteps(seg.group, scenery, keep, seg.cells), () => this.dress(seg.group));
+      seg.steps.unshift(...cellSteps(seg.group, scenery, keep, seg.cells), () => this.dress(seg.group.children));
     });
 
     // 4b. The Gauntlet's slabs, panels and hazards (none on the generated maps)
@@ -663,7 +699,50 @@ export class RingsWorld {
         o.matrixAutoUpdate = false;
       });
     });
+
+    // 6. On Endless, where each part of it lies, for bringing it in and taking it out unseen. It is kept
+    //    out of the scene until then; a level needed at once is put in whole by `showWhole`.
+    if (beside) {
+      const later = [beside.after, ...(beside.others ?? [])].filter((l) => !!l && l.number > level.number)
+        .map((l) => ({ number: l!.number, line: l!.rings.slice(l === beside.after ? 2 : 0).map((r) => r.center).concat([l!.endPlatform.center]) }));
+      seg.steps.push(() => this.partsOf(seg, later));
+    }
     return seg;
+  }
+
+  private *partsOf(seg: Segment, later: readonly { number: number; line: readonly (readonly number[])[] }[]): Slices {
+    const parts: Part[] = [];
+    for (const o of seg.group.children) {
+      if (o === seg.guide) continue;
+      yield* partSlices(o, parts);
+      yield;
+    }
+    for (const p of parts) {
+      if (p.obj.userData[LANDSCAPE] !== true && !TRIM.has(p.obj.name)) for (const l of later) if (meets(p, l.line)) p.blocks.add(l.number);
+    }
+    for (const p of parts) { this.putPart(seg, p, false); setCopies(p, false); }
+    if (seg.guide) seg.guide.visible = false;
+    seg.parts = parts;
+    seg.group.visible = true;
+  }
+
+  /** Puts a part of a level in the scene, or takes it out. What is out is kept: it is freed with its level. */
+  private putPart(seg: Segment, p: Part, on: boolean): void {
+    if (p.on === on) return;
+    p.on = on;
+    if (!on) { seg.group.remove(p.obj); return; }
+    this.dress([p.obj]); // the settings may have changed while it was out
+    p.obj.matrixWorldNeedsUpdate = true;
+    seg.group.add(p.obj);
+  }
+
+  /** All of a level in the scene, made to its end first if it was not. */
+  private showWhole(seg: Segment): void {
+    while (seg.steps.length || seg.running) this.runStep(seg);
+    for (const p of seg.parts) { setCopies(p, true); this.putPart(seg, p, true); }
+    seg.group.visible = true;
+    if (seg.guide && !seg.guide.visible) { seg.guide.visible = true; seg.guide.material.opacity = this.sceneCut ? GUIDE.opacity : 0; }
+    for (const plat of seg.level.platforms) { const pad = this.pads.get(plat); if (pad) pad.part.on = pad.group.visible = true; }
   }
 
   private buildRing(seg: Segment, r: RingsLevel['rings'][number], th: RingsWorldTheme, pillarMat: THREE.MeshStandardMaterial | null): void {
@@ -723,6 +802,7 @@ export class RingsWorld {
       }
     }
 
+    seg.rings.push({ obj: g, x: r.center[0], y: r.center[1], z: r.center[2], r: r.radius + tube * 2 });
     seg.ringBundles.push({
       group: g,
       outer,
@@ -757,11 +837,12 @@ export class RingsWorld {
       dashSize: 3.5,
       gapSize: 3.5,
       transparent: true,
-      opacity: 0.35,
+      opacity: GUIDE.opacity,
     });
     const guideLine = new THREE.Line(guideGeo, guideMat);
     guideLine.computeLineDistances();
     seg.group.add(guideLine);
+    seg.guide = guideLine;
 
     seg.beaconMesh = new THREE.Mesh(
       new THREE.IcosahedronGeometry(3.8, 2),
@@ -853,7 +934,11 @@ export class RingsWorld {
     }
     g.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
     this.levelGroup.add(g);
-    this.pads.set(plat, { group: g, occluder, deckMat });
+    // Out of the picture until its level is shown, or until it can come in unseen.
+    const parts: Part[] = [];
+    drain(partSlices(g, parts));
+    parts[0].on = g.visible = false;
+    this.pads.set(plat, { group: g, part: parts[0], occluder, deckMat });
     this.refreshOccluders();
   }
 
@@ -864,6 +949,7 @@ export class RingsWorld {
     this.segments.delete(key);
     this.levelGroup.remove(seg.group);
     disposeObject(seg.group);
+    for (const p of seg.parts) if (!p.on) disposeObject(p.obj);
     for (const [plat, pad] of this.pads) {
       let used = false;
       for (const s of this.segments.values()) if (s.level.platforms.includes(plat)) { used = true; break; }
@@ -902,56 +988,121 @@ export class RingsWorld {
       if (have) return have;
       this.clearAll();
       this.camInit = false;
-      return this.ensureSegment(route, lvl, true, sim.course);
+      const seg = this.ensureSegment(route, lvl, true, sim.course);
+      this.showWhole(seg);
+      return seg;
     }
 
-    const cur = this.ensureSegment(route, lvl, true, sim.course);
-    cur.group.visible = true;
-    this.showPads(lvl, true, null);
-    const keep = new Set([curKey]);
+    // Another map, or the same one flown level by level: none of it belongs in this run, and the picture starts anew.
+    for (const [key, seg] of this.segments) {
+      if (key === RingsWorld.keyOf(route, seg.level) && seg.level.mapId === lvl.mapId) continue;
+      this.dropSegment(key);
+      this.camInit = false;
+    }
 
-    const next = sim.level < sim.course.length ? sim.course[sim.level] : null;
-    if (next) {
-      const nextKey = RingsWorld.keyOf(route, next);
-      const due = sim.awaitingPad || sim.ringIndex >= lvl.rings.length - (next.mapId === 'gauntlet' ? PREPARE_AHEAD_RINGS.gauntlet : PREPARE_AHEAD_RINGS.other);
-      if (due || this.segments.has(nextKey)) {
-        keep.add(nextKey);
-        const seg = this.ensureSegment(route, next, false, sim.course);
+    const pos = sim.state.pos;
+    this.sceneCut = !this.camInit || this.lastCarPos.distanceToSquared(this.tmpCar.set(...pos)) > RL_CAM.teleportSq;
+    const isNew = !this.segments.has(curKey);
+    const cur = this.ensureSegment(route, lvl, true, sim.course);
+    if (isNew || this.curKey !== curKey || this.sceneCut) this.showWhole(cur);
+    this.curKey = curKey;
+
+    // The levels ahead, by how far along the course their start is. Made one at a time, the nearest first.
+    const far = this.fogFarOf(lvl), lead = lvl.mapId === 'gauntlet' ? PREPARE_LEAD.gauntlet : PREPARE_LEAD.other;
+    const ahead = new Set<string>();
+    let way = this.wayLeft(sim), busy = false;
+    for (let i = sim.level; i < sim.course.length && (way < far + lead || (i === sim.level && lvl.mapId !== 'gauntlet')); i++) {
+      const level = sim.course[i], key = RingsWorld.keyOf(route, level);
+      ahead.add(key);
+      const seg = this.ensureSegment(route, level, false, sim.course);
+      // Nothing was in the picture before a cut: what can be seen after it is there from its first frame.
+      if (this.sceneCut && way < far) this.showWhole(seg);
+      if (!busy && (seg.steps.length || seg.running)) {
+        busy = true;
         // It has to be whole when the car lands on its pad: the nearer the car, the more of a frame it gets.
         const left = lvl.rings.length - sim.ringIndex;
-        this.advance(seg, this.buildBudgetMs * (sim.awaitingPad ? HURRY.pad : left <= 1 ? HURRY.one : left <= 2 ? HURRY.two : 1));
-        // Made early where it is a lot of work, but shown where it always was: two levels' scenery drawn over a
-        // dozen rings is not free, and nothing of the next level is solid before the car is on its pad.
-        seg.group.visible = sim.awaitingPad || left <= PREPARE_AHEAD_RINGS.other;
-        this.showPads(next, seg.group.visible, lvl);
+        this.advance(seg, this.buildBudgetMs * (i > sim.level ? 1 : sim.awaitingPad ? HURRY.pad : left <= 1 ? HURRY.one : left <= 2 ? HURRY.two : 1));
       }
+      way += lengthOf(level);
     }
 
-    // The previous level stays while the car leaves the shared pad: its gold ring, right behind,
-    // is still solid in the simulation. After a respawn on that pad it is brought back the same
-    // way, in background steps, so nothing solid is ever invisible.
+    // The level behind stays whole for as long as the car is in this one. After a start further on it is made the
+    // same way, as its gold ring, right behind the pad, is still solid in the simulation.
     const prev = sim.previousLevel;
     if (prev) {
-      const prevKey = RingsWorld.keyOf(route, prev);
-      const leaving = sim.ringIndex < 1 || platformUnder(sim.state.pos[0], sim.state.pos[2], [lvl.startPlatform]) !== null;
-      if (leaving) {
-        keep.add(prevKey);
-        const seg = this.ensureSegment(route, prev, false, sim.course);
-        this.advance(seg, this.buildBudgetMs * HURRY.back);
-      }
+      const had = this.segments.has(RingsWorld.keyOf(route, prev));
+      const seg = this.ensureSegment(route, prev, false, sim.course);
+      if (!had || this.sceneCut) this.showWhole(seg);
     }
 
-    for (const key of this.segments.keys()) if (!keep.has(key)) this.dropSegment(key);
+    // A level ahead that is so no longer (the run began again) is dropped with the cut that did it.
+    if (this.sceneCut) for (const [key, seg] of this.segments) if (seg.level.number > lvl.number && !ahead.has(key)) this.dropSegment(key);
     return cur;
   }
 
-  /** Shows or hides the pads a level stands on, but for those it shares with the level `but`. */
-  private showPads(level: RingsLevel, on: boolean, but: RingsLevel | null): void {
-    for (const plat of level.platforms) {
-      if (but?.platforms.includes(plat)) continue;
-      const pad = this.pads.get(plat);
-      if (pad) pad.group.visible = on;
+  /** How far the fog lets one see in `level` (u): in the Gauntlet, in the clearest of its worlds. */
+  private fogFarOf(level: RingsLevel): number {
+    return level.mapId === 'gauntlet' ? GAUNTLET_FAR : themeOf(level).fogFar;
+  }
+
+  /** From the car to the next level's start, ring by ring (u). */
+  private wayLeft(sim: RingsSim): number {
+    const lvl = sim.currentLevel;
+    let at: readonly number[] = sim.state.pos, way = 0;
+    for (let i = sim.ringIndex; i < lvl.rings.length; i++) {
+      way += apart(at, lvl.rings[i].center);
+      at = lvl.rings[i].center;
     }
+    return way + apart(at, lvl.endPlatform.center);
+  }
+
+  /**
+   * Brings in what is ready of the levels ahead and takes out what is left of the old ones, a part at a time and
+   * only where it does not show: see rings-stream.ts. The level the car is in and the one behind it are whole.
+   * The one before those goes as its parts fall behind the fog whichever way one looks, and not while they are in
+   * the picture: the fog is measured along the view, so it closes later at the picture's sides. Any older, as soon as
+   * they are not in the picture, as a map's levels may pass over one another.
+   */
+  private stream(level: number, sight: Sight, dt: number): void {
+    for (const [key, seg] of this.segments) {
+      const by = seg.level.number - level;
+      if (by === 0 && seg.guide) seg.guide.material.opacity = Math.min(GUIDE.opacity, seg.guide.material.opacity + (GUIDE.opacity / GUIDE.fadeSec) * dt);
+      if (by === 0) continue;
+      if (by < 0) {
+        // A rock or a ring of a level behind that stands where the car is going is in the way: it goes at the first chance.
+        for (const p of seg.parts) if (p.on && p.blocks.has(level) && unseen(p, sight)) this.putPart(seg, p, false);
+        if (by === -1) continue;
+      }
+      if (by > 0) {
+        for (const p of seg.parts) {
+          if (p.copies) {
+            if (p.copies.left) { bringCopies(p, sight); this.putPart(seg, p, p.copies.left < p.copies.in.length); }
+          } else if (!p.on && unseen(p, sight)) this.putPart(seg, p, true);
+        }
+        for (const plat of seg.level.platforms) {
+          const pad = this.pads.get(plat);
+          if (pad && !pad.part.on) pad.part.on = pad.group.visible = unseen(pad.part, sight);
+        }
+        continue;
+      }
+      const gone = (p: Part): boolean => (by !== -2 || beyond(p, sight.pos, sight.far)) && (this.sceneCut || unseen(p, sight));
+      let left = false;
+      for (const p of seg.parts) {
+        if (!p.on) continue;
+        if (gone(p)) this.putPart(seg, p, false); else left = true;
+      }
+      if (left || seg.level.platforms.some((plat) => !this.padShared(plat, seg) && !gone(this.pads.get(plat)!.part))) continue;
+      // Freeing a level and making one are each a good part of a frame: never both in the same one.
+      if (this.built && !this.sceneCut) continue;
+      this.dropSegment(key);
+      this.built = true; // and one level at most
+    }
+  }
+
+  /** Whether a level other than `seg` stands on `plat` too. */
+  private padShared(plat: RingsLevel['platforms'][number], seg: Segment): boolean {
+    for (const s of this.segments.values()) if (s !== seg && s.level.platforms.includes(plat)) return true;
+    return !this.pads.has(plat);
   }
 
   /** Colours a segment's rings for the active ring index: before it passed, after it upcoming. */
@@ -1008,6 +1159,13 @@ export class RingsWorld {
       // A passed ring has given its charge: its wall is gone until a respawn brings the ring back.
       b.wall.visible = this.boostWalls && want !== 'passed';
     }
+  }
+
+  /** Level `at` of an Endless course, made whole as the run would make it, for tests. */
+  wholeLevel(course: readonly RingsLevel[], at: number): THREE.Group {
+    const seg = this.ensureSegment('endless', course[at], true, course);
+    this.showWhole(seg);
+    return seg.group;
   }
 
   /** How many boost walls a segment shows, for tests. */
@@ -1386,10 +1544,28 @@ export class RingsWorld {
     // Scenery wholly past the fog is not drawn.
     const fog = this.scene.fog;
     this.ahead.subVectors(this.camLook, this.camPos).normalize();
-    for (const seg of this.segments.values()) cullCells(seg.cells, this.camPos, this.ahead, fog instanceof THREE.Fog ? fog.far : Infinity);
+    const far = fog instanceof THREE.Fog ? fog.far : Infinity;
+    // A ring is a shape against the far rows even where the fog has closed: it goes only behind the last of them.
+    const last = fog instanceof THREE.Fog && this.landscape ? lastRow(fog.near, fog.far) : far;
+    for (const seg of this.segments.values()) {
+      cullCells(seg.cells, this.camPos, this.ahead, far);
+      cullCells(seg.rings, this.camPos, this.ahead, last);
+    }
 
     // The game gives its field of view across a 16:9 picture; the renderer wants it top to bottom.
-    const fov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * (9 / 16)) * (180 / Math.PI);
+    const tanV = Math.tan((cam.fov * Math.PI) / 360) * (9 / 16);
+    const fov = 2 * Math.atan(tanV) * (180 / Math.PI);
+    if (sim.route === 'endless') {
+      const s = this.sight;
+      s.right.set(-this.ahead.z, 0, this.ahead.x).normalize();
+      s.up.crossVectors(s.right, this.ahead);
+      // As Scene3D frames it: a picture narrower than 5:4 is drawn from further off, so it takes in more.
+      const ratio = typeof innerWidth === 'number' && innerHeight > 0 ? innerWidth / innerHeight : 16 / 9;
+      s.tanV = (tanV / Math.min(1, Math.max(0.62, ratio / 1.25))) * SIGHT_ROOM;
+      s.tanH = s.tanV * ratio;
+      s.far = far;
+      this.stream(lvl.number, s, dt);
+    }
     return {
       playerPos: shown.pos,
       playerQuat: shown.quat,

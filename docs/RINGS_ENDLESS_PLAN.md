@@ -20,8 +20,9 @@ Añadir **Endless como opción aparte** del recorrido actual. Conectará los 20 
 - Añadir una selección de recorrido «Actual / Endless», persistida en preferencias y visible en configuración, HUD y resumen. En Endless, usar su propia regla de checkpoints, sin aplicar los retrocesos de Hard/Impossible.
 - Extender la configuración y resultado de Ring con el tipo de recorrido. Separar los récords Endless de los actuales y conservar compatibilidad con preferencias y récords guardados.
 - Crear una versión conectada del curso sin modificar los niveles originales: trasladar y rotar cada tramo para unir su start al end anterior. Usar una sola plataforma física compartida con espacio suficiente para aterrizar y despegar.
-- Preparar el siguiente tramo al entrar en los últimos tres rings del actual. Construir rings y ambiente por lotes durante varios frames; tenerlos listos antes de tocar end, sin pantalla de carga.
-- Mantener el tramo actual y el siguiente cargados. Conservar el anterior durante la salida del checkpoint y retirarlo cuando el carro haya pasado el primer ring siguiente y esté fuera de la plataforma compartida.
+- Preparar el siguiente tramo mucho antes de llegar, por lotes durante varios frames y sin pantalla de carga. Cada zona entra fuera de cámara o detrás de la niebla. (Cambiado el 2027-01-01; antes: en los últimos tres rings.)
+- Conservar entero el tramo anterior mientras se recorre el actual. Lo más viejo se retira zona por zona, cuando ya quedó más allá de la niebla y fuera de la imagen. (Cambiado el 2027-01-01; antes: al pasar el primer ring siguiente.)
+- Al cambiar de mapa o de recorrido, lo de la partida anterior se retira de una vez.
 - Adaptar las colisiones, el objetivo de cámara y la guía para el trayecto entre el último ring y end, evitando repetir el último ring o activar límites incorrectos.
 - Al terminar el nivel 20, mostrar el resumen; no generar un nivel 21.
 

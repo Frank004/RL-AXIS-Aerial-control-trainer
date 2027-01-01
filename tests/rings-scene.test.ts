@@ -9,6 +9,7 @@ import { DEG, angleBetweenDeg, qFromPYR, qRotate } from '../src/core/math.ts';
 import {
   FLIGHT,
   LANDING,
+  RING_GEOM,
   RingsSim,
   cloneFlightState,
   getEndlessCourse,
@@ -25,15 +26,18 @@ const NEUTRAL: FlightInput = { pitch: 0, yaw: 0, roll: 0, steer: 0, stickY: 0, g
 
 /** Where the test wants the car at the end of the next tick; null leaves it where it is. */
 let target: readonly number[] | null = null;
+/** The way it is going as it is carried: the camera looks along it. */
+let carriedVel: readonly number[] = [0, 0, 30];
 
 /** Carries the car to `target` in one tick (so the tick sees the move), and settles it on a deck under it. */
 const carried: FlightModel = {
   id: 'test-carried',
   step(state, _input, platforms = []) {
     state.lastAction = null;
-    if (target) { state.pos = [target[0], target[1], target[2]]; state.vel = [0, 0, 30]; }
+    if (target) { state.pos = [target[0], target[1], target[2]]; state.vel = [carriedVel[0], carriedVel[1], carriedVel[2]]; }
     const deck = platformUnder(state.pos[0], state.pos[2], platforms);
-    state.grounded = !!deck && state.pos[1] <= deck.surfaceY + FLIGHT.carRestHeight + 1.5;
+    // On it, not passing far below one that stands overhead.
+    state.grounded = !!deck && Math.abs(state.pos[1] - deck.surfaceY - FLIGHT.carRestHeight) <= 1.5;
     if (state.grounded && deck) state.pos[1] = deck.surfaceY + FLIGHT.carRestHeight;
   },
 };
@@ -62,83 +66,212 @@ function passRing(world: RingsWorld, sim: RingsSim, i: number) {
   frame(world, sim, [r.center[0] + r.normal[0] * 3, r.center[1] + r.normal[1] * 3, r.center[2] + r.normal[2] * 3]);
 }
 
+/** How far the car is carried in a frame (u): some 120 u/s, faster than it ever flies. */
+let stride = 2;
+
+/** Flies the car in a straight line to `to`: the picture of each frame follows from the last. */
+function flyTo(world: RingsWorld, sim: RingsSim, to: readonly number[], each: () => void = () => {}) {
+  const from = [...sim.state.pos], n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - from[k])) / stride));
+  const way = Math.hypot(...to.map((v, k) => v - from[k])) || 1;
+  carriedVel = to.map((v, k) => ((v - from[k]) / way) * 45);
+  for (let i = 1; i <= n; i++) {
+    frame(world, sim, from.map((v, k) => v + ((to[k] - v) * i) / n));
+    each();
+  }
+  carriedVel = [0, 0, 30];
+}
+
+/** Flies through the rings `from` to before `to` of the current level. */
+function flyRings(world: RingsWorld, sim: RingsSim, from: number, to: number, each?: () => void) {
+  const rings = sim.currentLevel.rings;
+  for (let i = from; i < to; i++) {
+    flyTo(world, sim, rings[i].center, each);
+    flyTo(world, sim, rings[i].center.map((v, k) => v + rings[i].normal[k]), each);
+  }
+}
+
+/** From the last ring down onto the level's end pad, where the next level opens. */
+function flyToPad(world: RingsWorld, sim: RingsSim, each?: () => void) {
+  const pad = sim.currentLevel.endPlatform;
+  flyTo(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]], each);
+}
+
 describe('RingsWorld on the Endless route', () => {
-  it('prepares the next level over several frames from the last rings, keeps the previous one while the car leaves the shared pad, and shares the pad', () => {
-    const course = getEndlessCourse('beach');
-    const sim = new RingsSim({ mapId: 'beach', mode: 'normal', route: 'endless', course, flightModel: carried });
-    const { world } = makeWorld();
-    const lvl1 = course[0];
-
-    frame(world, sim, lvl1.spawnPos);
-    expect(sim.phase).toBe('flying');
-    expect(world.loaded).toEqual({ levels: [1], complete: 1, pads: 2 });
-
-    // Rings well before the gold one: only the current level is in the scene.
-    const n = lvl1.rings.length;
-    for (let i = 0; i < n - 4; i++) passRing(world, sim, i);
-    expect(world.loaded).toEqual({ levels: [1], complete: 1, pads: 2 });
-
-    // The third ring from the gold one: Level 2 starts building, a step per frame, not all at once.
-    passRing(world, sim, n - 4);
-    expect(sim.ringIndex).toBe(n - 3);
-    expect(world.loaded.levels).toEqual([1, 2]);
-    expect(world.loaded.complete).toBe(1);
-    for (let f = 0; f < 60 && world.loaded.complete < 2; f++) frame(world, sim);
-    expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: 3 }); // the shared pad is built once
-
-    // Through the gold ring, and down onto the pad: Level 2 opens without a spawn.
-    for (let i = n - 3; i < n; i++) passRing(world, sim, i);
-    expect(sim.awaitingPad).toBe(true);
-    const pad = lvl1.endPlatform;
-    frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
-    expect(sim.level).toBe(2);
-    expect(sim.phase).toBe('flying');
-    // Still on the pad: Level 1 stays in the scene, and its pad with it.
-    expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: 3 });
-
-    // Off the pad but before Ring 0 of Level 2: Level 1 still stays.
-    const lvl2 = course[1];
-    const r0 = lvl2.rings[0];
-    frame(world, sim, [r0.center[0] - r0.normal[0] * 20, r0.center[1], r0.center[2] - r0.normal[2] * 20]);
-    expect(world.loaded.levels).toEqual([1, 2]);
-
-    // Past Ring 0 and off the pad: Level 1 is retired; the shared pad stays for Level 2.
-    passRing(world, sim, 0);
-    expect(sim.ringIndex).toBe(1);
-    expect(world.loaded).toEqual({ levels: [2], complete: 1, pads: 2 });
+  it.each(['beach', 'caves', 'jungle', 'ice'] as const)('on %s nothing comes or goes in plain sight: what is in the picture is drawn', (mapId) => {
+    const course = getEndlessCourse(mapId);
+    const sim = new RingsSim({ mapId, mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { scene, world } = makeWorld();
+    const th = RingsWorld.themeFor(course[0]);
+    scene.fog = new THREE.Fog(th.bg, th.fogNear, th.fogFar);
+    const levels = scene.getObjectByName('rings-levels')!;
+    /** Everything in the scene that a level brought: its parts, and the pads. */
+    const there = (): Set<THREE.Object3D> => {
+      const out = new Set<THREE.Object3D>();
+      for (const g of levels.children) {
+        if (!g.visible) continue;
+        if (g.name.startsWith('level-')) for (const o of g.children) out.add(o); else out.add(g);
+      }
+      return out;
+    };
+    const cam = new THREE.PerspectiveCamera(59, 16 / 9, 0.1, th.fogFar), view = new THREE.Frustum();
+    const p = new THREE.Vector3(), m = new THREE.Matrix4();
+    /** Whether a corner of `o` is in the picture, this side of the fog. */
+    const inSight = (o: THREE.Object3D): boolean => {
+      let seen = false;
+      o.updateWorldMatrix(false, true);
+      o.traverse((c) => {
+        if (seen || !(c instanceof THREE.Mesh)) return;
+        const pos = (c.geometry as THREE.BufferGeometry).getAttribute('position');
+        for (let i = 0; i < (c instanceof THREE.InstancedMesh ? c.count : 1) && !seen; i++) {
+          if (c instanceof THREE.InstancedMesh && c.instanceMatrix.array[i * 16 + 15] === 0) continue; // a copy not brought in yet
+          for (let k = 0; k < pos.count && !seen; k += 3) {
+            p.fromBufferAttribute(pos, k);
+            if (c instanceof THREE.InstancedMesh) { c.getMatrixAt(i, m); p.applyMatrix4(m); }
+            seen = view.containsPoint(p.applyMatrix4(c.matrixWorld));
+          }
+        }
+      });
+      return seen;
+    };
+    let before: Set<THREE.Object3D> | null = null, changes = 0;
+    const popped: string[] = [];
+    const look = () => {
+      const f = world.sync(sim, 1, 'chase', 0, 1e-3);
+      const now = there();
+      if (before) {
+        const moved = [...now].filter((o) => !before!.has(o)).concat([...before].filter((o) => !now.has(o)));
+        if (moved.length) {
+          changes += moved.length;
+          cam.position.set(...f.camPos);
+          cam.lookAt(...f.camLook);
+          cam.updateMatrixWorld(true);
+          cam.updateProjectionMatrix();
+          view.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+          for (const o of moved) if (inSight(o)) popped.push(`level ${sim.level}, ring ${sim.ringIndex + 1}: ${o.name || o.type} ${now.has(o) ? 'came' : 'went'}`);
+        }
+      }
+      before = now;
+    };
+    frame(world, sim, course[0].spawnPos);
+    look();
+    for (let l = 0; l < 4; l++) {
+      flyRings(world, sim, 0, sim.currentLevel.rings.length, look);
+      flyToPad(world, sim, look);
+      expect(sim.level, sim.phase + ' at ring ' + sim.ringIndex + ' ' + sim.awaitingPad).toBe(l + 2);
+    }
+    expect(changes).toBeGreaterThan(50);
+    expect(popped.join('; ')).toBe('');
+    world.dispose();
   });
 
-  it('makes the Gauntlet\'s next level ready a piece a frame, scenery and all, before the car gets to it', () => {
+  it('no land of a level that may be in the scene closes over the way of another, nor beside it', () => {
+    // Beach turns back over itself: the land of level 4 stood over the last rings of level 7 and the first of level 8.
+    const course = getEndlessCourse('beach');
+    const { world } = makeWorld();
+    const ray = new THREE.Raycaster(), from = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const buried: string[] = [];
+    let looked = 0;
+    for (let l = 0; l < 10; l++) {
+      const group = world.wholeLevel(course, l);
+      const land: THREE.Mesh[] = [];
+      group.updateWorldMatrix(true, true);
+      group.traverse((o) => { if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && o.userData[LANDSCAPE] === true) { (o.material as THREE.Material).side = THREE.DoubleSide; land.push(o); } });
+      expect(land.length).toBeGreaterThan(0);
+      for (let other = Math.max(0, l - 2); other <= l + 4; other++) {
+        const way = [course[other].startPlatform.center, ...course[other].rings.map((r) => r.center), course[other].endPlatform.center];
+        for (let i = 0; i + 1 < way.length; i++) for (let k = 0; k < 1; k += 0.2) for (const aside of [-30, 0, 30]) {
+          const a = way[i], b = way[i + 1], dx = b[0] - a[0], dz = b[2] - a[2], d = Math.hypot(dx, dz) || 1;
+          from.set(a[0] + dx * k - (dz / d) * aside, a[1] + (b[1] - a[1]) * k - 4, a[2] + dz * k + (dx / d) * aside);
+          ray.set(from, up);
+          looked++;
+          if (ray.intersectObjects(land, false).length) buried.push(`land of ${l + 1} over level ${other + 1}, ring ${i + 1}`);
+        }
+      }
+    }
+    expect(looked).toBeGreaterThan(1000);
+    expect([...new Set(buried)]).toEqual([]);
+    world.dispose();
+  });
+
+  it.each(['beach', 'ice', 'fire'] as const)('on %s the land is closed all round: the course comes back behind it and sees its far side', (mapId) => {
+    const course = getEndlessCourse(mapId);
+    const { world } = makeWorld();
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    let sides = 0, open = 0;
+    for (let l = 0; l < 8; l++) {
+      // Each level's by itself: the one that would go on from it may not be in the scene.
+      const edges = new Map<string, number>();
+      world.wholeLevel(course, l).traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o.userData[LANDSCAPE] !== true) return;
+        const pos = (o.geometry as THREE.BufferGeometry).getAttribute('position');
+        for (let t = 0; t < pos.count; t += 3) {
+          v.forEach((p, k) => p.fromBufferAttribute(pos, t + k));
+          for (let k = 0; k < 3; k++) {
+            const a = v[k], b = v[(k + 1) % 3];
+            // The sides of the land's own faces, up off the floor; what grows on it and its shade are smaller.
+            if (a.distanceTo(b) < 38 || (a.y + b.y) / 2 < RING_GEOM.waterY + 6) continue;
+            const ka = a.toArray().map(Math.round).join(), kb = b.toArray().map(Math.round).join();
+            const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+            edges.set(key, (edges.get(key) ?? 0) + 1);
+          }
+        }
+      });
+      for (const n of edges.values()) { sides++; if (n === 1) open++; }
+    }
+    expect(sides).toBeGreaterThan(500);
+    expect(open / sides).toBeLessThan(0.005);
+    world.dispose();
+  });
+
+  it('makes the next level ready from afar, keeps the one behind for the whole of the current one, and shares the pad', () => {
+    const course = getEndlessCourse('jungle');
+    const sim = new RingsSim({ mapId: 'jungle', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { scene, world } = makeWorld();
+    const fog = RingsWorld.themeFor(course[0]);
+    scene.fog = new THREE.Fog(fog.bg, fog.fogNear, fog.fogFar);
+    frame(world, sim, course[0].spawnPos);
+    // The next one is begun, but not made in the frame that starts the run.
+    expect(world.loaded).toMatchObject({ levels: [1, 2], complete: 1 });
+
+    // Made a step a frame, before the fog lets its first ring be seen; done by then too.
+    const n = course[0].rings.length, first = course[1].rings[0].center;
+    let done = Infinity;
+    flyRings(world, sim, 0, n, () => {
+      const off = Math.hypot(...first.map((v, k) => v - sim.state.pos[k]));
+      if (world.loaded.complete > 1 && done === Infinity) done = off;
+    });
+    expect(done).toBeLessThan(Infinity);
+    expect(done).toBeGreaterThan(fog.fogFar);
+    // The pad between them is built once.
+    expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: new Set([...course[0].platforms, ...course[1].platforms]).size });
+
+    flyToPad(world, sim);
+    expect(sim.level).toBe(2);
+    // To the last ring of Level 2, Level 1 is still there: look back and it is where it was.
+    flyRings(world, sim, 0, course[1].rings.length);
+    expect(world.loaded.levels).toContain(1);
+    // In Level 3 it goes, a part at a time, once it is behind the fog.
+    flyToPad(world, sim);
+    expect(sim.level).toBe(3);
+    flyRings(world, sim, 0, Math.ceil(course[2].rings.length / 2));
+    expect(world.loaded.levels).not.toContain(1);
+    expect(world.loaded.levels).toContain(2);
+  });
+
+  it('makes the Gauntlet\'s next level ready a piece a frame, scenery and all, long before the car gets to it', () => {
     const course = getEndlessCourse('gauntlet');
     const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless', course, flightModel: carried });
-    const { scene, world } = makeWorld();
-    const lvl1 = course[0];
-    frame(world, sim, lvl1.spawnPos);
-    const n = lvl1.rings.length;
-    // Its scenery is far more work than a generated map's: it is started a dozen rings from the gold one, not three.
-    for (let i = 0; i < n - 13; i++) passRing(world, sim, i);
+    const { world } = makeWorld();
+    frame(world, sim, course[0].spawnPos);
+    const n = course[0].rings.length;
+    // Only the level the car is in until the next is near enough to matter.
+    flyRings(world, sim, 0, Math.floor(n / 3));
     expect(world.loaded.levels).toEqual([1]);
-    passRing(world, sim, n - 13);
-    expect(world.loaded.levels).toEqual([1, 2]);
+    let making = 0;
+    flyRings(world, sim, Math.floor(n / 3), n - 10, () => { if (world.loaded.levels.length > world.loaded.complete) making++; });
     // Its scenery alone is some ten pieces of work: no one frame does it all.
-    let frames = 0;
-    for (; frames < 90 && world.loaded.complete < 2; frames++) frame(world, sim);
-    expect(world.loaded.complete).toBe(2);
-    expect(frames).toBeGreaterThan(12);
-    // Made early, shown where a next level always was, three rings from the gold one: until then nothing of it is drawn.
-    const shown = () => scene.getObjectByName('rings-levels')?.children.filter((g) => g.name.startsWith('level-') && g.visible).length;
-    expect(shown()).toBe(1);
-    for (let i = n - 12; i < n - 4; i++) passRing(world, sim, i);
-    expect(shown()).toBe(1);
-    passRing(world, sim, n - 4);
-    expect(sim.ringIndex).toBe(n - 3);
-    expect(shown()).toBe(2);
-    // And the level the car is in is always shown, the moment it becomes that.
-    for (let i = n - 3; i < n; i++) passRing(world, sim, i);
-    const pad = lvl1.endPlatform;
-    frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
-    expect(sim.level).toBe(2);
-    expect(shown()).toBe(2);
+    expect(making).toBeGreaterThan(12);
+    expect(world.loaded).toMatchObject({ levels: [1, 2], complete: 2 });
   });
 
   it('gives the making of the next level a few milliseconds of each frame, leaving long pieces of work part done, and ends with the same level', () => {
@@ -152,7 +285,7 @@ describe('RingsWorld on the Endless route', () => {
       world.clock = () => (now += tick);
       frame(world, sim, course[0].spawnPos);
       const n = course[0].rings.length;
-      for (let i = 0; i <= n - 13; i++) passRing(world, sim, i);
+      for (let i = 0; i < n && world.loaded.levels.length < 2; i++) flyRings(world, sim, i, i + 1);
       expect(world.loaded.levels).toEqual([1, 2]);
       let frames = 0, building = 0;
       for (; frames < 4000 && world.loaded.complete < 2; frames++) {
@@ -160,13 +293,19 @@ describe('RingsWorld on the Endless route', () => {
         if (world.sync(sim, 0, 'chase', 0, 1 / 60).building) building++;
       }
       const idle = world.sync(sim, 0, 'chase', 0, 1 / 60).building;
+      // Into the level, where all of it is in the scene.
+      for (let i = sim.ringIndex; i < n; i++) passRing(world, sim, i);
+      const pad = course[0].endPlatform;
+      const loaded = world.loaded;
+      frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
+      expect(sim.level).toBe(2);
       let meshes = 0, corners = 0;
-      scene.traverse((o) => {
+      scene.getObjectByName('level-2')!.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         meshes++;
         corners += (o.geometry as THREE.BufferGeometry).attributes.position.count * (o instanceof THREE.InstancedMesh ? o.count : 1);
       });
-      return { frames, building, idle, made: { meshes, corners, loaded: world.loaded } };
+      return { frames, building, idle, made: { meshes, corners, loaded } };
     };
     const whole = run(0, 1); // a whole piece of work a frame
     const sliced = run(4, 1); // some four slices a frame
@@ -181,25 +320,27 @@ describe('RingsWorld on the Endless route', () => {
     // However it was cut up, the same level came of it.
     expect(sliced.made).toEqual(whole.made);
     expect(quick.made).toEqual(whole.made);
-  });
+  }, 30_000);
 
-  it('finishes a piece of work left part done when the car gets to the level first', () => {
-    const course = getEndlessCourse('gauntlet');
-    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', route: 'endless', course, flightModel: carried });
+  it.each(['gauntlet', 'fire'] as const)('on %s finishes the work left part done when the car is suddenly where the level shows', (mapId) => {
+    const course = getEndlessCourse(mapId);
+    const sim = new RingsSim({ mapId, mode: 'normal', route: 'endless', course, flightModel: carried });
     const { world } = makeWorld();
     world.buildBudgetMs = 4;
     let now = 0;
-    world.clock = () => (now += 4); // a slice or two a frame: the level is nowhere near made when the car arrives
-    const lvl1 = course[0];
+    world.clock = () => (now += 4); // a slice or two a frame
+    const lvl1 = course[0], n = lvl1.rings.length;
     frame(world, sim, lvl1.spawnPos);
-    const n = lvl1.rings.length;
-    for (let i = 0; i < n; i++) passRing(world, sim, i);
+    for (let i = 0; i < n && world.loaded.levels.length < 2; i++) flyRings(world, sim, i, i + 1);
+    for (let f = 0; f < 3; f++) frame(world, sim);
     expect(world.loaded.levels).toEqual([1, 2]);
     expect(world.loaded.complete).toBe(1);
+    for (let i = sim.ringIndex; i < n; i++) passRing(world, sim, i);
     const pad = lvl1.endPlatform;
     frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
     expect(sim.level).toBe(2);
-    expect(world.loaded.complete).toBe(2);
+    expect(world.loaded.levels.slice(0, 2)).toEqual([1, 2]);
+    expect(world.loaded.complete).toBeGreaterThanOrEqual(2);
   });
 
   it('the floor is one colour under its grid, in full detail and in low, and what lies on it does not hang on a hair of depth', () => {
@@ -314,42 +455,52 @@ describe('RingsWorld on the Endless route', () => {
     expect(came).toBeGreaterThan(0);
   });
 
-  it('builds the next level whole if the car reaches the pad before the background build is done', () => {
-    const course = getEndlessCourse('fire');
-    const sim = new RingsSim({ mapId: 'fire', mode: 'normal', route: 'endless', course, flightModel: carried });
-    const { world } = makeWorld();
-    const lvl1 = course[0];
-    frame(world, sim, lvl1.spawnPos);
-    const n = lvl1.rings.length;
-    for (let i = 0; i < n; i++) passRing(world, sim, i);
-    expect(world.loaded.levels).toEqual([1, 2]);
-    expect(world.loaded.complete).toBeLessThan(2);
-    const pad = lvl1.endPlatform;
-    frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
-    expect(sim.level).toBe(2);
-    expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: 3 });
-  });
 
-  it('after a death, the respawn level is shown whole and the level behind the pad is brought back, as its gold ring is still solid', () => {
+  it('after a death, the respawn level and the level behind the pad are whole, as its gold ring is still solid', () => {
     const course = getEndlessCourse('ice');
     const sim = new RingsSim({ mapId: 'ice', mode: 'normal', route: 'endless', course, flightModel: carried });
-    const { world } = makeWorld();
-    const lvl1 = course[0];
-    frame(world, sim, lvl1.spawnPos);
-    for (let i = 0; i < lvl1.rings.length; i++) passRing(world, sim, i);
-    for (let f = 0; f < 60 && world.loaded.complete < 2; f++) frame(world, sim);
-    const pad = lvl1.endPlatform;
-    frame(world, sim, [pad.center[0], pad.surfaceY + FLIGHT.carRestHeight, pad.center[2]]);
+    const { scene, world } = makeWorld();
+    frame(world, sim, course[0].spawnPos);
+    flyRings(world, sim, 0, course[0].rings.length);
+    flyToPad(world, sim);
     expect(sim.level).toBe(2);
-    passRing(world, sim, 0);
-    passRing(world, sim, 1);
-    expect(world.loaded.levels).toEqual([2]);
+    flyRings(world, sim, 0, 2);
+    const parts = (n: number) => scene.getObjectByName('level-' + n)?.children.length;
+    const had = [parts(1), parts(2)];
     sim.triggerReset('manual');
     for (let f = 0; f < TICK_RATE; f++) frame(world, sim, undefined, NEUTRAL); // nothing pressed: the car waits on the pad
     expect(sim.phase).toBe('ready');
     expect(sim.level).toBe(2);
     expect(sim.previousLevel).toBe(course[0]);
-    expect(world.loaded).toEqual({ levels: [1, 2], complete: 2, pads: 3 });
+    expect(world.loaded.levels).toEqual(expect.arrayContaining([1, 2]));
+    expect([parts(1), parts(2)]).toEqual(had);
+  });
+
+  it('another map, or another way of flying the same one, starts with nothing of the run before it in the scene', () => {
+    const { scene, world } = makeWorld();
+    const levels = scene.getObjectByName('rings-levels')!;
+    const run = (mapId: 'beach' | 'ice', route: 'endless' | 'course') => new RingsSim(
+      route === 'endless' ? { mapId, mode: 'normal', route, course: getEndlessCourse(mapId), flightModel: carried } : { mapId, mode: 'normal', route, flightModel: carried },
+    );
+    /** What a run that begins in an empty scene has in it. */
+    const fresh = (sim: RingsSim): number => {
+      const w = makeWorld();
+      frame(w.world, sim);
+      const n = w.scene.getObjectByName('rings-levels')!.children.length;
+      w.world.dispose();
+      return n;
+    };
+    const first = run('beach', 'endless');
+    frame(world, first, first.course[0].spawnPos);
+    for (let l = 0; l < 2; l++) { flyRings(world, first, 0, first.currentLevel.rings.length); flyToPad(world, first); }
+    expect(world.loaded.levels.length).toBeGreaterThan(2);
+    for (const [mapId, route] of [['ice', 'endless'], ['beach', 'endless'], ['beach', 'course'], ['beach', 'endless'], ['ice', 'course']] as const) {
+      const sim = run(mapId, route);
+      frame(world, sim);
+      expect(levels.children.length, `${mapId}, ${route}`).toBe(fresh(run(mapId, route)));
+      expect(new Set(world.loaded.levels).size, `${mapId}, ${route}`).toBe(world.loaded.levels.length);
+    }
+    world.dispose();
   });
 
   it('level by level, one level is in the scene at a time and is built whole', () => {
