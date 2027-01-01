@@ -374,3 +374,75 @@ Coste de un frame completo, con `readPixels` para esperar a la GPU, resolución 
 | Jungle | 25,5 | 25,3 |
 
 Con todos los efectos forzados en software, Rings cuesta entre un 8 y un 18 % más que `main`; por eso se apagan ahí. No se ha medido en una gráfica integrada ni en un móvil.
+
+## Comparar dos versiones
+
+`scripts/perf/look.ts` saca una imagen de cada escenario y mide el coste de un frame entero de una o varias versiones servidas, intercaladas:
+
+```bash
+# cada versión, en su carpeta: la build de medición (lleva los contadores) y su servidor
+VITE_PERF=1 npx vite build --mode production --outDir dist-perf
+npx vite preview --outDir dist-perf --host 127.0.0.1 --port 4331 --strictPort --bypass-lock
+
+node scripts/perf/look.ts antes=http://127.0.0.1:4331 despues=http://127.0.0.1:4332
+```
+
+Para la versión de referencia sirve una copia hecha con `git archive` (véase «Cómo repetir las mediciones»). El script abre cada escenario (menú y los siete mapas de Rings, en el nivel 1 y con el coche quieto en la plataforma), deja la resolución fija con `?diag=fixres`, quita el límite de frecuencia del navegador y lee un píxel en cada frame para que la gráfica termine antes de mirar el reloj. Da la mediana de 120 frames por corrida y, de la build de medición, las llamadas de dibujo, los triángulos y los programas.
+
+| Variable | Por defecto | Para qué |
+| --- | --- | --- |
+| `LOOK_GL` | `gpu` | `swiftshader` fuerza WebGL por software. |
+| `LOOK_EFFECTS` | activados | `off` apaga «Efectos gráficos». |
+| `LOOK_SCENES` | todos | Lista separada por comas; `gauntlet@6` arranca un mapa en un nivel. |
+| `LOOK_ROUNDS` | `3` | Corridas por escenario y versión. |
+| `LOOK_SIZE` / `LOOK_DPR` | `1280x800` / `1` | Tamaño de la ventana y su densidad de píxeles. |
+| `LOOK_SHOTS` | — | Carpeta donde guardar una imagen por escenario y versión. |
+| `LOOK_OUT` | — | Archivo JSON con los números. |
+
+En un equipo con gráfica rápida un frame cuesta unos 2 ms y el reloj del navegador avanza de 0,1 en 0,1 ms: ahí lo que decide son los contadores, que no dependen de la carga del equipo. Una imagen con el coche quieto no enseña lo que solo ocurre al volar (un destello, una estela): para eso hay que avanzar el reloj de la página a mano con `page.clock` de Playwright y capturar frame a frame.
+
+## Pasada de look (rama `feat/look-pass`, 2026-12-31)
+
+Luz propia por mapa, un destello en el aro siguiente, una estela en el boost y, en el audio, una salida única con limitador y un ambiente por mapa. La condición es la misma que en la mejora gráfica: no perder rendimiento frente a `main` (`f8256b3`). Sigue sin haber post-procesado.
+
+| Cambio | Cómo se hace | Coste por frame |
+| --- | --- | --- |
+| Luz por mapa | Cada tema lleva su `light` (`light-rig.ts`): color e intensidad de las tres luces de siempre. No cambia su número ni su dirección, así que ningún shader se compila de nuevo y las sombras pintadas del Retro siguen cuadrando. El Retro mezcla la luz de un mundo con la del siguiente, como hace con el cielo | Ninguno: son valores que los shaders ya leían |
+| Destello del aro siguiente | Una malla compartida por todos los aros, visible un tercio de segundo tras pasar uno | Una llamada de dibujo mientras dura |
+| Estela del boost | Los mismos puntos que el humo de las ruedas (`puffs.ts`), con otro aspecto; solo en Rings | Una llamada de dibujo y hasta 96 puntos mientras se usa el boost |
+| Salida de audio con limitador | Todas las voces pasan por un nodo; el limitador actúa por encima de un pico de 0,89 | Nada en el render |
+| Ambiente por mapa | Ruido filtrado con una oscilación lenta, a unos −40 dBFS RMS | Nada en el render |
+
+El destello y la estela se apagan en bajo detalle. En la sala del simulador (menú, rondas, práctica y revisión) la luz es la de antes (`ROOM_LIGHT`) y no hay estela: ahí el coche vuela en el sitio.
+
+Contadores con el coche quieto, idénticos en `main` y en la rama en los ocho escenarios:
+
+| | Llamadas | Triángulos | Programas |
+| --- | --- | --- | --- |
+| Menú | 54 | 38 701 | 10 |
+| Beach | 98 | 60 150 | 20 |
+| Ice | 123 | 52 472 | 20 |
+| Forest | 136 | 64 199 | 21 |
+| Fire | 140 | 63 029 | 21 |
+| Caves | 106 | 53 852 | 21 |
+| Jungle | 128 | 66 136 | 21 |
+| Retro | 144 | 95 741 | 21 |
+
+Coste de un frame entero, mediana de tres corridas intercaladas, en ms:
+
+| | `main`, GPU | Rama, GPU | `main`, software (dos veces) | Rama, software |
+| --- | --- | --- | --- | --- |
+| Menú | 1,5 | 1,5 | 19,7 y 19,8 | 19,9 |
+| Beach | 2,0 | 2,0 | 32,5 y 32,0 | 32,1 |
+| Ice | 2,0 | 2,0 | — | — |
+| Forest | 2,0 | 2,2 | — | — |
+| Fire | 2,2 | 2,1 | 33,6 y 33,4 | 33,4 |
+| Caves | 1,9 | 1,9 | — | — |
+| Jungle | 1,9 | 2,1 | — | — |
+| Retro | 2,0 | 2,0 | 46,6 y 46,7 | 47,9 |
+
+GPU: Apple M5 Pro, 1280×800, tres corridas. Software: SwiftShader, 640×400, con los efectos encendidos en todas las versiones; cinco corridas en Menú y Fire, tres en Beach y Retro. Con la GPU las diferencias caben en la resolución del reloj (0,1 ms).
+
+Por software `main` se midió dos veces en la misma tanda, como control: lo que separa a `main` de sí mismo es lo que hay que descontar al leer la rama. En Menú, Beach y Fire la rama cae dentro de ese margen. En Retro su mediana queda 1,2 ms por encima (un 2,7 %), con corridas que se solapan (47,9, 46,3 y 49,2 frente a 48,5, 46,6 y 46,3): no se distingue del ruido, y tampoco queda demostrado que sea cero. Una tanda suelta sin control llegó a dar un 7 % de diferencia en el menú en un sentido y un 2 % en el otro; por eso la comparación se hace con control.
+
+Sin medir: el coste del destello y de la estela mientras se ven (los escenarios medidos tienen el coste quieto), una gráfica integrada y un móvil. Nadie ha escuchado todavía el ambiente ni el limitador: sus niveles salen de un render fuera de línea en Chromium y WebKit, no del oído.

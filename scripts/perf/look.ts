@@ -63,16 +63,17 @@ function cost(page: Page): Promise<Cost> {
     const canvas = document.querySelector('canvas')!;
     const g = (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) as WebGL2RenderingContext;
     const probe = (window as unknown as { __axisPerf?: { takeFrame(): { calls: number; triangles: number }; memory(): { programs: number }; env(): { glRenderer: string } } }).__axisPerf;
-    const px = new Uint8Array(4), ms: number[] = [];
-    let last = 0, n = 0, calls = 0, triangles = 0;
+    const px = new Uint8Array(4), ms: number[] = [], calls: number[] = [], triangles: number[] = [];
+    let last = 0, n = 0;
     const step = (t: number) => {
       g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); // waits for the graphics card
       const f = probe?.takeFrame();
-      if (n++ >= warm) { ms.push(t - last); if (f) { calls = f.calls; triangles = f.triangles; } }
+      if (n++ >= warm) { ms.push(t - last); if (f) { calls.push(f.calls); triangles.push(f.triangles); } }
       last = t;
       if (ms.length < frames) { requestAnimationFrame(step); return; }
-      ms.sort((a, b) => a - b);
-      resolve({ ms: ms[ms.length >> 1], calls, triangles, renderer: probe?.env().glRenderer ?? '', programs: probe?.memory().programs ?? 0 });
+      // The middle frame of each count: a scene that moves (the menu's ghost car) draws a little more on some frames than on others.
+      const mid = (v: number[]) => (v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 0);
+      resolve({ ms: mid(ms), calls: mid(calls), triangles: mid(triangles), renderer: probe?.env().glRenderer ?? '', programs: probe?.memory().programs ?? 0 });
     };
     requestAnimationFrame(step);
   }), [WARM, FRAMES] as const);
