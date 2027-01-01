@@ -98,8 +98,32 @@ export function uiRoot(): HTMLElement | null {
  * The result card and the free-practice panel ignore the analog stick. The D-pad, arrows and T
  * still move. After an aerial the stick is often still pushed, and in practice it flies the car.
  */
+/**
+ * Settings › Controls has the stick's calibrator: while it is on screen the stick is there to be moved and
+ * watched, so it does not also walk the menu, which scrolled the calibrator out of sight. The D-pad still does.
+ * Only where the page scrolls: in a window tall enough to show the whole page nothing can take the
+ * calibrator away, and the stick moves through the menu as everywhere else.
+ */
+function calibratorInSight(): boolean {
+  const el = document.querySelector<HTMLElement>('#overlay .stick-diag');
+  const card = el?.closest<HTMLElement>('.card');
+  if (!el || !card || card.scrollHeight <= card.clientHeight + 1) return false;
+  const r = el.getBoundingClientRect(), c = card.getBoundingClientRect();
+  if (r.height <= 0) return false;
+  return Math.min(r.bottom, c.bottom, innerHeight) - Math.max(r.top, c.top, 0) >= r.height / 2;
+}
+
+let stickFree = false;
+/** `html.stick-free` while the stick is left to the calibrator: the note under it is shown then, and only then. */
+function setStickFree(free: boolean): boolean {
+  if (free !== stickFree) { stickFree = free; document.documentElement.classList.toggle('stick-free', free); }
+  return free;
+}
+
 export function stickLocked(): boolean {
-  if (S.review || S.overlays.length) return false;
+  if (S.review) return false;
+  if (S.overlays.length) return setStickFree(calibratorInSight());
+  setStickFree(false);
   if (S.round?.phase === 'result') return true;
   return S.screen === 'practice' && !S.round;
 }

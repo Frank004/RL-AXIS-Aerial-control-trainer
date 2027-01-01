@@ -191,4 +191,38 @@ describe('Settings', () => {
     markNav(head.querySelector('button')!);
     expect(card.scrollTop).toBe(252);
   });
+
+  it('a row whose options took two lines (a phone): down goes to the line under before it leaves the row', () => {
+    document.body.innerHTML = '<div class="row" id="above"><button data-act="a"></button></div>'
+      + '<div class="row" id="timer">' + [1, 2, 3, 4, 5, 6].map((n) => `<button data-act="t" data-v="${n}"${n === 2 ? ' aria-pressed="true"' : ''}></button>`).join('') + '</div>'
+      + '<div class="row" id="below"><button data-act="b"></button></div>';
+    const items = [...document.body.querySelectorAll<HTMLElement>('button')];
+    const opt = (n: number) => items.find((b) => b.dataset.v === String(n))!;
+    place(items[0], 0, 0, 300, 40);
+    [1, 2, 3].forEach((n, i) => place(opt(n), i * 100, 50, 90, 40));
+    [4, 5, 6].forEach((n, i) => place(opt(n), i * 100, 100, 90, 40));
+    place(items[items.length - 1], 0, 150, 300, 40);
+    moveSettings(items, opt(3), 1, 0);
+    expect(document.activeElement).toBe(opt(6)); // the one under it
+    moveSettings(items, opt(6), 1, 0);
+    expect(document.activeElement).toBe(items[items.length - 1]); // the row's last line: on to the next row
+    moveSettings(items, items[items.length - 1], -1, 0);
+    expect(document.activeElement).toBe(opt(5)); // back up: the line met first, at the option over where it came from (not the chosen one, a line further)
+    moveSettings(items, opt(5), -1, 0);
+    expect(document.activeElement).toBe(opt(2));
+    moveSettings(items, items[0], 1, 0);
+    expect(document.activeElement).toBe(opt(2)); // from above: the chosen option is on the line met first
+  });
+
+  it('a row with one control that left and right do not change keeps the focus: nothing is beside it', () => {
+    document.body.innerHTML = '<div class="field"><input type="number" id="n" value="1" step="0.1"></div><div class="field field-check"><input type="checkbox" id="c"></div><div class="field"><input type="range" id="r" value="5"></div>';
+    const items = [...document.body.querySelectorAll<HTMLElement>('input')];
+    items.forEach((e, i) => place(e, 0, i * 50, 200, 40));
+    const box = document.getElementById('c')!, num = document.getElementById('n') as HTMLInputElement;
+    box.focus();
+    expect(moveSettings(items, box, 0, -1)).toBe(box);
+    expect(moveSettings(items, box, 0, 1)).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect(num.value).toBe('1'); // the number box above was not reached, nor changed
+  });
 });

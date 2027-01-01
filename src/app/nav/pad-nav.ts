@@ -78,19 +78,64 @@ export function groupFocus(group: HTMLElement[]): HTMLElement {
   return group.find((e) => e.classList.contains('sel') || e.getAttribute('aria-pressed') === 'true') ?? group[0];
 }
 
+/** Two controls whose tops are this close are on one line. */
+const SAME_LINE = 10;
+
+/** Whether a control has a place on the page (nothing has one where there is no layout, as in a unit test). */
+const laidOut = (r: DOMRect) => r.width > 0 || r.height > 0;
+const midX = (r: DOMRect) => (r.left + r.right) / 2, midY = (r: DOMRect) => (r.top + r.bottom) / 2;
+
+/**
+ * A row whose options did not fit one line and took a second (a phone): the option of the next line
+ * that way, the one under or over this one. Null when this is the row's last line that way.
+ */
+function lineWithin(g: HTMLElement[], here: HTMLElement, vert: number): HTMLElement | null {
+  const r = here.getBoundingClientRect();
+  if (!laidOut(r)) return null;
+  let best: HTMLElement | null = null, bestDy = Infinity, bestDx = Infinity;
+  for (const e of g) {
+    if (e === here) continue;
+    const b = e.getBoundingClientRect();
+    const dy = (midY(b) - midY(r)) * vert;
+    if (!laidOut(b) || dy <= SAME_LINE) continue; // on this line, or the other way
+    const dx = Math.abs(midX(b) - midX(r));
+    if (dy < bestDy - SAME_LINE || (Math.abs(dy - bestDy) <= SAME_LINE && dx < bestDx)) { best = e; bestDy = dy; bestDx = dx; }
+  }
+  return best;
+}
+
+/**
+ * Where the focus lands in a row entered from above or below. A row on one line: the option chosen there.
+ * A row that took two lines: the line met first, at the option nearest the one left (the chosen one if it is on that line).
+ */
+function enterGroup(to: HTMLElement[], from: HTMLElement | null, vert: number): HTMLElement {
+  const chosen = groupFocus(to);
+  const boxes = to.map((e) => e.getBoundingClientRect());
+  if (!from || !boxes.every(laidOut)) return chosen;
+  const edge = vert > 0 ? Math.min(...boxes.map(midY)) : Math.max(...boxes.map(midY));
+  const line = to.filter((_, i) => Math.abs(midY(boxes[i]) - edge) <= SAME_LINE);
+  if (line.length === to.length || line.includes(chosen)) return chosen;
+  const x = midX(from.getBoundingClientRect());
+  return line.reduce((a, b) => (Math.abs(midX(b.getBoundingClientRect()) - x) < Math.abs(midX(a.getBoundingClientRect()) - x) ? b : a));
+}
+
 export function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert: number, horiz: number): HTMLElement | null {
   const groups = settingGroups(items);
   if (!groups.length) return cur;
   const here = cur;
   let gi = here ? groups.findIndex((g) => g.includes(here)) : -1;
-  if (vert) {
+  const within = vert && here && gi >= 0 ? lineWithin(groups[gi], here, vert) : null;
+  if (within) {
+    cur = within;
+    markNav(cur);
+  } else if (vert) {
     const from = gi >= 0 ? groups[gi] : null;
     if (gi < 0) gi = vert > 0 ? -1 : 0;
     gi = (gi + vert + groups.length) % groups.length;
     const to = groups[gi];
     // The bindings are a table: down from a keyboard slot stays in the keyboard column.
     const col = here && from && here.closest('.bindrow') && to[0].closest('.bindrow') && from.length === to.length ? from.indexOf(here) : -1;
-    cur = col >= 0 ? to[col] : groupFocus(to);
+    cur = col >= 0 ? to[col] : enterGroup(to, here, vert);
     markNav(cur);
   } else if (!cur) {
     gi = 0;
@@ -105,16 +150,18 @@ export function moveSettings(items: HTMLElement[], cur: HTMLElement | null, vert
     const i = Math.max(0, g.indexOf(cur));
     cur = g[(i + horiz + g.length) % g.length];
     markNav(cur);
-  } else {
+  } else if (!laidOut(cur.getBoundingClientRect())) {
     const i = Math.max(0, items.indexOf(cur));
     cur = items[(i + horiz + items.length) % items.length];
     markNav(cur);
   }
+  // A row with one control that left and right do not change (a checkbox, a button): there is nothing beside
+  // it, so the focus stays. It used to jump to the next control of the page, which could be a number box
+  // that the same press then changed.
   return cur;
 }
 
 /** Two controls closer than this to the same line count as being on it (px). */
-const SAME_LINE = 10;
 
 /** The Rings control a button belongs to. Anything else is its own stop. */
 function ringsBand(el: HTMLElement): HTMLElement {

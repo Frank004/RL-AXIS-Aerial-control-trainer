@@ -118,7 +118,10 @@ Things to know about the defaults:
   Where the Rings setup has two columns (maps on one side, options on the other), up and down stay
   in the column and left or right past the end of a row goes to the control beside it. The bindings
   in Settings are a table: down from a keyboard slot stays in the keyboard column. A slider and the
-  number box beside it are one setting; the D-pad stops on the slider and changes it there.
+  number box beside it are one setting; the D-pad stops on the slider and changes it there. A row
+  whose options took two lines on a phone is crossed line by line. Left and right on a row with a single
+  checkbox or button do nothing. In Settings › Controls the stick does not move the menu while its
+  calibrator is on screen, so it can be pushed and watched there: the D-pad moves.
   The other menus are crossed by where their buttons are on the screen: on a phone held sideways the
   main menu has two columns, and down keeps the column.
 - While Settings waits for a button or a key to bind, Esc or a tap anywhere gives it up.

@@ -27,6 +27,19 @@ export function renderPadPanel() {
     <button class="link" data-act="hint" id="g-hint" hidden>${t('hud.hint')}</button></div></div></div>`);
   S.padStick = new StickWidget($<HTMLCanvasElement>('stick'));
   S.padKey = '';
+  watchPadPanel();
+}
+
+let padWatch: ResizeObserver | null = null;
+/**
+ * The guide's height, kept in `--pad-h` for what the stylesheet seats on top of it: on an upright phone the
+ * guide is a sheet at the bottom whose height follows its words, and the practice readout and demo sit over it.
+ */
+function watchPadPanel() {
+  if (padWatch || typeof ResizeObserver === 'undefined') return;
+  const el = $('padpanel');
+  padWatch = new ResizeObserver(() => { document.documentElement.style.setProperty('--pad-h', `${el.offsetHeight}px`); });
+  padWatch.observe(el);
 }
 
 export function drawPad(hintButton: boolean) {

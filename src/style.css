@@ -179,6 +179,17 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: 18px; }
   :is([data-guide=left], [data-guide=right]) #practice .demo { right: auto; left: 50%; transform: translateX(-50%); }
 }
+/* free practice with the guide at the bottom (not a phone on its side, which has its own places): the guide is
+   centred in what the options leave free, and the demo sits over it */
+@media (min-width: 861px) and (min-height: 521px) {
+  [data-guide=bottom] #practice:not([hidden]) ~ #padpanel { left: calc(50vw + 153px); }
+  [data-guide=bottom] #practice .demo { bottom: calc(var(--pad-h, 172px) + 24px); }
+}
+@media (min-width: 861px) and (min-height: 521px) and (max-height: 700px) {
+  #practice .demo { width: 220px; } #practice .demo .vp { height: 96px; } #practice .demo .drow canvas { width: 56px; height: 56px; }
+  [data-guide=bottom] #practice:not([hidden]) ~ #padpanel .pad { padding: 8px 14px 8px 8px; }
+  [data-guide=bottom] #practice:not([hidden]) ~ #padpanel .pad canvas { width: 100px; height: 100px; }
+}
 
 /* result */
 /* in the middle of the room under the HUD row: it never covers the counters or the pause button, and scrolls inside when the window is short */
@@ -208,6 +219,11 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .board th { font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 .board td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
 .board tr.me td { color: var(--amber); background: rgba(255, 176, 32, .08); }
+/* a heading has a short form for a narrow table */
+.th-short { display: none; }
+/* said while it is true: its line is kept either way, so the page does not move when it appears */
+.diag-note { visibility: hidden; } html.stick-free .diag-note { visibility: visible; }
+html.nopad .diag-note { display: none; }
 .tag { font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--amber); border: 1px solid var(--amber); border-radius: 3px; padding: 1px 6px; margin-left: 8px; }
 
 /* practice */
@@ -232,6 +248,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rev-col { display: grid; grid-template-rows: auto 1fr auto; gap: 6px; min-height: 0; border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: rgba(19, 26, 51, .5); }
 .rev-col.corr { border-color: var(--amber); }
 .rev-col .vp { min-height: 120px; }
+/* the view's canvas is sized from its box, never the other way: left in the flow it would hold the box at the last size it was drawn at */
+.rev-col .vp { position: relative; overflow: hidden; } .rev-col .vp > canvas { position: absolute; left: 0; top: 0; }
 .rev-col .foot { display: flex; gap: 12px; align-items: center; }
 .rev-col .foot canvas { width: 92px; height: 92px; flex: none; }
 .rev-col .foot .data { display: grid; gap: 5px; font-size: 13px; }
@@ -339,7 +357,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .rings-switch.on .rings-switch-state { color: var(--amber); }
 .rings-boost-desc { color: var(--ink); }
 .rings-lvl-trigger { width: 100%; min-width: 0; padding: 10px 12px; gap: 10px; }
-.rings-lvl-cur { display: flex; align-items: baseline; gap: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-lvl-cur { display: flex; align-items: baseline; gap: 9px; min-width: 0; text-align: left; line-height: 1.2; }
 .rings-lvl-chev { flex: none; color: var(--ghost); }
 /* every level in sight: the page scrolls, the list does not scroll inside it */
 .rings-lvl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--void); }
@@ -359,6 +377,35 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-opt h3 { font-size: 14px; } .rings-opt .msg { font-size: 14.5px; }
   .rings-modes .btn, .rings-lvl-trigger, .rings-switch { min-height: 48px; font-size: 16px; }
   .rings-map-blurb { font-size: 15px; } .rings-map-detail-name { font-size: 24px; }
+}
+
+/* A wide window that is not tall (a tablet on its side with the browser's bars, a laptop's half window): the menu
+   draws itself smaller to fit, and scrolls if even that is not enough, instead of losing its title and its last lines. */
+@media (min-height: 521px) and (max-height: 760px) and (orientation: landscape) {
+  #menu { overflow: auto; pointer-events: auto; display: flex; flex-direction: column; }
+  .menu-col { position: static; transform: none; flex: none; margin: auto 0 auto clamp(20px, 6vw, 90px); padding: 8px 0; gap: clamp(6px, 2vh, 18px); }
+  .menu-col .logo { font-size: min(clamp(72px, 12vw, 132px), 13vh); }
+  .menu-col .sub { font-size: clamp(14px, 2.8vh, 20px); margin-top: 0; }
+  .menu-col nav { gap: clamp(4px, 1vh, 8px); }
+  #menu .menu-col nav .btn { padding-top: clamp(4px, 1.4vh, 12px); padding-bottom: clamp(4px, 1.4vh, 12px); font-size: clamp(14.5px, 2.6vh, 17px); }
+  .menu-col .meta { gap: 2px; }
+}
+/* the same window, narrow as well: the version and the links go under the column instead of over it */
+@media (max-width: 860px) and (min-height: 521px) and (max-height: 760px) and (orientation: landscape) {
+  .corner { position: static; flex: none; align-self: flex-end; margin: 6px 18px 10px; }
+}
+
+/* A wide window that is not tall, with the guide on one side: the column starts under the counters and its stick
+   gives way, so it never reaches up over the HUD; the round's banner takes the other side. */
+@media (min-width: 861px) and (min-height: 521px) and (max-height: 700px) {
+  :is([data-guide=left], [data-guide=right]) #padpanel { top: 112px; bottom: 12px; transform: none; display: flex; align-items: center; }
+  :is([data-guide=left], [data-guide=right]) .pad { max-height: 100%; overflow: hidden; gap: 6px; padding: 10px 12px; }
+  :is([data-guide=left], [data-guide=right]) .pad canvas { flex: 0 1 150px; width: auto; height: auto; min-height: 48px; max-height: 150px; aspect-ratio: 1; align-self: center; }
+  :is([data-guide=left], [data-guide=right]) .pad .info { flex: none; gap: 5px; }
+  :is([data-guide=left], [data-guide=right]) .pad .text { min-height: 46px; }
+  :is([data-guide=left], [data-guide=right]) .pad .chip { padding-top: 3px; padding-bottom: 3px; }
+  [data-guide=right] .banner.side { right: auto; left: 18px; text-align: left; top: max(168px, 32%); } /* under the counters, which take up to three lines here */
+  [data-guide=left] .banner.side { top: 112px; }
 }
 
 /* A window too narrow for one row of counters (a tablet held sideways, a small laptop): three groups, so the
@@ -443,13 +490,15 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   #practice .panel.collapsed > :not(.phead) { display: none; }
   #practice .panel .phead .btn { display: flex; }
   #practice .panel h2 { font-size: 20px; }
-  #practice .live { top: auto; bottom: 170px; right: max(10px, var(--sar)); }
+  #practice .live { top: auto; bottom: calc(var(--pad-h, 160px) + max(8px, var(--sab)) + 10px); right: max(10px, var(--sar)); }
   #practice .live b { font-size: 28px; }
-  #practice .demo { right: auto; left: max(8px, var(--sal)); bottom: 164px; width: 170px; padding: 6px; }
+  #practice .demo { right: auto; left: max(8px, var(--sal)); bottom: calc(var(--pad-h, 160px) + max(8px, var(--sab)) + 8px); width: 170px; padding: 6px; }
   #practice .demo .vp { height: 96px; } #practice .demo .drow canvas { width: 54px; height: 54px; }
   /* review: one view over the other, smaller sticks */
-  .rev-views { grid-template-columns: 1fr; gap: 8px; }
-  .rev-col { padding: 8px; gap: 4px; } .rev-col .vp { min-height: 90px; }
+  #review { overflow: auto; grid-template-rows: auto minmax(min-content, 1fr) auto; }
+  .rev-views { grid-template-columns: 1fr; grid-auto-rows: 1fr; gap: 8px; min-height: min-content; }
+  .rev-bar { position: sticky; bottom: 0; z-index: 1; background: var(--hull); }
+  .rev-col { padding: 8px; gap: 4px; min-height: min-content; } .rev-col .vp { min-height: 90px; }
   .rev-col .foot canvas { width: 64px; height: 64px; } .rev-col .foot .data { font-size: 12px; }
   .rev-bar { padding: 8px 10px; }
   /* Rings in play: the gauge and the level's banner share the bottom without covering one another */
@@ -473,7 +522,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 @media (max-width: 599px) and (orientation: portrait) {
   .center { padding: max(10px, var(--sat)) max(10px, var(--sar)) max(10px, var(--sab)) max(10px, var(--sal)); }
   .card, .card.wide { width: 100%; padding: 18px; max-height: calc(100dvh - 20px); }
-  .credits { overflow-wrap: anywhere; }
+  .credits { overflow-wrap: break-word; }
   .card header { top: -18px; margin: -18px -18px 0; padding: 14px 18px 8px; }
   h2 { font-size: 24px; }
   /* explanations the control already gives: left out where every line counts */
@@ -545,7 +594,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-opt h3 { font-size: 11.5px; letter-spacing: .1em; }
   .rings-opt .msg { font-size: 12px; }
   .rings-modes .btn { padding-left: 6px; padding-right: 6px; }
-  .rings-route-desc, .rings-boost-desc, .rings-controls-msg:not(.warn) { display: none; }
+  .rings-route-desc, .rings-boost-desc, .rings-mode-desc, .rings-controls-msg { font-size: 12.5px; line-height: 1.35; } /* what each choice does stays in sight, small */
   .rings-opt-boost { padding-top: 10px; }
   .rings-lvl-list { grid-template-columns: 1fr 1fr; }
   .rings-setup-foot { padding-top: 10px; padding-bottom: max(10px, var(--sab)); }
@@ -553,10 +602,32 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 }
 
 /* the narrowest phones */
+/* the top scores on an upright phone: a table that fits the card (nothing to scroll sideways, which a D-pad cannot do) */
+@media (max-width: 599px) and (orientation: portrait) {
+  .board { display: table; white-space: normal; font-size: 12.5px; }
+  .board th { font-size: 10px; letter-spacing: .04em; padding: 4px; vertical-align: bottom; }
+  .board td { padding: 5px 4px; }
+  .th-full { display: none; } .th-short { display: inline; }
+}
+/* an upright phone that is short as well (an older phone, or a browser with both its bars showing) */
+@media (max-width: 599px) and (max-height: 700px) and (orientation: portrait) {
+  #practice .panel { max-height: 38dvh; }
+  #practice .demo { width: 150px; } #practice .demo .vp { height: 64px; } #practice .demo .drow canvas { width: 44px; height: 44px; }
+  .rev-col .vp { min-height: 60px; } .rev-col .foot { gap: 8px; } .rev-col .foot canvas { width: 48px; height: 48px; }
+  .rev-col .chips { gap: 4px; } .rev-col .chip { padding: 3px 5px; font-size: 11.5px; }
+  /* the bar in three short lines, so both views stay in sight over it: the step buttons and the speed lose their word */
+  .rev-bar { gap: 4px; padding: 4px 10px 6px; } .rev-bar .row { gap: 5px 6px; }
+  .rev-bar .rev-word { display: none; }
+  .rev-bar .btn.small { padding-left: 10px; padding-right: 10px; }
+  .rev-bar input[type=range] { min-height: 34px; }
+  #review header h2 { font-size: 20px; } #review { gap: 6px; padding-top: max(8px, var(--sat)); padding-bottom: max(8px, var(--sab)); }
+}
 @media (max-width: 380px) and (orientation: portrait) {
   .card, .card.wide { padding: 14px; }
   .card header { top: -14px; margin: -14px -14px 0; padding: 12px 14px 8px; }
   .tabs { gap: 3px; } .tabs .tab { font-size: 11.5px; letter-spacing: .02em; padding-left: 0; padding-right: 0; }
+  .rings-lvl-list { padding: 6px; } .rings-lvl-opt { padding-left: 6px; padding-right: 4px; gap: 5px; font-size: 13px; } .rings-lvl-num { min-width: 15px; }
+  .diag { grid-template-columns: 84px minmax(0, 1fr); gap: 10px; } .diag canvas { width: 84px; height: 84px; } .diag dl { font-size: 11.5px; gap: 3px 8px; }
 }
 
 /* the narrowest phones (320px): the tabs and the bindings give up a little size to stay whole */
@@ -564,8 +635,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .tabs { gap: 2px; } .tabs .tab { font-size: 10.5px; letter-spacing: 0; }
   .bindrow { gap: 6px; } .bindrow .slot { gap: 3px; }
   .btn.bind-btn { gap: 4px; padding-left: 5px; padding-right: 3px; }
-  .bind-btn .kbd { font-size: 11px; }
+  .bind-btn .kbd { font-size: 11px; padding-left: 3px; padding-right: 3px; letter-spacing: -.02em; }
   .slot-dev .ico { width: 14px; height: 14px; }
+  .rings-lvl-opt { font-size: 12.5px; }
+  .rev-bar .btn.small { padding-left: 7px; padding-right: 7px; } .rev-bar .row { gap: 4px; }
 }
 
 /* upright tablet: the phone's stack, with room. Cards and the menu keep a width that reads well. */
@@ -603,13 +676,17 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
    its side, a small window): in free practice the options keep the left and the guide becomes a column on the right */
 @media (max-width: 860px) and (min-height: 521px) and (orientation: landscape) {
   #practice .panel { width: 250px; }
-  #practice:not([hidden]) ~ #padpanel { left: auto; right: 14px; top: 50%; bottom: auto; transform: translateY(-50%); }
-  #practice:not([hidden]) ~ #padpanel .pad { flex-direction: column; gap: 10px; width: 200px; padding: 12px; }
-  #practice:not([hidden]) ~ #padpanel .pad .info { min-width: 0; width: 100%; }
+  /* the guide in the bottom right corner, the readout over it in the top right one: there is no room between the two columns */
+  #practice:not([hidden]) ~ #padpanel { left: auto; right: 14px; top: auto; bottom: 14px; transform: none; }
+  #practice:not([hidden]) ~ #padpanel .pad { flex-direction: column; gap: 8px; width: 200px; padding: 10px 12px; }
+  #practice:not([hidden]) ~ #padpanel .pad canvas { width: 104px; height: 104px; }
+  #practice:not([hidden]) ~ #padpanel .pad .info { min-width: 0; width: 100%; gap: 6px; }
   #practice:not([hidden]) ~ #padpanel .pad .chips { flex-direction: column; flex-wrap: nowrap; }
   #practice:not([hidden]) ~ #padpanel .pad .chip { justify-content: space-between; }
-  #practice .live { right: 244px; }
-  #practice .demo { right: auto; left: 278px; width: 200px; } #practice .demo .vp { height: 110px; }
+  #practice .live { right: 14px; top: 10px; } #practice .live b { font-size: 28px; }
+  /* the demo under the options, which make room for it while it plays */
+  #practice .demo { right: auto; left: 14px; bottom: 14px; width: 250px; padding: 6px; } #practice .demo .vp { height: 96px; } #practice .demo .drow canvas { width: 56px; height: 56px; }
+  #practice:has(.demo:not([hidden])) .panel { bottom: 204px; }
   /* the result card stands where the guide is: the guide is put away while it is up */
   #ui:has(#result:not([hidden])) #padpanel { visibility: hidden; }
 }
@@ -653,8 +730,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   :root .pad { max-height: 100%; overflow: hidden; }
   [data-guide=left] #padpanel { right: auto; left: max(8px, var(--sal)); top: calc(max(6px, var(--sat)) + 70px); } /* on this side the counters can take two lines */
   :root .pad { flex-direction: column; gap: 6px; width: 176px; padding: 10px; }
-  :root .pad canvas { width: 92px; height: 92px; }
-  :root .pad .info { min-width: 0; width: 100%; gap: 5px; }
+  /* the stick is what gives way when the column is short: the words and the three roll chips are never cut */
+  :root .pad canvas { flex: 0 1 92px; width: auto; height: auto; min-height: 40px; max-height: 92px; aspect-ratio: 1; align-self: center; }
+  :root .pad .info { min-width: 0; width: 100%; gap: 5px; flex: none; }
   :root .pad .phase { min-height: 0; line-height: 18px; font-size: 12px; }
   :root .pad .text { font-size: 14px; min-height: 60px; line-height: 20px; }
   :root .pad .chips { flex-direction: column; flex-wrap: nowrap; gap: 4px; } :root .pad .chip { justify-content: space-between; padding: 4px 7px; font-size: 12px; }
@@ -667,7 +745,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   #practice .panel .phead .btn { display: flex; }
   #practice .panel h2 { font-size: 18px; }
   #practice .live { right: calc(max(8px, var(--sar)) + 210px); top: max(8px, var(--sat)); } #practice .live b { font-size: 26px; }
-  #practice .demo { right: auto; left: 50%; transform: translateX(-50%); bottom: max(8px, var(--sab)); width: 190px; padding: 6px; }
+  :root #practice .demo { right: auto; left: calc(max(8px, var(--sal)) + 218px); transform: none; bottom: max(8px, var(--sab)); width: min(190px, calc(100vw - max(8px, var(--sal)) - max(8px, var(--sar)) - 410px)); padding: 6px; }
   #practice .demo .vp { height: 80px; } #practice .demo .drow canvas { width: 48px; height: 48px; }
   /* result: a column on the side the guide is not on, scrolling inside */
   #result { top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); right: auto; left: max(8px, var(--sal)); width: clamp(220px, calc(50vw - 64px), 300px); }
@@ -706,7 +784,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-opt h3 { margin: 0; font-size: 10.5px; letter-spacing: .06em; }
   .rings-opt .msg { grid-column: 2; font-size: 11.5px; }
   .rings-modes .btn { padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
-  .rings-route-desc, .rings-boost-desc, .rings-mode-desc, .rings-controls-msg:not(.warn) { display: none; }
+  .rings-opt .msg, .rings-controls-msg { font-size: 11.5px; line-height: 1.3; }
   .rings-opt-endless { grid-template-columns: minmax(0, 1fr); } .rings-opt-endless .msg { grid-column: 1; }
   .rings-opt-boost { padding-top: 8px; }
   .rings-lvl-trigger { padding: 7px 10px; }
@@ -723,8 +801,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-clock b { font-size: 22px; }
   .rings-clock .stat label { font-size: 9.5px; }
   .rings-hud-actions { gap: 6px; }
-  .rings-submeta { position: fixed; left: max(10px, var(--sal)); bottom: max(8px, var(--sab)); max-width: 44vw; flex-wrap: nowrap; gap: 6px; }
-  .rings-title-pill { font-size: 12px; padding: 3px 8px; }
+  .rings-submeta { position: fixed; left: max(10px, var(--sal)); bottom: max(8px, var(--sab)); max-width: 44vw; flex-wrap: wrap; align-items: flex-end; gap: 4px 6px; }
+  .rings-title-pill { font-size: 12px; padding: 3px 8px; white-space: normal; text-overflow: clip; line-height: 1.25; }
   .rings-flip-pill { font-size: 11px; padding: 3px 7px; }
   .rings-banner { top: max(60px, calc(var(--sat) + 54px)); font-size: 24px; width: min(88vw, 480px); }
   .rings-banner small { font-size: 12.5px; letter-spacing: .08em; }
@@ -744,11 +822,13 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .rings-opt:not(.rings-opt-endless) { grid-template-columns: 60px minmax(0, 1fr); gap: 2px 6px; }
   .rings-opt h3 { font-size: 9.5px; letter-spacing: .03em; }
   .rings-modes { gap: 4px; } .rings-modes .btn { padding-left: 1px; padding-right: 1px; font-size: 11px; letter-spacing: 0; }
+  .rings-lvl-list { padding: 6px; } .rings-lvl-opt { padding-left: 6px; padding-right: 4px; gap: 5px; font-size: 12.5px; } .rings-lvl-num { min-width: 15px; }
 }
 
 /* the shortest phones: a smaller stick so the three roll chips still fit beside the car */
 @media (max-height: 360px) and (orientation: landscape) {
-  .pad canvas { width: 68px; height: 68px; } .pad .text { min-height: 40px; }
+  :root .pad { padding: 7px 10px; gap: 4px; } :root .pad .info { gap: 4px; } :root .pad .text { min-height: 40px; }
+  :root .pad .chips { gap: 3px; } :root .pad .chip { padding: 2px 7px; }
   .rings-clock b { font-size: 19px; }
   .rings-submeta, .rings-banner[data-kind="ready"] { bottom: max(4px, var(--sab)); }
   .rings-boost-meter { width: 68px; height: 68px; bottom: max(4px, var(--sab)); }
@@ -765,6 +845,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
   .link { min-height: 44px; display: inline-flex; align-items: center; }
   input[type=checkbox] { width: 26px; height: 26px; }
   .field-check label { padding: 9px 0; }
+  .field-check, #practice label.row { min-height: 44px; align-items: center; } /* the whole row is the target */
+  /* the keyboard's help is for a keyboard: not shown on a device that is held and touched */
+  #cap-status:not(.warn) { display: none; }
   input[type=number], select { font-size: 16px; min-height: 44px; }
   input[type=range] { min-height: 44px; }
   .skinpick { min-height: 44px; }

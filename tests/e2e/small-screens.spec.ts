@@ -322,8 +322,66 @@ test.describe('sizes between the usual ones', () => {
   });
 });
 
+test.describe('windows that are wide and not tall', () => {
+  test.beforeEach(async ({ page }) => { await openApp(page); });
+
+  for (const viewport of [{ width: 1024, height: 600 }, { width: 960, height: 540 }, { width: 800, height: 600 }, { width: 1366, height: 650 }]) {
+    test.describe(`${viewport.width}x${viewport.height}`, () => {
+      test.use({ viewport });
+      test('the main menu is whole: its title and its last line are in the window, or it scrolls to them', async ({ page }) => {
+        const state = await page.evaluate(() => {
+          const menu = document.getElementById('menu')!, col = menu.querySelector('.menu-col')!.getBoundingClientRect();
+          const scrolls = /auto|scroll/.test(getComputedStyle(menu).overflowY);
+          return { top: col.top + menu.scrollTop, fits: col.top >= -0.5 && col.bottom <= innerHeight + 0.5, scrolls };
+        });
+        expect(state.top).toBeGreaterThanOrEqual(-0.5); // nothing above the top, where no scrolling reaches
+        expect(state.fits || state.scrolls).toBe(true);
+      });
+    });
+  }
+
+  for (const viewport of [{ width: 568, height: 320 }, { width: 667, height: 331 }, { width: 844, height: 340 }]) {
+    test.describe(`${viewport.width}x${viewport.height}`, () => {
+      test.use({ viewport });
+      test('in a match the guide shows its three roll chips whole', async ({ page, pad }) => {
+        await pad.connect();
+        await startMatch(page);
+        await expect(page.locator('#padpanel .chip')).toHaveCount(3);
+        await frames(page, 30);
+        await hudSettled(page);
+        const cut = await page.evaluate(() => {
+          const pad = document.querySelector('#padpanel .pad')!, box = pad.getBoundingClientRect();
+          return [...pad.querySelectorAll('.chip, .text, .phase, canvas')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > Math.min(box.bottom, innerHeight) + 0.5 || r.top < box.top - 0.5; }).map((e) => e.className || e.tagName);
+        });
+        expect(cut).toEqual([]);
+      });
+    });
+  }
+});
+
 test.describe('a controller in the menus', () => {
   test.beforeEach(async ({ page, pad }) => { await openApp(page); await pad.connect(); });
+
+  test.describe('the stick calibrator', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+    test('while it is on screen the stick does not walk the menu, so it stays in sight to be watched', async ({ page, pad }) => {
+      await openSettings(page, 'controls');
+      for (let i = 0; i < 3 && (await focusedAct(page)) !== 'reset-profile'; i++) await pad.tap(BTN.UP);
+      expect(await focusedAct(page)).toBe('reset-profile'); // the foot of the page: the calibrator is right over it
+      const inSight = () => page.evaluate(() => { const r = document.querySelector('#overlay .stick-diag')!.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+      expect(await inSight()).toBe(true);
+      for (const [axis, value] of [[1, -1], [1, 1], [0, -1], [0, 1]] as const) {
+        await pad.setAxis(axis, value);
+        await frames(page, 40); // well past the stick's repeat
+        await pad.setAxis(axis, 0);
+        await frames(page, 4);
+      }
+      expect(await focusedAct(page)).toBe('reset-profile');
+      expect(await inSight()).toBe(true);
+      await pad.tap(BTN.UP); // the D-pad still moves
+      expect(await focusedAct(page)).not.toBe('reset-profile');
+    });
+  });
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 768, height: 1024 }]) {
     test.describe(`${viewport.width}x${viewport.height}`, () => {

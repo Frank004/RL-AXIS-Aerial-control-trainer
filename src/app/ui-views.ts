@@ -82,7 +82,7 @@ export function menuView(): DocumentFragment {
 /** The top-score table of an endless run. `rank` is the row this run took, or -1. Every cell comes from stored data and is text. */
 export function boardTable(board: readonly BoardEntry[], rank: number): DocumentFragment {
   const day = (iso: string) => new Date(iso).toLocaleDateString(getLang(), { day: 'numeric', month: 'short' });
-  return html`<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th>${t('sum.reached')}</th><th>${t('sum.best')}</th><th>${t('sum.date')}</th></tr></thead>
+  return html`<table class="board"><thead><tr><th>#</th><th>${t('sum.score')}</th><th>${t('sum.poses')}</th><th><span class="th-full">${t('sum.reached')}</span><span class="th-short">${t('hud.level')}</span></th><th><span class="th-full">${t('sum.best')}</span><span class="th-short">${t('hud.streak')}</span></th><th>${t('sum.date')}</th></tr></thead>
     <tbody>${board.map((b, i) => html`<tr class="${i === rank ? 'me' : ''}"><td>${i + 1}</td><td>${b.score}</td><td>${b.waves}</td><td>${t(`level.${b.level}` as Key)}</td><td>${b.bestStreak}</td><td>${i === rank ? t('sum.thisRun') : day(b.date)}</td></tr>`)}</tbody></table>`;
 }
 
@@ -129,7 +129,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <p class="msg hint">${p.timerSec ? t('timer.fixed', fmt(p.timerSec, 1)) : t('touch.speed.d', LEVELS.map((l) => `${t(`level.${l}` as Key)} ${fmt(LEVEL_CONFIG[l].arrivalSec, 1)} s`).join(' · '))}</p>
     <h3>${t('lives.title')}</h3>
     <div class="row">${ENDLESS_LIVES_OPTIONS.map((v) => html`<button class="btn small${p.endlessLives === v ? ' sel' : ''}" data-act="set-lives" data-v="${v}" aria-pressed="${p.endlessLives === v}">${v ? t('lives.n', String(v)) : t('lives.inf')}</button>`)}</div>
-    <p class="msg hint">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d', RECENT_WINDOW)}</p>
+    <p class="msg ${p.endlessLives ? 'hint' : ''}">${p.endlessLives ? t('lives.n.d', String(p.endlessLives)) : t('lives.inf.d', RECENT_WINDOW)}</p>
     <h3>${t('menu.guide')}</h3>
     <div class="stack">${GUIDE_MODES.map((m) => html`<button class="btn${p.guideMode === m ? ' sel' : ''}" data-act="set-mode" data-v="${m}">
       <span class="opt">${t(`mode.${m}` as Key)}<small>${t(`mode.${m}.d` as Key)}</small></span></button>`)}</div>`}
@@ -180,6 +180,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <h3>${t('set.diag')}</h3>
     <div class="diag stick-diag"><canvas id="diag-stick" width="110" height="110"></canvas><dl>
       <dt>${t('set.raw')}</dt><dd id="d-raw"></dd><dt>${t('set.eff')}</dt><dd id="d-eff"></dd><dt>${t('set.out')}</dt><dd id="d-out"></dd><dt>${t('menu.guide')}</dt><dd id="d-ms"></dd></dl></div>
+    <p class="msg diag-note">${t('set.diag.note')}</p>
     <div class="row mt-8"><button class="btn small danger" data-act="reset-profile">${t('set.reset')}</button></div>`;
   const body = o.tab === 'gameplay' ? gameplay() : o.tab === 'camera' ? camera() : o.tab === 'controls' ? controls() : iface();
   return html`<div class="card wide"><header><h2>${t('set.title')}</h2>${o.back}${tabs}</header><div class="tabpage" role="tabpanel">${body}</div></div>`;

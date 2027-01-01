@@ -70,7 +70,7 @@ export function renderOverlay() {
       <p><strong>${t('credits.xl')}</strong></p>
       <ul>
         <li>${t('credits.rocketsim')} <a class="link" href="https://github.com/ZealanL/RocketSim" target="_blank" rel="noopener">github.com/ZealanL/RocketSim</a></li>
-        <li>${t('credits.netick')} <a class="link" href="https://github.com/NetickNetworking/NetickRocketCars" target="_blank" rel="noopener">github.com/NetickNetworking/NetickRocketCars</a></li>
+        <li>${t('credits.netick')} <a class="link" href="https://github.com/NetickNetworking/NetickRocketCars" target="_blank" rel="noopener">github.com/<wbr>NetickNetworking/<wbr>NetickRocketCars</a></li>
         <li>${t('credits.tko')} <a class="link" href="https://bakkesplugins.com/plugin/924" target="_blank" rel="noopener">bakkesplugins.com/plugin/924</a></li>
         <li>${t('credits.rings')} <a class="link" href="https://bakkesplugins.com/maps/138" target="_blank" rel="noopener">bakkesplugins.com/maps/138</a></li>
         <li>${t('credits.three')}</li>
