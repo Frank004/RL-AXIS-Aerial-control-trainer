@@ -108,6 +108,15 @@ interface LevelBlueprint {
    * optionally using `n` (ring count) for multi-phase trajectories.
    */
   pattern: (i: number, n: number) => { turnDeg: number; dy: number };
+  /**
+   * For a level whose pattern reverses its turn from ring to ring. The level's open stretches
+   * (a `gap` of `OPEN_STRETCH` or more) then fly curves instead: arcs of three to five rings that
+   * ease in and out, the one against the other, with this many degrees at the sharpest ring of
+   * an arc. The sign is the side of the first arc. The pattern is kept on the
+   * tight stretches, where the rings stand as close as they always did, so the level has zones of
+   * zigzag and zones that flow. See `sweepSteps`.
+   */
+  sweep?: number;
   spires?: number;
   /** Ring indices after which a floating mid-course break/rest platform is placed. */
   breakAfter?: readonly number[];
@@ -127,6 +136,55 @@ export function stretches(...parts: readonly (readonly [fromRing: number, factor
     }
     return factor;
   };
+}
+
+/** A gap this much longer than the level's `spacing` is an open stretch: the car arrives fast, so the line must not reverse there. */
+export const OPEN_STRETCH = 1.12;
+
+/**
+ * The steps a level with a `sweep` flies on its open stretches, by ring; a ring on a tight stretch,
+ * or of a level with no `sweep`, has none and takes its pattern's step.
+ *
+ * Every unbroken run of open gaps is cut into arcs of about four rings. An arc turns one way, by a
+ * half sine that peaks at `sweep` degrees in its middle. Each arc turns back toward the heading the
+ * pattern would have had there, so the arcs come the one against the other and the level ends
+ * heading about where its zigzag did.
+ *
+ * The climb is the pattern's. Where it changes sign against the ring before or the ring after, it
+ * is eased over the three (1-2-1): a climb that alternates from ring to ring levels out, and a hill
+ * keeps its shape.
+ */
+function sweepSteps(bp: LevelBlueprint): readonly ({ turnDeg: number; dy: number } | null)[] {
+  const n = bp.count;
+  const steps: ({ turnDeg: number; dy: number } | null)[] = Array.from({ length: n }, () => null);
+  if (bp.sweep === undefined) return steps;
+  const peak = Math.abs(bp.sweep);
+  const afterPad = new Set((bp.breakAfter ?? []).map((ring) => ring + 1));
+  const open = (i: number) => i > 0 && i < n && !afterPad.has(i) && (bp.gap?.(i, n) ?? 1) >= OPEN_STRETCH;
+  const dyAt = (i: number) => bp.pattern(Math.max(1, Math.min(n - 1, i)), n).dy;
+  /** Degrees the level has turned more than its pattern would have, so far. */
+  let drift = 0;
+  for (let from = 1; from < n; from++) {
+    if (!open(from)) continue;
+    let to = from;
+    while (open(to + 1)) to++;
+    const length = to - from + 1;
+    const arcs = Math.max(1, Math.round(length / 4));
+    let ring = from;
+    for (let a = 0; a < arcs; a++) {
+      // The run's rings are shared out evenly, the longer arcs first.
+      const arcLength = Math.floor(length / arcs) + (a < length % arcs ? 1 : 0);
+      const side = Math.abs(drift) < 1e-9 ? Math.sign(bp.sweep) || 1 : -Math.sign(drift);
+      for (let j = 0; j < arcLength; j++, ring++) {
+        const before = dyAt(ring - 1), here = dyAt(ring), after = dyAt(ring + 1);
+        const turnDeg = side * peak * Math.sin((Math.PI * (j + 0.5)) / arcLength);
+        steps[ring] = { turnDeg, dy: here * before < 0 || here * after < 0 ? (before + 2 * here + after) / 4 : here };
+        drift += turnDeg - bp.pattern(ring, n).turnDeg;
+      }
+    }
+    from = to;
+  }
+  return steps;
 }
 
 // ---------- TIER 1: BEACH (Warmup / Wide Tropical Lagoon, kept 6-9 rings/level, 0.85x -> 0.50x) ----------
@@ -180,48 +238,48 @@ const ICE_BLUEPRINTS: readonly LevelBlueprint[] = [
 // ---------- TIER 3: FOREST (Hard / Technical Canopy & Redwoods, 20 rings/level, 0.58x -> 0.32x, 20 original patterns) ----------
 const FOREST_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'f01', patternKind: 's_curve', en: 'Pine Trail', es: 'Sendero de Pinos', count: 20, spacing: 56, startY: 28, scaleStart: 0.58, scaleEnd: 0.52, gap: stretches([1, 1.05], [4, 1.26], [11, 1.05], [14, 1.25], [17, 1.07]), pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 4) * 24, dy: 2.0 }), spires: 5 },
-  { id: 'f02', patternKind: 'slalom', en: 'Redwood Corridor', es: 'Corredor de Secuoyas', count: 20, spacing: 55, startY: 32, scaleStart: 0.56, scaleEnd: 0.50, gap: stretches([1, 1.25], [5, 1.04], [9, 1.24], [13, 1.04], [17, 1.25]), pattern: (i) => ({ turnDeg: i % 2 === 0 ? 27 : -25, dy: Math.sin(i * 0.5) * 3.5 }), spires: 9 },
+  { id: 'f02', patternKind: 'slalom', en: 'Redwood Corridor', es: 'Corredor de Secuoyas', count: 20, spacing: 55, startY: 32, scaleStart: 0.56, scaleEnd: 0.50, gap: stretches([1, 1.25], [5, 1.04], [9, 1.24], [13, 1.04], [17, 1.25]), sweep: -18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 27 : -25, dy: Math.sin(i * 0.5) * 3.5 }), spires: 9 },
   { id: 'f03', patternKind: 'climb', en: 'Canopy Break', es: 'Sobre las Copas', count: 20, spacing: 54, startY: 22, scaleStart: 0.54, scaleEnd: 0.48, gap: stretches([1, 1.22], [4, 1.05], [10, 1.24]), pattern: (i) => ({ turnDeg: i < 10 ? 22 : -18, dy: 7.5 }), spires: 6 },
   { id: 'f04', patternKind: 'dive', en: 'Moss Ravine', es: 'Barranco de Musgo', count: 20, spacing: 58, startY: 185, scaleStart: 0.54, scaleEnd: 0.47, gap: stretches([1, 1.22], [6, 1.06], [14, 1.24]), pattern: (i) => ({ turnDeg: i < 6 ? -24 : i < 14 ? 22 : -18, dy: -8.0 }), spires: 7 },
-  { id: 'f05', patternKind: 'zigzag', en: 'Timber Switchback', es: 'Zigzag de Madera', count: 20, spacing: 54, startY: 36, scaleStart: 0.52, scaleEnd: 0.46, gap: stretches([1, 1.04], [10, 1.27], [16, 1.05]), pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -35, dy: i < 10 ? 4.0 : -1.5 }), spires: 8 },
+  { id: 'f05', patternKind: 'zigzag', en: 'Timber Switchback', es: 'Zigzag de Madera', count: 20, spacing: 54, startY: 36, scaleStart: 0.52, scaleEnd: 0.46, gap: stretches([1, 1.04], [10, 1.27], [16, 1.05]), sweep: -18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -35, dy: i < 10 ? 4.0 : -1.5 }), spires: 8 },
   { id: 'f06', patternKind: 'spiral', en: 'Trunk Corkscrew', es: 'Espiral del Tronco', count: 20, spacing: 54, startY: 24, scaleStart: 0.50, scaleEnd: 0.45, gap: stretches([1, 1.26], [8, 1.05], [15, 1.2]), pattern: () => ({ turnDeg: -28, dy: 8.5 }), spires: 7 },
   { id: 'f07', patternKind: 'slalom', en: 'Fern Tunnel', es: 'Túnel de Helechos', count: 20, spacing: 53, startY: 26, scaleStart: 0.49, scaleEnd: 0.44, gap: stretches([1, 1.05], [5, 1.22], [10, 1.04], [14, 1.25]), pattern: (i) => ({ turnDeg: Math.cos(i * 0.95) * 30, dy: i % 4 < 2 ? 3.5 : -2.5 }), spires: 11 },
   { id: 'f08', patternKind: 's_curve', en: 'River Gorge', es: 'Cañón del Río', count: 20, spacing: 56, startY: 88, scaleStart: 0.48, scaleEnd: 0.43, gap: stretches([1, 1.25], [12, 1.05], [17, 1.2]), pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 32, dy: i < 12 ? -4.5 : 3.0 }), spires: 8 },
   { id: 'f09', patternKind: 'climb', en: 'Cedar Spire', es: 'Aguja de Cedro', count: 20, spacing: 52, startY: 22, scaleStart: 0.46, scaleEnd: 0.42, gap: stretches([1, 1.05], [6, 1.24], [10, 1.05], [14, 1.24], [17, 1.06]), pattern: (i) => ({ turnDeg: 29 + (i % 3) * 3, dy: 8.5 }), spires: 8 },
-  { id: 'f10', patternKind: 'dive', en: 'Waterfall Plunge', es: 'Salto de Cascada', count: 20, spacing: 56, startY: 215, scaleStart: 0.46, scaleEnd: 0.41, gap: stretches([1, 1.21], [9, 1.06], [12, 1.22]), pattern: (i) => ({ turnDeg: i % 3 === 0 ? 28 : -16, dy: -9.5 }), spires: 9 },
-  { id: 'f11', patternKind: 'zigzag', en: 'Briar Maze', es: 'Laberinto de Zarzas', count: 20, spacing: 52, startY: 42, scaleStart: 0.44, scaleEnd: 0.40, gap: stretches([1, 1.24], [5, 1.04], [12, 1.26], [15, 1.04]), pattern: (i) => ({ turnDeg: i % 2 === 0 ? -38 : 37, dy: Math.sin(i * 0.7) * 5.0 }), spires: 10 },
-  { id: 'f12', patternKind: 'slalom', en: 'Hollow Grove', es: 'Bosque Hueco', count: 20, spacing: 53, startY: 48, scaleStart: 0.43, scaleEnd: 0.39, gap: stretches([1, 1.22], [7, 1.05], [11, 1.24], [16, 1.06]), pattern: (i) => ({ turnDeg: i % 4 === 0 ? 34 : i % 2 === 0 ? -24 : 14, dy: Math.cos(i * 0.65) * 4.5 }), spires: 12 },
+  { id: 'f10', patternKind: 'dive', en: 'Waterfall Plunge', es: 'Salto de Cascada', count: 20, spacing: 56, startY: 215, scaleStart: 0.46, scaleEnd: 0.41, gap: stretches([1, 1.21], [9, 1.06], [12, 1.22]), sweep: -18, pattern: (i) => ({ turnDeg: i % 3 === 0 ? 28 : -16, dy: -9.5 }), spires: 9 },
+  { id: 'f11', patternKind: 'zigzag', en: 'Briar Maze', es: 'Laberinto de Zarzas', count: 20, spacing: 52, startY: 42, scaleStart: 0.44, scaleEnd: 0.40, gap: stretches([1, 1.24], [5, 1.04], [12, 1.26], [15, 1.04]), sweep: -18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -38 : 37, dy: Math.sin(i * 0.7) * 5.0 }), spires: 10 },
+  { id: 'f12', patternKind: 'slalom', en: 'Hollow Grove', es: 'Bosque Hueco', count: 20, spacing: 53, startY: 48, scaleStart: 0.43, scaleEnd: 0.39, gap: stretches([1, 1.22], [7, 1.05], [11, 1.24], [16, 1.06]), sweep: 18, pattern: (i) => ({ turnDeg: i % 4 === 0 ? 34 : i % 2 === 0 ? -24 : 14, dy: Math.cos(i * 0.65) * 4.5 }), spires: 12 },
   { id: 'f13', patternKind: 'spiral', en: 'Emerald Helix', es: 'Hélice Esmeralda', count: 20, spacing: 52, startY: 24, scaleStart: 0.42, scaleEnd: 0.38, gap: stretches([1, 1.07], [7, 1.17], [13, 1.26]), pattern: () => ({ turnDeg: 31, dy: 9.0 }), spires: 9 },
-  { id: 'f14', patternKind: 'shrinking', en: 'Branch Needle', es: 'Aguja entre Ramas', count: 20, spacing: 53, startY: 44, scaleStart: 0.46, scaleEnd: 0.33, gap: stretches([1, 1.24], [5, 1.05], [10, 1.25], [16, 1.02]), pattern: (i) => ({ turnDeg: Math.sin(i * 0.85) * 33, dy: i < 10 ? 4.0 : -2.0 }), spires: 9 },
+  { id: 'f14', patternKind: 'shrinking', en: 'Branch Needle', es: 'Aguja entre Ramas', count: 20, spacing: 53, startY: 44, scaleStart: 0.46, scaleEnd: 0.33, gap: stretches([1, 1.24], [5, 1.05], [10, 1.25], [16, 1.02]), sweep: 18, pattern: (i) => ({ turnDeg: Math.sin(i * 0.85) * 33, dy: i < 10 ? 4.0 : -2.0 }), spires: 9 },
   { id: 'f15', patternKind: 'dive', en: 'Twilight Drop', es: 'Caída del Ocaso', count: 20, spacing: 55, startY: 192, scaleStart: 0.40, scaleEnd: 0.36, gap: stretches([1, 1.07], [4, 1.25], [10, 1.07], [13, 1.25]), pattern: (i) => ({ turnDeg: i < 10 ? 24 : -26, dy: -8.0 }), spires: 10 },
-  { id: 'f16', patternKind: 'slalom', en: 'Ancient Giants', es: 'Gigantes Ancestrales', count: 20, spacing: 53, startY: 32, scaleStart: 0.39, scaleEnd: 0.35, gap: stretches([1, 1.05], [7, 1.25], [10, 1.04], [15, 1.25]), pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -32, dy: i % 3 === 0 ? 5.5 : -2.0 }), spires: 13 },
-  { id: 'f17', patternKind: 'zigzag', en: 'Canopy Snap', es: 'Quiebre del Dosel', count: 20, spacing: 52, startY: 56, scaleStart: 0.38, scaleEnd: 0.34, gap: stretches([1, 1.25], [6, 1.04], [15, 1.24]), pattern: (i) => ({ turnDeg: i % 2 === 0 ? -40 : 39, dy: i % 3 === 0 ? 6.5 : -4.0 }), spires: 10 },
+  { id: 'f16', patternKind: 'slalom', en: 'Ancient Giants', es: 'Gigantes Ancestrales', count: 20, spacing: 53, startY: 32, scaleStart: 0.39, scaleEnd: 0.35, gap: stretches([1, 1.05], [7, 1.25], [10, 1.04], [15, 1.25]), sweep: 17, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 36 : -32, dy: i % 3 === 0 ? 5.5 : -2.0 }), spires: 13 },
+  { id: 'f17', patternKind: 'zigzag', en: 'Canopy Snap', es: 'Quiebre del Dosel', count: 20, spacing: 52, startY: 56, scaleStart: 0.38, scaleEnd: 0.34, gap: stretches([1, 1.25], [6, 1.04], [15, 1.24]), sweep: 17, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -40 : 39, dy: i % 3 === 0 ? 6.5 : -4.0 }), spires: 10 },
   { id: 'f18', patternKind: 'spiral', en: 'Wildwood Vortex', es: 'Vórtice Silvestre', count: 20, spacing: 51, startY: 26, scaleStart: 0.37, scaleEnd: 0.33, gap: stretches([1, 1.26], [6, 1.16], [11, 1.04]), pattern: () => ({ turnDeg: -33, dy: 9.2 }), spires: 10 },
-  { id: 'f19', patternKind: 'shrinking', en: 'Deep Thicket', es: 'Espesura Profunda', count: 20, spacing: 51, startY: 54, scaleStart: 0.38, scaleEnd: 0.32, gap: stretches([1, 1.06], [5, 1.24], [10, 1.04], [13, 1.2], [17, 1.02]), pattern: (i) => ({ turnDeg: Math.cos(i * 0.9) * 37, dy: Math.sin(i * 1.1) * 6.0 }), spires: 11 },
+  { id: 'f19', patternKind: 'shrinking', en: 'Deep Thicket', es: 'Espesura Profunda', count: 20, spacing: 51, startY: 54, scaleStart: 0.38, scaleEnd: 0.32, gap: stretches([1, 1.06], [5, 1.24], [10, 1.04], [13, 1.2], [17, 1.02]), sweep: 17, pattern: (i) => ({ turnDeg: Math.cos(i * 0.9) * 37, dy: Math.sin(i * 1.1) * 6.0 }), spires: 11 },
   { id: 'f20', patternKind: 'climb', en: 'World Tree Crown', es: 'Corona del Árbol', count: 20, spacing: 52, startY: 22, scaleStart: 0.37, scaleEnd: 0.33, gap: stretches([1, 1.25], [4, 1.06], [8, 1.25], [12, 1.05], [16, 1.22]), pattern: (i) => ({ turnDeg: 27 + (i % 3) * 4, dy: 9.5 }), spires: 12 },
 ];
 
 // ---------- TIER 4: FIRE (Expert / Volcanic Caldera & Obsidian, 25 rings/level, 0.50x -> 0.28x, 20 original patterns) ----------
 const FIRE_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'v01', patternKind: 'climb', en: 'Ember Ignition', es: 'Ignición de Brasas', count: 25, spacing: 54, gap: stretches([1, 1.22], [9, 1.06], [13, 1.2]), startY: 24, scaleStart: 0.50, scaleEnd: 0.44, pattern: (i) => ({ turnDeg: i % 4 < 2 ? 18 : -16, dy: 5.5 }), spires: 8 },
-  { id: 'v02', patternKind: 'slalom', en: 'Basalt Teeth', es: 'Dientes de Basalto', count: 25, spacing: 52, gap: stretches([1, 1.25], [6, 1.04], [12, 1.24], [17, 1.05]), startY: 30, scaleStart: 0.48, scaleEnd: 0.42, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -33, dy: Math.sin(i * 0.55) * 4.5 }), spires: 12 },
+  { id: 'v02', patternKind: 'slalom', en: 'Basalt Teeth', es: 'Dientes de Basalto', count: 25, spacing: 52, gap: stretches([1, 1.25], [6, 1.04], [12, 1.24], [17, 1.05]), startY: 30, scaleStart: 0.48, scaleEnd: 0.42, sweep: -18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -33, dy: Math.sin(i * 0.55) * 4.5 }), spires: 12 },
   { id: 'v03', patternKind: 'chimney', en: 'Magma Chimney', es: 'Chimenea de Magma', count: 25, spacing: 50, gap: stretches([1, 1.27], [7, 1.07], [16, 1.25]), startY: 22, scaleStart: 0.46, scaleEnd: 0.41, pattern: () => ({ turnDeg: 32, dy: 10.0 }), spires: 10 },
   { id: 'v04', patternKind: 'dive', en: 'Caldera Plunge', es: 'Abismo de la Caldera', count: 25, spacing: 54, gap: stretches([1, 1.18], [8, 1.08], [12, 1.23]), startY: 255, scaleStart: 0.46, scaleEnd: 0.40, pattern: (i) => ({ turnDeg: i < 12 ? 25 : -27, dy: -9.2 }), spires: 11 },
-  { id: 'v05', patternKind: 'zigzag', en: 'Scorched Hairpins', es: 'Horquillas Ardientes', count: 25, spacing: 51, gap: stretches([1, 1.05], [9, 1.28], [14, 1.05], [21, 1.24]), startY: 46, scaleStart: 0.44, scaleEnd: 0.39, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 43 : -42, dy: i % 3 === 0 ? 6.0 : -2.5 }), spires: 12 },
+  { id: 'v05', patternKind: 'zigzag', en: 'Scorched Hairpins', es: 'Horquillas Ardientes', count: 25, spacing: 51, gap: stretches([1, 1.05], [9, 1.28], [14, 1.05], [21, 1.24]), startY: 46, scaleStart: 0.44, scaleEnd: 0.39, sweep: -18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 43 : -42, dy: i % 3 === 0 ? 6.0 : -2.5 }), spires: 12 },
   { id: 'v06', patternKind: 'spiral', en: 'Flame Cyclone', es: 'Ciclón de Fuego', count: 25, spacing: 50, gap: stretches([1, 1.06], [6, 1.24], [19, 1.06]), startY: 24, scaleStart: 0.43, scaleEnd: 0.38, pattern: () => ({ turnDeg: -34, dy: 9.8 }), spires: 11 },
-  { id: 'v07', patternKind: 'slalom', en: 'Obsidian Gauntlet', es: 'Pasillo de Obsidiana', count: 25, spacing: 51, gap: stretches([1, 1.2], [5, 1.05], [9, 1.24], [15, 1.06], [20, 1.25]), startY: 28, scaleStart: 0.42, scaleEnd: 0.37, pattern: (i) => ({ turnDeg: Math.sin(i * 0.95) * 38, dy: i % 2 === 0 ? 4.0 : -2.5 }), spires: 14 },
+  { id: 'v07', patternKind: 'slalom', en: 'Obsidian Gauntlet', es: 'Pasillo de Obsidiana', count: 25, spacing: 51, gap: stretches([1, 1.2], [5, 1.05], [9, 1.24], [15, 1.06], [20, 1.25]), startY: 28, scaleStart: 0.42, scaleEnd: 0.37, sweep: -18, pattern: (i) => ({ turnDeg: Math.sin(i * 0.95) * 38, dy: i % 2 === 0 ? 4.0 : -2.5 }), spires: 14 },
   { id: 'v08', patternKind: 's_curve', en: 'Lava Cascades', es: 'Cascadas de Lava', count: 25, spacing: 53, gap: stretches([1, 1.05], [5, 1.22], [8, 1.06], [14, 1.25], [21, 1.08]), startY: 130, scaleStart: 0.41, scaleEnd: 0.36, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 6) * 36, dy: i < 14 ? -6.5 : 5.0 }), spires: 12 },
   { id: 'v09', patternKind: 'chimney', en: 'Thermal Updraft', es: 'Corriente Térmica', count: 25, spacing: 49, gap: stretches([1, 1.07], [9, 1.2], [17, 1.29]), startY: 22, scaleStart: 0.40, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: 35 + (i % 2) * 4, dy: 10.5 }), spires: 12 },
-  { id: 'v10', patternKind: 'dive', en: 'Brimstone Drop', es: 'Caída de Azufre', count: 25, spacing: 53, gap: stretches([1, 1.18], [7, 1.24], [18, 1.06]), startY: 265, scaleStart: 0.39, scaleEnd: 0.35, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -34 : 19, dy: -9.6 }), spires: 13 },
-  { id: 'v11', patternKind: 'shrinking', en: 'Eye of the Furnace', es: 'Ojo del Horno', count: 25, spacing: 51, gap: stretches([1, 1.25], [8, 1.08], [15, 1.24], [19, 1.03]), startY: 42, scaleStart: 0.43, scaleEnd: 0.30, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -31, dy: i < 15 ? 4.5 : -3.0 }), spires: 12 },
-  { id: 'v12', patternKind: 'zigzag', en: 'Cinder Snap', es: 'Chispazo Letal', count: 25, spacing: 50, gap: stretches([1, 1.24], [5, 1.04], [11, 1.22], [15, 1.04], [20, 1.22]), startY: 58, scaleStart: 0.38, scaleEnd: 0.33, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 45 : -44, dy: Math.sin(i * 1.1) * 7.0 }), spires: 13 },
+  { id: 'v10', patternKind: 'dive', en: 'Brimstone Drop', es: 'Caída de Azufre', count: 25, spacing: 53, gap: stretches([1, 1.18], [7, 1.24], [18, 1.06]), startY: 265, scaleStart: 0.39, scaleEnd: 0.35, sweep: 18, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -34 : 19, dy: -9.6 }), spires: 13 },
+  { id: 'v11', patternKind: 'shrinking', en: 'Eye of the Furnace', es: 'Ojo del Horno', count: 25, spacing: 51, gap: stretches([1, 1.25], [8, 1.08], [15, 1.24], [19, 1.03]), startY: 42, scaleStart: 0.43, scaleEnd: 0.30, sweep: 18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 35 : -31, dy: i < 15 ? 4.5 : -3.0 }), spires: 12 },
+  { id: 'v12', patternKind: 'zigzag', en: 'Cinder Snap', es: 'Chispazo Letal', count: 25, spacing: 50, gap: stretches([1, 1.24], [5, 1.04], [11, 1.22], [15, 1.04], [20, 1.22]), startY: 58, scaleStart: 0.38, scaleEnd: 0.33, sweep: -18, pattern: (i) => ({ turnDeg: i % 2 === 0 ? 45 : -44, dy: Math.sin(i * 1.1) * 7.0 }), spires: 13 },
   { id: 'v13', patternKind: 'spiral', en: 'Molten Corkscrew', es: 'Tirabuzón Fundido', count: 25, spacing: 49, gap: stretches([1, 1.24], [11, 1.07], [18, 1.22]), startY: 24, scaleStart: 0.37, scaleEnd: 0.32, pattern: () => ({ turnDeg: 36, dy: 10.2 }), spires: 13 },
-  { id: 'v14', patternKind: 'slalom', en: 'Pyroclast Field', es: 'Campo Piroclástico', count: 25, spacing: 51, gap: stretches([1, 1.05], [10, 1.22], [13, 1.06], [18, 1.24]), startY: 32, scaleStart: 0.36, scaleEnd: 0.31, pattern: (i) => ({ turnDeg: Math.sin(i * 1.15) * 40, dy: i % 4 < 2 ? 5.5 : -4.0 }), spires: 15 },
+  { id: 'v14', patternKind: 'slalom', en: 'Pyroclast Field', es: 'Campo Piroclástico', count: 25, spacing: 51, gap: stretches([1, 1.05], [10, 1.22], [13, 1.06], [18, 1.24]), startY: 32, scaleStart: 0.36, scaleEnd: 0.31, sweep: 17, pattern: (i) => ({ turnDeg: Math.sin(i * 1.15) * 40, dy: i % 4 < 2 ? 5.5 : -4.0 }), spires: 15 },
   { id: 'v15', patternKind: 'dive', en: 'Crater Core', es: 'Núcleo del Cráter', count: 25, spacing: 53, gap: stretches([1, 1.23], [8, 1.06], [11, 1.26], [17, 1.08], [20, 1.22]), startY: 260, scaleStart: 0.35, scaleEnd: 0.30, pattern: (i) => ({ turnDeg: i < 8 ? -28 : i < 17 ? 30 : -26, dy: -9.4 }), spires: 14 },
-  { id: 'v16', patternKind: 'shrinking', en: 'Razor Rings', es: 'Aros Cuchilla', count: 25, spacing: 50, gap: stretches([1, 1.06], [4, 1.24], [15, 1.05]), startY: 48, scaleStart: 0.37, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -32 : i % 3 === 1 ? 26 : 14, dy: Math.cos(i * 0.7) * 5.5 }), spires: 13 },
-  { id: 'v17', patternKind: 'zigzag', en: 'Inferno Switch', es: 'Infierno en Zigzag', count: 25, spacing: 49, gap: stretches([1, 1.27], [7, 1.05], [13, 1.2], [17, 1.05]), startY: 66, scaleStart: 0.34, scaleEnd: 0.29, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -46 : 45, dy: i % 2 === 0 ? -5.0 : 6.0 }), spires: 14 },
+  { id: 'v16', patternKind: 'shrinking', en: 'Razor Rings', es: 'Aros Cuchilla', count: 25, spacing: 50, gap: stretches([1, 1.06], [4, 1.24], [15, 1.05]), startY: 48, scaleStart: 0.37, scaleEnd: 0.28, sweep: 17, pattern: (i) => ({ turnDeg: i % 3 === 0 ? -32 : i % 3 === 1 ? 26 : 14, dy: Math.cos(i * 0.7) * 5.5 }), spires: 13 },
+  { id: 'v17', patternKind: 'zigzag', en: 'Inferno Switch', es: 'Infierno en Zigzag', count: 25, spacing: 49, gap: stretches([1, 1.27], [7, 1.05], [13, 1.2], [17, 1.05]), startY: 66, scaleStart: 0.34, scaleEnd: 0.29, sweep: 17, pattern: (i) => ({ turnDeg: i % 2 === 0 ? -46 : 45, dy: i % 2 === 0 ? -5.0 : 6.0 }), spires: 14 },
   { id: 'v18', patternKind: 'chimney', en: 'Volcano Throat', es: 'Garganta del Volcán', count: 25, spacing: 48, gap: stretches([1, 1.06], [5, 1.24], [12, 1.06], [16, 1.26]), startY: 22, scaleStart: 0.33, scaleEnd: 0.29, pattern: () => ({ turnDeg: -37, dy: 10.8 }), spires: 14 },
-  { id: 'v19', patternKind: 'shrinking', en: 'Hellfire Needle', es: 'Aguja Infernal', count: 25, spacing: 49, gap: stretches([1, 1.07], [7, 1.27], [14, 1.05]), startY: 56, scaleStart: 0.33, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: Math.cos(i * 1.05) * 42, dy: Math.sin(i * 1.2) * 7.5 }), spires: 15 },
+  { id: 'v19', patternKind: 'shrinking', en: 'Hellfire Needle', es: 'Aguja Infernal', count: 25, spacing: 49, gap: stretches([1, 1.07], [7, 1.27], [14, 1.05]), startY: 56, scaleStart: 0.33, scaleEnd: 0.28, sweep: 16, pattern: (i) => ({ turnDeg: Math.cos(i * 1.05) * 42, dy: Math.sin(i * 1.2) * 7.5 }), spires: 15 },
   { id: 'v20', patternKind: 'chimney', en: 'Crown of Fire', es: 'Corona de Fuego', count: 25, spacing: 49, gap: stretches([1, 1.24], [6, 1.06], [10, 1.22], [18, 1.07], [21, 1.27]), startY: 24, scaleStart: 0.32, scaleEnd: 0.28, pattern: (i) => ({ turnDeg: 33 + (i % 3) * 4, dy: 10.6 }), spires: 15 },
 ];
 
@@ -251,18 +309,18 @@ const CAVES_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'c03', patternKind: 's_curve', en: 'Stalactite Vault', es: 'Bóveda de Estalactitas', count: 30, spacing: 51, gap: stretches([1, 1.22], [15, 1.05], [23, 1.22], [27, 1.05]), startY: 62, scaleStart: 0.43, scaleEnd: 0.37, pattern: (i, n) => coasterStep(i, n, 2.5, 14.5, 24, 3.0, Math.PI * 0.4, 0.5), spires: 15, breakAfter: [14] },
   { id: 'c04', patternKind: 'dive', en: 'Subterranean Plunge', es: 'Abismo Subterráneo', count: 30, spacing: 52, gap: stretches([1, 1.19], [11, 1.05], [15, 1.19], [26, 1.05]), startY: 138, scaleStart: 0.42, scaleEnd: 0.37, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 4) * 20, dy: i < 8 ? -13.5 : i < 16 ? 12.5 : i < 23 ? -12.0 : 11.5 }), spires: 15, breakAfter: [14] },
   { id: 'c05', patternKind: 'rollercoaster', en: 'Amethyst Ridges', es: 'Crestas Amatista', count: 30, spacing: 50, gap: stretches([1, 1.06], [5, 1.24], [12, 1.05], [15, 1.04], [19, 1.24], [26, 1.05]), startY: 48, scaleStart: 0.41, scaleEnd: 0.36, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 20, 2.5, 0, 1.1), spires: 16, breakAfter: [14] },
-  { id: 'c06', patternKind: 'slalom', en: 'Glowcap Corridor', es: 'Pasillo de Hongos', count: 30, spacing: 50, gap: stretches([1, 1.26], [4, 1.05], [12, 1.26], [19, 1.05], [22, 1.26], [25, 1.05]), startY: 52, scaleStart: 0.40, scaleEnd: 0.35, pattern: (i, n) => ({ turnDeg: (i % 2 === 0 ? 28 : -26) + Math.sin((i / n) * Math.PI * 2) * 8, dy: Math.sin((i / n) * Math.PI * 6) * 13.5 }), spires: 17, breakAfter: [14] },
+  { id: 'c06', patternKind: 'slalom', en: 'Glowcap Corridor', es: 'Pasillo de Hongos', count: 30, spacing: 50, gap: stretches([1, 1.26], [4, 1.05], [12, 1.26], [19, 1.05], [22, 1.26], [25, 1.05]), startY: 52, scaleStart: 0.40, scaleEnd: 0.35, sweep: -18, pattern: (i, n) => ({ turnDeg: (i % 2 === 0 ? 28 : -26) + Math.sin((i / n) * Math.PI * 2) * 8, dy: Math.sin((i / n) * Math.PI * 6) * 13.5 }), spires: 17, breakAfter: [14] },
   { id: 'c07', patternKind: 'rollercoaster', en: 'Grotto Camelback', es: 'Lomas de la Gruta', count: 30, spacing: 50, gap: stretches([1, 1.21], [7, 1.05], [14, 1.21], [20, 1.05], [27, 1.21]), startY: 44, scaleStart: 0.40, scaleEnd: 0.34, pattern: (i, n) => coasterStep(i, n, 4.0, 16.5, 16, 2.0, 0.2, 0.8), spires: 16, breakAfter: [9, 19] },
   { id: 'c08', patternKind: 'wide_arc', en: 'Echoing Chasm', es: 'Sima Resonante', count: 30, spacing: 52, gap: stretches([1, 1.19], [5, 1.06], [8, 1.19], [15, 1.05], [19, 1.19]), startY: 70, scaleStart: 0.39, scaleEnd: 0.34, pattern: (i, n) => coasterStep(i, n, 2.5, 15.5, 15, 1.5, Math.PI, 0, i < 15 ? 9 : -9), spires: 16, breakAfter: [14] },
-  { id: 'c09', patternKind: 'zigzag', en: 'Quartz Switchback', es: 'Zigzag de Cuarzo', count: 30, spacing: 49, gap: stretches([1, 1.27], [4, 1.05], [7, 1.27], [10, 1.05], [19, 1.27], [23, 1.05]), startY: 58, scaleStart: 0.38, scaleEnd: 0.33, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? 34 : -33, dy: Math.sin((i / n) * Math.PI * 5 + 0.6) * 14.5 }), spires: 17, breakAfter: [14] },
+  { id: 'c09', patternKind: 'zigzag', en: 'Quartz Switchback', es: 'Zigzag de Cuarzo', count: 30, spacing: 49, gap: stretches([1, 1.27], [4, 1.05], [7, 1.27], [10, 1.05], [19, 1.27], [23, 1.05]), startY: 58, scaleStart: 0.38, scaleEnd: 0.33, sweep: -18, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? 34 : -33, dy: Math.sin((i / n) * Math.PI * 5 + 0.6) * 14.5 }), spires: 17, breakAfter: [14] },
   { id: 'c10', patternKind: 'rollercoaster', en: 'Deep Mine Track', es: 'Vía de la Mina', count: 30, spacing: 50, gap: stretches([1, 1.23], [6, 1.05], [14, 1.24], [20, 1.06], [24, 1.23]), startY: 46, scaleStart: 0.38, scaleEnd: 0.33, pattern: (i, n) => coasterStep(i, n, 3.0, 17.5, 22, 3.0, 0.3, 0.2), spires: 17, breakAfter: [9, 19] },
   { id: 'c11', patternKind: 'climb', en: 'Spire Escalator', es: 'Ascenso de Agujas', count: 30, spacing: 49, gap: stretches([1, 1.22], [6, 1.05], [10, 1.23], [15, 1.22], [21, 1.05], [26, 1.22]), startY: 36, scaleStart: 0.37, scaleEnd: 0.32, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 4) * 24, dy: i % 6 < 4 ? 13.0 : -14.5 }), spires: 17, breakAfter: [14] },
   { id: 'c12', patternKind: 'dive', en: 'Abyssal Roller', es: 'Caída Abisal', count: 30, spacing: 51, gap: stretches([1, 1.2], [7, 1.05], [15, 1.2], [20, 1.05], [23, 1.2]), startY: 144, scaleStart: 0.36, scaleEnd: 0.32, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 25, dy: i < 7 ? -15.0 : i < 14 ? 13.5 : i < 21 ? -14.0 : 12.5 }), spires: 18, breakAfter: [14] },
   { id: 'c13', patternKind: 's_curve', en: 'Cavern Serpent', es: 'Serpiente de Cueva', count: 30, spacing: 49, gap: stretches([1, 1.05], [5, 1.25], [12, 1.05], [22, 1.25]), startY: 56, scaleStart: 0.36, scaleEnd: 0.31, pattern: (i, n) => coasterStep(i, n, 3.5, 15.5, 29, 3.5, 0.8, 0.4), spires: 18, breakAfter: [14] },
   { id: 'c14', patternKind: 'shrinking', en: 'Geode Tunnel', es: 'Túnel de Geoda', count: 30, spacing: 49, gap: stretches([1, 1.22], [12, 1.05], [15, 1.22], [19, 1.05]), startY: 52, scaleStart: 0.39, scaleEnd: 0.285, pattern: (i, n) => coasterStep(i, n, 3.0, 15.0, 24, 2.5, 0.5, 1.0), spires: 18, breakAfter: [14] },
-  { id: 'c15', patternKind: 'slalom', en: 'Fossil Slalom', es: 'Slalom Fósil', count: 30, spacing: 49, gap: stretches([1, 1.05], [4, 1.27], [7, 1.05], [14, 1.27], [17, 1.05], [24, 1.26]), startY: 60, scaleStart: 0.35, scaleEnd: 0.30, pattern: (i, n) => ({ turnDeg: Math.sin(i * 1.05) * 32, dy: Math.cos((i / n) * Math.PI * 6) * 14.5 }), spires: 19, breakAfter: [9, 19] },
+  { id: 'c15', patternKind: 'slalom', en: 'Fossil Slalom', es: 'Slalom Fósil', count: 30, spacing: 49, gap: stretches([1, 1.05], [4, 1.27], [7, 1.05], [14, 1.27], [17, 1.05], [24, 1.26]), startY: 60, scaleStart: 0.35, scaleEnd: 0.30, sweep: -17, pattern: (i, n) => ({ turnDeg: Math.sin(i * 1.05) * 32, dy: Math.cos((i / n) * Math.PI * 6) * 14.5 }), spires: 19, breakAfter: [9, 19] },
   { id: 'c16', patternKind: 'rollercoaster', en: 'Phantom Rails', es: 'Rieles Fantasma', count: 30, spacing: 49, gap: stretches([1, 1.21], [10, 1.05], [15, 1.21], [27, 1.05]), startY: 48, scaleStart: 0.34, scaleEnd: 0.295, pattern: (i, n) => coasterStep(i, n, 4.0, 17.5, 25, 3.0, 0.1, 0.7), spires: 18, breakAfter: [14] },
-  { id: 'c17', patternKind: 'zigzag', en: 'Obsidian Rift', es: 'Grieta de Obsidiana', count: 30, spacing: 48, gap: stretches([1, 1.23], [4, 1.04], [10, 1.24], [15, 1.04], [19, 1.24], [26, 1.04]), startY: 64, scaleStart: 0.33, scaleEnd: 0.29, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? -38 : 37, dy: Math.sin((i / n) * Math.PI * 7) * 15.5 }), spires: 19, breakAfter: [14] },
+  { id: 'c17', patternKind: 'zigzag', en: 'Obsidian Rift', es: 'Grieta de Obsidiana', count: 30, spacing: 48, gap: stretches([1, 1.23], [4, 1.04], [10, 1.24], [15, 1.04], [19, 1.24], [26, 1.04]), startY: 64, scaleStart: 0.33, scaleEnd: 0.29, sweep: -17, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? -38 : 37, dy: Math.sin((i / n) * Math.PI * 7) * 15.5 }), spires: 19, breakAfter: [14] },
   { id: 'c18', patternKind: 'rollercoaster', en: 'Luminous Chute', es: 'Tobogán Luminoso', count: 30, spacing: 49, gap: stretches([1, 1.05], [7, 1.23], [14, 1.05], [17, 1.23], [27, 1.05]), startY: 96, scaleStart: 0.33, scaleEnd: 0.285, pattern: (i, n) => coasterStep(i, n, 3.5, 18.0, 27, 4.0, Math.PI * 0.65, 0.3), spires: 19, breakAfter: [9, 19] },
   { id: 'c19', patternKind: 'shrinking', en: 'Prism Gauntlet', es: 'Pasillo del Prisma', count: 30, spacing: 48, gap: stretches([1, 1.25], [4, 1.05], [9, 1.25], [15, 1.05], [19, 1.25], [22, 1.04]), startY: 54, scaleStart: 0.33, scaleEnd: 0.278, pattern: (i, n) => coasterStep(i, n, 4.0, 16.5, 30, 3.5, 0.4, 1.3), spires: 20, breakAfter: [14] },
   { id: 'c20', patternKind: 'rollercoaster', en: 'Heart of the Cavern', es: 'Corazón de la Caverna', count: 30, spacing: 49, gap: stretches([1, 1.22], [14, 1.05], [17, 1.22], [27, 1.05]), startY: 52, scaleStart: 0.31, scaleEnd: 0.275, pattern: (i, n) => coasterStep(i, n, 4.5, 18.5, 28, 3.5, 0, 0.6), spires: 20, breakAfter: [9, 19] },
@@ -274,20 +332,20 @@ const JUNGLE_BLUEPRINTS: readonly LevelBlueprint[] = [
   { id: 'j02', patternKind: 'rollercoaster', en: 'Vine Coaster', es: 'Montaña de Lianas', count: 35, spacing: 50, gap: stretches([1, 1.06], [6, 1.25], [10, 1.04], [16, 1.22], [19, 1.05], [24, 1.24], [31, 1.06]), startY: 56, scaleStart: 0.40, scaleEnd: 0.34, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 20, 2.5, 0.5, 0.4), spires: 19, breakAfter: [11, 22] },
   { id: 'j03', patternKind: 's_curve', en: 'Hanging Gardens', es: 'Jardines Colgantes', count: 35, spacing: 50, gap: stretches([1, 1.22], [4, 1.05], [12, 1.25], [16, 1.06], [22, 1.23], [28, 1.05], [31, 1.22]), startY: 62, scaleStart: 0.39, scaleEnd: 0.335, pattern: (i, n) => coasterStep(i, n, 3.0, 15.5, 25, 3.5, 0.9, 0.2), spires: 19, breakAfter: [17] },
   { id: 'j04', patternKind: 'dive', en: 'Emerald Plunge', es: 'Caída Esmeralda', count: 35, spacing: 51, gap: stretches([1, 1.2], [5, 1.05], [8, 1.24], [14, 1.06], [17, 1.25], [23, 1.04], [27, 1.22]), startY: 96, scaleStart: 0.385, scaleEnd: 0.33, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 22, dy: i < 6 ? -10.5 : i < 15 ? 14.5 : i < 25 ? -13.5 : 13.0 }), spires: 19, breakAfter: [11, 22] },
-  { id: 'j05', patternKind: 'slalom', en: 'Liana Slalom', es: 'Slalom de Lianas', count: 35, spacing: 49, gap: stretches([1, 1.05], [6, 1.22], [10, 1.04], [16, 1.2], [20, 1.05], [26, 1.23]), startY: 52, scaleStart: 0.38, scaleEnd: 0.325, pattern: (i, n) => ({ turnDeg: (i % 2 === 0 ? 30 : -28) + Math.cos((i / n) * Math.PI * 3) * 8, dy: Math.sin((i / n) * Math.PI * 7) * 14.5 }), spires: 20, breakAfter: [11, 22] },
+  { id: 'j05', patternKind: 'slalom', en: 'Liana Slalom', es: 'Slalom de Lianas', count: 35, spacing: 49, gap: stretches([1, 1.05], [7, 1.22], [10, 1.04], [16, 1.2], [20, 1.05], [26, 1.23]), startY: 52, scaleStart: 0.38, scaleEnd: 0.325, sweep: 18, pattern: (i, n) => ({ turnDeg: (i % 2 === 0 ? 30 : -28) + Math.cos((i / n) * Math.PI * 3) * 8, dy: Math.sin((i / n) * Math.PI * 7) * 14.5 }), spires: 20, breakAfter: [11, 22] },
   { id: 'j06', patternKind: 'rollercoaster', en: 'Orchid Swell', es: 'Oleaje de Orquídeas', count: 35, spacing: 50, gap: stretches([1, 1.06], [4, 1.24], [7, 1.04], [13, 1.23], [19, 1.05], [22, 1.21], [31, 1.07]), startY: 48, scaleStart: 0.37, scaleEnd: 0.32, pattern: (i, n) => coasterStep(i, n, 4.0, 17.0, 21, 3.0, 0.1, 1.0), spires: 20, breakAfter: [11, 22] },
   { id: 'j07', patternKind: 'wide_arc', en: 'Monsoon Canopy', es: 'Dosel del Monzón', count: 35, spacing: 51, gap: stretches([1, 1.19], [6, 1.05], [9, 1.22], [13, 1.06], [16, 1.21], [30, 1.05]), startY: 74, scaleStart: 0.365, scaleEnd: 0.315, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 18, 2.0, Math.PI * 0.8, 0, i < 17 ? -8 : 8), spires: 20, breakAfter: [17] },
-  { id: 'j08', patternKind: 'zigzag', en: 'Fern Switchback', es: 'Zigzag de Helechos', count: 35, spacing: 49, gap: stretches([1, 1.19], [5, 1.04], [8, 1.21], [11, 1.05], [15, 1.2], [24, 1.04], [28, 1.19]), startY: 58, scaleStart: 0.36, scaleEnd: 0.31, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? 35 : -34, dy: Math.sin((i / n) * Math.PI * 6 + 0.4) * 15.5 }), spires: 21, breakAfter: [11, 22] },
+  { id: 'j08', patternKind: 'zigzag', en: 'Fern Switchback', es: 'Zigzag de Helechos', count: 35, spacing: 49, gap: stretches([1, 1.19], [5, 1.04], [11, 1.05], [15, 1.2], [24, 1.04], [28, 1.19]), startY: 58, scaleStart: 0.36, scaleEnd: 0.31, sweep: -18, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? 35 : -34, dy: Math.sin((i / n) * Math.PI * 6 + 0.4) * 15.5 }), spires: 21, breakAfter: [11, 22] },
   { id: 'j09', patternKind: 'rollercoaster', en: 'Treetop Whip', es: 'Látigo de Copas', count: 35, spacing: 49, gap: stretches([1, 1.22], [6, 1.05], [9, 1.24], [14, 1.04], [18, 1.25], [24, 1.06], [29, 1.21]), startY: 50, scaleStart: 0.355, scaleEnd: 0.305, pattern: (i, n) => coasterStep(i, n, 4.5, 17.5, 24, 3.5, 0.3, 0.7), spires: 21, breakAfter: [11, 22] },
   { id: 'j10', patternKind: 'climb', en: 'Banyan Ascent', es: 'Ascenso del Baniano', count: 35, spacing: 49, gap: stretches([1, 1.05], [5, 1.2], [9, 1.06], [13, 1.19], [22, 1.04], [27, 1.22]), startY: 38, scaleStart: 0.35, scaleEnd: 0.30, pattern: (i, n) => ({ turnDeg: Math.sin((i / n) * Math.PI * 5) * 26, dy: i % 7 < 4 ? 14.0 : -14.5 }), spires: 21, breakAfter: [11, 22] },
   { id: 'j11', patternKind: 'dive', en: 'Waterfall Cascade', es: 'Cascada Selvática', count: 35, spacing: 50, gap: stretches([1, 1.24], [7, 1.05], [10, 1.21], [15, 1.04], [18, 1.23], [25, 1.06], [28, 1.22]), startY: 152, scaleStart: 0.345, scaleEnd: 0.298, pattern: (i, n) => ({ turnDeg: Math.cos((i / n) * Math.PI * 6) * 26, dy: i < 8 ? -16.0 : i < 16 ? 14.0 : i < 25 ? -14.5 : 13.5 }), spires: 22, breakAfter: [11, 22] },
   { id: 'j12', patternKind: 's_curve', en: 'Serpent Vines', es: 'Bejucos Serpiente', count: 35, spacing: 49, gap: stretches([1, 1.18], [5, 1.05], [8, 1.22], [14, 1.04], [19, 1.2], [24, 1.05], [28, 1.21]), startY: 56, scaleStart: 0.34, scaleEnd: 0.295, pattern: (i, n) => coasterStep(i, n, 4.0, 16.5, 31, 4.0, 0.7, 0.5), spires: 22, breakAfter: [17] },
-  { id: 'j13', patternKind: 'slalom', en: 'Root Curtain', es: 'Cortina de Raíces', count: 35, spacing: 49, gap: stretches([1, 1.04], [4, 1.21], [9, 1.05], [13, 1.22], [19, 1.06], [25, 1.2], [31, 1.04]), startY: 60, scaleStart: 0.335, scaleEnd: 0.292, pattern: (i, n) => ({ turnDeg: Math.sin(i * 1.1) * 33, dy: Math.cos((i / n) * Math.PI * 8) * 15.5 }), spires: 23, breakAfter: [11, 22] },
+  { id: 'j13', patternKind: 'slalom', en: 'Root Curtain', es: 'Cortina de Raíces', count: 35, spacing: 49, gap: stretches([1, 1.04], [4, 1.21], [9, 1.05], [13, 1.22], [19, 1.06], [25, 1.2], [31, 1.04]), startY: 60, scaleStart: 0.335, scaleEnd: 0.292, sweep: -17, pattern: (i, n) => ({ turnDeg: Math.sin(i * 1.1) * 33, dy: Math.cos((i / n) * Math.PI * 8) * 15.5 }), spires: 23, breakAfter: [11, 22] },
   { id: 'j14', patternKind: 'shrinking', en: 'Strangler Thread', es: 'Hilo Estrangulador', count: 35, spacing: 48, gap: stretches([1, 1.23], [5, 1.06], [8, 1.24], [15, 1.04], [18, 1.22], [27, 1.03]), startY: 54, scaleStart: 0.365, scaleEnd: 0.28, pattern: (i, n) => coasterStep(i, n, 3.5, 16.0, 27, 3.5, 0.4, 1.1), spires: 22, breakAfter: [11, 22] },
   { id: 'j15', patternKind: 'rollercoaster', en: 'Jaguar Ridge', es: 'Cresta del Jaguar', count: 35, spacing: 49, gap: stretches([1, 1.05], [4, 1.21], [9, 1.04], [15, 1.22], [21, 1.06], [26, 1.23], [32, 1.04]), startY: 48, scaleStart: 0.325, scaleEnd: 0.285, pattern: (i, n) => coasterStep(i, n, 5.0, 18.0, 26, 4.0, 0.2, 0.3), spires: 23, breakAfter: [11, 22] },
-  { id: 'j16', patternKind: 'zigzag', en: 'Thorn Snaps', es: 'Quiebres de Espina', count: 35, spacing: 48, gap: stretches([1, 1.05], [5, 1.2], [9, 1.04], [14, 1.21], [21, 1.06], [27, 1.18]), startY: 66, scaleStart: 0.32, scaleEnd: 0.282, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? -39 : 38, dy: Math.sin((i / n) * Math.PI * 8 + 0.5) * 16.0 }), spires: 23, breakAfter: [11, 22] },
+  { id: 'j16', patternKind: 'zigzag', en: 'Thorn Snaps', es: 'Quiebres de Espina', count: 35, spacing: 48, gap: stretches([1, 1.05], [5, 1.2], [9, 1.04], [14, 1.21], [21, 1.06], [30, 1.18]), startY: 66, scaleStart: 0.32, scaleEnd: 0.282, sweep: -17, pattern: (i, n) => ({ turnDeg: i % 2 === 0 ? -39 : 38, dy: Math.sin((i / n) * Math.PI * 8 + 0.5) * 16.0 }), spires: 23, breakAfter: [11, 22] },
   { id: 'j17', patternKind: 'rollercoaster', en: 'Sky Canopy Drop', es: 'Descenso del Dosel', count: 35, spacing: 49, gap: stretches([1, 1.2], [5, 1.05], [9, 1.23], [14, 1.04], [17, 1.21], [26, 1.06], [29, 1.22]), startY: 112, scaleStart: 0.315, scaleEnd: 0.278, pattern: (i, n) => coasterStep(i, n, 4.5, 18.5, 29, 4.5, Math.PI * 0.7, 0.8), spires: 23, breakAfter: [11, 22] },
-  { id: 'j18', patternKind: 'slalom', en: 'Epiphyte Maze', es: 'Laberinto Aéreo', count: 35, spacing: 48, gap: stretches([1, 1.19], [6, 1.04], [13, 1.2], [19, 1.05], [25, 1.21], [31, 1.03]), startY: 58, scaleStart: 0.31, scaleEnd: 0.276, pattern: (i, n) => ({ turnDeg: Math.cos(i * 1.15) * 35, dy: Math.sin((i / n) * Math.PI * 9) * 16.5 }), spires: 24, breakAfter: [11, 22] },
+  { id: 'j18', patternKind: 'slalom', en: 'Epiphyte Maze', es: 'Laberinto Aéreo', count: 35, spacing: 48, gap: stretches([1, 1.19], [6, 1.04], [13, 1.2], [19, 1.05], [25, 1.21], [31, 1.03]), startY: 58, scaleStart: 0.31, scaleEnd: 0.276, sweep: -16, pattern: (i, n) => ({ turnDeg: Math.cos(i * 1.15) * 35, dy: Math.sin((i / n) * Math.PI * 9) * 16.5 }), spires: 24, breakAfter: [11, 22] },
   { id: 'j19', patternKind: 'shrinking', en: 'Golden Canopy', es: 'Dosel Dorado', count: 35, spacing: 48, gap: stretches([1, 1.05], [4, 1.24], [10, 1.04], [15, 1.22], [21, 1.06], [26, 1.2], [31, 1.02]), startY: 54, scaleStart: 0.31, scaleEnd: 0.273, pattern: (i, n) => coasterStep(i, n, 4.5, 17.5, 32, 4.0, 0.6, 1.4), spires: 24, breakAfter: [11, 22] },
   { id: 'j20', patternKind: 'rollercoaster', en: 'Crown of the Jungle', es: 'Corona de la Jungla', count: 35, spacing: 49, gap: stretches([1, 1.18], [5, 1.04], [9, 1.2], [15, 1.05], [21, 1.19], [30, 1.03]), startY: 56, scaleStart: 0.295, scaleEnd: 0.272, pattern: (i, n) => coasterStep(i, n, 5.0, 19.0, 30, 4.5, 0.1, 0.9), spires: 24, breakAfter: [11, 22] },
 ];
@@ -349,6 +407,7 @@ function buildLevel(mapId: GeneratedRingsMapId, bp: LevelBlueprint, index: numbe
   const breakAfterSet = new Set<number>(bp.breakAfter ?? []);
   const breakByRing = new Map<number, RingPlatform>();
   const isCoasterWorld = mapId === 'caves' || mapId === 'jungle';
+  const sweeps = sweepSteps(bp);
 
   for (let i = 0; i < bp.count; i++) {
     const t = bp.count > 1 ? i / (bp.count - 1) : 0;
@@ -386,7 +445,7 @@ function buildLevel(mapId: GeneratedRingsMapId, bp: LevelBlueprint, index: numbe
       continue;
     }
 
-    const step = bp.pattern(i, bp.count);
+    const step = sweeps[i] ?? bp.pattern(i, bp.count);
     if (i > 0) headingDeg += step.turnDeg;
     const hr = headingDeg * RAD;
     const dist = i === 0 ? 44 : bp.spacing * (bp.gap?.(i, bp.count) ?? 1);
