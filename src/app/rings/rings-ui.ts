@@ -79,6 +79,7 @@ const mapRingsRange = (mapId: RingsMapId): string => {
 function controlsSummary(): DocumentFragment {
   const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost' | 'handbrake' | 'reset') => controller.actionLabel(a) ?? '—';
   const hasPad = !!controller.deviceKind();
+  if (controller.onScreenOnly()) return html`<p class="msg rings-controls-msg">${t('rings.controlsScreen')}</p>`;
   if (isTouchOnly() && !hasPad) {
     return html`<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
   }
@@ -380,7 +381,7 @@ export function updateRingsHud(
     kind = 'ready';
     cls = 'rings-ready-title';
     text = lvl.title[lang];
-    sub = t(isTouchOnly() && !controller.deviceKind() ? 'rings.readyPromptTouch' : 'rings.readyPrompt');
+    sub = t(controller.onScreenOnly() ? 'rings.readyPromptScreen' : isTouchOnly() && !controller.deviceKind() ? 'rings.readyPromptTouch' : 'rings.readyPrompt');
   }
   bEl.hidden = !kind;
   if (bEl.dataset.kind !== kind) bEl.dataset.kind = kind;
