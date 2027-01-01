@@ -18,6 +18,7 @@ import { ringCamOn } from '../../core/rings/camera.ts';
 import { RESET_CONFIRM_SEC, ResetConfirm } from '../../core/rings/reset-confirm.ts';
 import type { Quat, Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
+import type { LightRig } from '../light-rig.ts';
 import type { SuspensionView, WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
@@ -27,7 +28,7 @@ import type { TelemetryInput } from './dev-telemetry.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
 /** Sky and fog of a Rings map, for the scene that draws it. */
-export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
+export interface RingsTheme { bg: number; fogNear: number; fogFar: number; light: LightRig }
 /** A finished course, as the summary shows it. */
 export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; route: RingsRoute; ranked: boolean; isNewBest: boolean }
 /** Where the car and the camera are this frame. */
@@ -35,6 +36,8 @@ export interface RingsFrame {
   playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number;
   /** This frame did some of the work of making a level: it took longer than drawing alone would. */
   building?: boolean;
+  /** The light where the car is: the map's, or in the Gauntlet the blend of two worlds'. */
+  light?: LightRig;
 }
 /** What the driving controls read this frame. */
 /**
@@ -77,6 +80,8 @@ export interface RingsRuntimeParts {
 export interface RingsRuntime {
   /** A run is in progress, or finished and not yet left. */
   readonly running: boolean;
+  /** The map of the run in progress: the one it started on, whatever the setup says since. Null with no run. */
+  readonly mapId: RingsMapId | null;
   /** The last finished course of this run, if it was finished. */
   readonly lastRun: RingsRunResult | null;
   /** Begin a run with the map, mode and start level chosen in the setup. */
@@ -146,6 +151,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
   return {
     get running() { return !!ctx; },
+    get mapId() { return ctx?.sim.mapId ?? null; },
     get lastRun() { return ctx?.lastRun ?? null; },
 
     start() {

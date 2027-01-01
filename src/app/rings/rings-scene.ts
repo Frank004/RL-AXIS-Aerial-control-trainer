@@ -34,7 +34,8 @@ import { DT } from '../../core/physics.ts';
 import { sampleSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { SuspensionView } from '../scene.ts';
 import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
-import { atmosphereAt, worldMixAt } from './gauntlet-worlds.ts';
+import { atmosphereAt, lightAt, worldMixAt } from './gauntlet-worlds.ts';
+import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
 import { buildBackdrop, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
@@ -153,6 +154,12 @@ function makeBoltGeometry(): THREE.ShapeGeometry {
  * takes every second segment around the ring (and every `skip`-th around the tube). `setFine`
  * chooses between them by moving the draw range, so a ring changes detail for free.
  */
+/** The flash on the next ring: how long it plays, how far past the ring it opens (in the ring's radii), how bright it starts. */
+const FLASH_SEC = 0.35, FLASH_GROW = 0.4, FLASH_OPACITY = 0.85;
+/** A thin ring of radius 1, scaled to each ring it flashes on. */
+const FLASH_GEOM = new THREE.TorusGeometry(1, 0.022, 6, 64);
+FLASH_GEOM.userData.shared = true;
+
 function makeRingGeometry(radius: number, tube: number, around: number, skip: number): THREE.BufferGeometry {
   const g = new THREE.TorusGeometry(radius, tube, around, RING_SEGMENTS);
   const row = RING_SEGMENTS + 1, index: number[] = Array.from(g.index!.array);
@@ -254,6 +261,19 @@ export class RingsWorld {
   /** The far rows on the horizon of each Gauntlet world met so far. */
   private readonly backdrops = new Map<HorizonId, THREE.Mesh>();
   private readonly atmo = { sky: new THREE.Color(), floor: new THREE.Color(), floorEmissive: new THREE.Color(), particle: new THREE.Color(), fogNear: 0, fogFar: 0 };
+  /**
+   * The flash that says which ring is next: when one is passed, a thin ring opens out from the one after it and
+   * fades in a third of a second. One mesh for every ring, drawn only while it plays and never in low detail.
+   * Its material is set up like the boost flame's, so the two share one shader and the flash adds none.
+   */
+  private readonly flash = new THREE.Mesh(FLASH_GEOM, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  private flashStart = -Infinity;
+  /** The clock of the frame being drawn, in seconds. */
+  private now = 0;
+  private flashRadius = 1;
+  /** The light where the car is this frame; in the Gauntlet the blend of two worlds', kept in `mixedLight`. */
+  private light: LightRig = ROOM_LIGHT;
+  private readonly mixedLight: LightRig = { ...ROOM_LIGHT };
   /** The run spends boost: the rings show their boost walls. Read from the sim each frame. */
   private boostWalls = false;
   /** Translucent, drawn after the opaque world and never writing depth, so they cost no sorting trouble. */
@@ -344,7 +364,10 @@ export class RingsWorld {
 
     this.contact.visible = false;
     this.levelGroup.name = 'rings-levels';
-    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact);
+    this.flash.visible = false;
+    this.flash.userData.warm = true; // its shader is made ready on the way into Rings, not at the first ring (scene.ts)
+    this.flash.renderOrder = 3;
+    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact, this.flash);
     this.scene.add(this.root);
   }
 
@@ -400,6 +423,7 @@ export class RingsWorld {
     this.root.visible = v;
     if (!v) {
       this.camInit = false;
+      this.flashStart = -Infinity;
       // The sky a Gauntlet world painted goes back to the scene's own.
       if (this.scene.background === this.atmo.sky) this.scene.background = null;
     }
@@ -447,9 +471,9 @@ export class RingsWorld {
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
-  static themeFor(level: { mapId: RingsMapId; number: number }): { bg: number; fogNear: number; fogFar: number } {
+  static themeFor(level: { mapId: RingsMapId; number: number }): { bg: number; fogNear: number; fogFar: number; light: LightRig } {
     const th = themeOf(level);
-    return { bg: th.sky, fogNear: th.fogNear, fogFar: th.fogFar };
+    return { bg: th.sky, fogNear: th.fogNear, fogFar: th.fogFar, light: th.light };
   }
 
   /** Levels of the two routes never share a key: a joined level sits elsewhere than the original. */
@@ -482,6 +506,7 @@ export class RingsWorld {
    */
   private paintAtmosphere(level: RingsLevel, ringIndex: number): void {
     const atmo = this.atmo;
+    this.light = level.mapId === 'gauntlet' ? lightAt(level.number, ringIndex / Math.max(1, level.rings.length), this.mixedLight) : themeOf(level).light;
     if (level.mapId !== 'gauntlet') {
       // Another map after the Gauntlet in the same session: its own sky comes back.
       if (this.scene.background === atmo.sky) this.scene.background = null;
@@ -930,6 +955,24 @@ export class RingsWorld {
   }
 
   /** Colours a segment's rings for the active ring index: before it passed, after it upcoming. */
+  private startFlash(b: RingMeshBundle, th: RingsWorldTheme): void {
+    const f = this.flash;
+    f.position.copy(b.group.position);
+    f.quaternion.copy(b.group.quaternion);
+    (f.material as THREE.MeshBasicMaterial).color.setHex(b.isCheckpoint ? th.ringCheckpoint : th.ringNextGlow);
+    this.flashRadius = b.radius;
+    this.flashStart = this.now;
+  }
+
+  /** Open the flash out and fade it; hidden once it has played, so it costs a draw only while it is seen. */
+  private playFlash(): void {
+    const f = this.flash, t = (this.now - this.flashStart) / FLASH_SEC;
+    f.visible = t >= 0 && t < 1 && !this.lowDetail;
+    if (!f.visible) return;
+    f.scale.setScalar(this.flashRadius * (1 + FLASH_GROW * (1 - (1 - t) * (1 - t))));
+    (f.material as THREE.MeshBasicMaterial).opacity = FLASH_OPACITY * (1 - t) * (1 - t);
+  }
+
   private paintRings(seg: Segment, activeIndex: number, th: RingsWorldTheme, pulse: number): void {
     for (let i = 0; i < seg.ringBundles.length; i++) {
       const b = seg.ringBundles[i];
@@ -938,6 +981,9 @@ export class RingsWorld {
       const fine = !this.lowDetail && activeIndex >= 0 && i >= activeIndex && i <= activeIndex + FINE_AHEAD;
       if (b.fine !== fine) { b.fine = fine; setFine(b.outer.geometry, fine); setFine(b.inner.geometry, fine); }
       if (b.visualState !== want) {
+        // The ring flown through is behind the camera by now: the flash is on the one it hands over to. Only a
+        // pass does it: not a level shown already cleared, nor a respawn.
+        if (want === 'passed' && b.visualState === 'active' && !this.lowDetail && i + 1 < seg.ringBundles.length) this.startFlash(seg.ringBundles[i + 1], th);
         b.visualState = want;
         if (want === 'passed') {
           b.outerMat.color.setHex(th.ringPassed);
@@ -1063,7 +1109,8 @@ export class RingsWorld {
     dtSec = 1 / 60,
     cam: RingsCamSettings = RL_CAM_DEFAULT,
     stick: { x: number; y: number } = { x: 0, y: 0 },
-  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number; building: boolean } {
+  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number; building: boolean; light: LightRig } {
+    this.now = timeSec;
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
@@ -1143,6 +1190,7 @@ export class RingsWorld {
         seg.beaconHalo.rotation.x = Math.PI * 0.35;
       }
     }
+    this.playFlash();
 
     // Rocket League-style camera: always locked directly to the car (zero position lag),
     // only smoothing horizontal swivel / beacon aim direction so the car never drifts out of frame.
@@ -1350,6 +1398,7 @@ export class RingsWorld {
       camLook: [this.camLook.x, this.camLook.y, this.camLook.z],
       fov,
       building: this.built,
+      light: this.light,
     };
   }
 

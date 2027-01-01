@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { RingsWorldTheme } from './rings-themes.ts';
+import { mixLight, type LightRig } from '../light-rig.ts';
 
 /**
  * The Gauntlet's look: four platform-game worlds, five levels each, one turning into the next.
@@ -77,6 +78,7 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       ringNext: 0xffc61a, ringNextGlow: 0xfff0a8, ringUpcoming: 0xf4f8ff, ringUpcomingEmissive: 0x4a5560,
       ringPassed: 0x4fd36a, ringPassedEmissive: 0x0d3a18, pillar: 0x9aa3ad, guideLine: 0xffffff,
       particleColor: 0xffffff, particleRise: 0.25,
+      light: { key: 0xfff6e0, keyPower: 2.2, sky: 0xcfe2ff, ground: 0x2c4a2a, fillPower: 1.5, rim: 0x9fd6ff, rimPower: 0.9 },
     },
     pieces: { top: 0x3fa9f5, side: 0xa3acb6, trim: 0xffffff, panel: 0x35506b, arrow: 0xffe066 },
     // Green pipes, glossy: a lighter collar at each end and a dark seam under it.
@@ -92,6 +94,7 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       ringNext: 0xb6ff4a, ringNextGlow: 0xeaffb0, ringUpcoming: 0xe8fff0, ringUpcomingEmissive: 0x3f5a48,
       ringPassed: 0x39c5a0, ringPassedEmissive: 0x0a3328, pillar: 0x8f8676, guideLine: 0xeaffd0,
       particleColor: 0xd8ffb0, particleRise: 0.5,
+      light: { key: 0xfff4dc, keyPower: 2.2, sky: 0xc8e6d8, ground: 0x1f3a26, fillPower: 1.5, rim: 0xbfeed6, rimPower: 0.9 },
     },
     pieces: { top: 0x2fb5a0, side: 0x9a917f, trim: 0xeafff2, panel: 0x2e4a3c, arrow: 0xd6ff7a },
     // Old stone: pale drums, darker joints and plinths, moss on one drum in three.
@@ -107,6 +110,7 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       ringNext: 0xffe14a, ringNextGlow: 0xfff6b8, ringUpcoming: 0xfff3d6, ringUpcomingEmissive: 0x5a4a2c,
       ringPassed: 0x6fd06a, ringPassedEmissive: 0x12381a, pillar: 0x8b5a2b, guideLine: 0xfff3c4,
       particleColor: 0xfff0a0, particleRise: -0.4,
+      light: { key: 0xffedc8, keyPower: 2.2, sky: 0xf2dfc0, ground: 0x2a3a1c, fillPower: 1.5, rim: 0xffd98a, rimPower: 0.9 },
     },
     pieces: { top: 0x6fbf3b, side: 0x9a6532, trim: 0xfff3c4, panel: 0x4a3420, arrow: 0xffe14a },
     // Logs: brown bark in ridges, pale cut ends, lashings of rope.
@@ -122,6 +126,7 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       ringNext: 0xfff06a, ringNextGlow: 0xfffbd0, ringUpcoming: 0xffffff, ringUpcomingEmissive: 0x6a5a78,
       ringPassed: 0x7ad8ff, ringPassedEmissive: 0x143a4c, pillar: 0xfff0d6, guideLine: 0xffffff,
       particleColor: 0xfffbd0, particleRise: 0.6,
+      light: { key: 0xfff0f6, keyPower: 2.2, sky: 0xf3d6ea, ground: 0x5a3a52, fillPower: 1.5, rim: 0xffc4e6, rimPower: 0.9 },
     },
     pieces: { top: 0x9c8cff, side: 0xfff0d6, trim: 0xffffff, panel: 0x5a4a8a, arrow: 0xfff06a },
     // A boiled sweet: red and mint with a white line between, the glossiest of the four.
@@ -170,4 +175,10 @@ export function atmosphereAt(
   out.particle.copy(a.setHex(f.particleColor)).lerp(b.setHex(t.particleColor), k);
   out.fogNear = f.fogNear + (t.fogNear - f.fogNear) * k;
   out.fogFar = f.fogFar + (t.fogFar - f.fogFar) * k;
+}
+
+/** The light at `progress` through a level, blended across a transition like the sky. Writes into `out`. */
+export function lightAt(levelNumber: number, progress: number, out: LightRig): LightRig {
+  const { from, to, k } = worldMixAt(levelNumber, progress);
+  return mixLight(from.theme.light, to.theme.light, k, out);
 }
