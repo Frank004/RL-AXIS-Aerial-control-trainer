@@ -44,7 +44,7 @@ describe('the setting', () => {
     expect(document.documentElement.dataset.controls).toBeUndefined();
     store.prefs.screenControls = true;
     syncScreenControls('drive');
-    expect(shown()).toEqual(['handbrake', 'airRoll', 'jump', 'gas']);
+    expect(shown()).toEqual(['handbrake', 'rollLeft', 'jump', 'gas', 'boost']);
     expect(document.documentElement.dataset.controls).toBe('drive');
     store.prefs.screenControls = false;
     syncScreenControls('drive');
@@ -54,7 +54,7 @@ describe('the setting', () => {
 
   it('goes away with the app', () => {
     syncScreenControls('air');
-    expect(shown()).toEqual(['airRoll']);
+    expect(shown()).toEqual(['rollLeft']);
     scope.dispose();
     expect(document.getElementById('screen-controls')).toBeNull();
     expect(document.documentElement.dataset.controls).toBeUndefined();
@@ -62,16 +62,16 @@ describe('the setting', () => {
 });
 
 describe('into the controller', () => {
-  it('feeds the stick and Air Roll the way the keyboard does, and the driving buttons in Rings', () => {
+  it('feeds the stick and Air Roll Left the way the keyboard does, and the driving buttons in Rings', () => {
     syncScreenControls('drive');
     pointer(q('.sc-zone'), 'pointerdown', 1, 100, 100);
     pointer(q('.sc-zone'), 'pointermove', 1, 100, 100 - STICK_TRAVEL);
     pointer(btn('gas'), 'pointerdown', 2);
     pointer(btn('jump'), 'pointerdown', 3);
     pointer(btn('handbrake'), 'pointerdown', 4);
-    pointer(btn('airRoll'), 'pointerdown', 5);
+    pointer(btn('rollLeft'), 'pointerdown', 5);
     const raw = controller.poll();
-    expect([raw.sx, raw.sy, raw.airRoll, raw.boost]).toEqual([0, 1, true, false]);
+    expect([raw.sx, raw.sy, raw.rollLeft, raw.airRoll, raw.boost]).toEqual([0, 1, 1, false, false]);
     expect(controller.pollRingsControls()).toEqual({ gas: 1, brake: 0, jump: true, boost: 0, handbrake: 1 });
     expect(btn('gas').classList.contains('down')).toBe(true);
     // A thumb on the controls moves no menu focus.

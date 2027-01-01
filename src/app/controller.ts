@@ -237,7 +237,7 @@ class Controller {
     // The on-screen stick takes over while a thumb has it pushed, as the keys do.
     const s = this.screen;
     if (s.x || s.y) { raw.sx = s.x; raw.sy = s.y; this.diag.rawX = s.x; this.diag.rawY = s.y; }
-    if (s.held('airRoll')) raw.airRoll = true;
+    if (s.held('rollLeft')) raw.rollLeft = 1;
     if (s.held('boost')) raw.boost = true;
     return raw;
   }
@@ -294,7 +294,7 @@ class Controller {
 
   /** Which roll actions exist for the device in use (the guide only suggests buttons the player has). */
   boundRolls() {
-    if (this.onScreenOnly()) return { left: false, right: false, mod: true }; // the only roll on screen
+    if (this.onScreenOnly()) return { left: true, right: false, mod: false }; // the only roll on screen
     const pr = store.profile;
     const usePad = this.lastDevice === 'pad' && !!this.pad();
     const has = (a: ActionId) => (usePad ? !!pr.pad[a] : !!pr.keys[a]);
