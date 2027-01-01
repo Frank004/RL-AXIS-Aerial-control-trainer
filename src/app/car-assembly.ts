@@ -26,7 +26,7 @@ function meshesOf(model: THREE.Object3D): { mesh: THREE.Mesh; matrix: THREE.Matr
 
 /**
  * Join geometries, each through its matrix. With `surface` the result
- * also carries normals, the baked occlusion (vertex colours) and texture coordinates. The cars have
+ * also carries normals, the baked occlusion (vertex colours, white for a part without) and texture coordinates. The cars have
  * no coordinates of their own: they are projected along a slanted direction few panels face, which
  * is seamless and enough for a noise texture.
  */
@@ -39,7 +39,7 @@ function join(parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[], sur
   const pos = new Float32Array(verts * 3);
   const nor = surface ? new Float32Array(verts * 3) : null;
   const uv = surface ? new Float32Array(verts * 2) : null;
-  const col = surface && parts.every((p) => p.geo.hasAttribute('color')) ? new Float32Array(verts * 3) : null;
+  const col = surface ? new Float32Array(verts * 3).fill(1) : null;
   const index = verts > 65535 ? new Uint32Array(count) : new Uint16Array(count);
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
   let at = 0, ix = 0;
@@ -57,7 +57,7 @@ function join(parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[], sur
         v.applyMatrix3(nm);
         v.normalize().toArray(nor, k * 3);
       }
-      if (col) { col[k * 3] = c.getX(i); col[k * 3 + 1] = c.getY(i); col[k * 3 + 2] = c.getZ(i); }
+      if (col && c) { col[k * 3] = c.getX(i); col[k * 3 + 1] = c.getY(i); col[k * 3 + 2] = c.getZ(i); }
     }
     if (geo.index) for (let i = 0; i < geo.index.count; i++) index[ix++] = geo.index.getX(i) + at;
     else for (let i = 0; i < p.count; i++) index[ix++] = i + at;

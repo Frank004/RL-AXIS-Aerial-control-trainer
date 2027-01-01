@@ -430,7 +430,7 @@ export class RingsWorld {
   }
 
   /**
-   * Sheds what is purely decorative: ground clutter and the jungle's ropes, the roughness map on the big surfaces and the
+   * Sheds what is purely decorative: the contact patch, ground clutter and the jungle's ropes, the roughness map on the big surfaces and the
    * extra detail of the near rings. (Scene3D stops the cast shadow at the same point.) Called when dynamic resolution has already
    * fallen to its lowest steps, so a struggling machine spends what it has on the course.
    */
@@ -1093,7 +1093,7 @@ export class RingsWorld {
   private placeContact(q: Quat, x: number, y: number, z: number, deckY: number | null): void {
     const gap = deckY === null ? Infinity : y - deckY;
     const k = 1 - (gap - FLIGHT.carRestHeight) / CONTACT_FADE;
-    this.contact.visible = gap > 0 && k > 0;
+    this.contact.visible = !this.lowDetail && gap > 0 && k > 0;
     if (!this.contact.visible || deckY === null) return;
     const nose = qRotate(q, [0, 0, 1]);
     this.contact.position.set(x, deckY + 0.07, z);
