@@ -110,7 +110,7 @@ export const GAUNTLET_WORLDS: readonly GauntletWorld[] = [
       ringNext: 0xffe14a, ringNextGlow: 0xfff6b8, ringUpcoming: 0xfff3d6, ringUpcomingEmissive: 0x5a4a2c,
       ringPassed: 0x6fd06a, ringPassedEmissive: 0x12381a, pillar: 0x8b5a2b, guideLine: 0xfff3c4,
       particleColor: 0xfff0a0, particleRise: -0.4,
-      light: { key: 0xffedc8, keyPower: 2.2, sky: 0xf2dfc0, ground: 0x2a3a1c, fillPower: 1.5, rim: 0xffd98a, rimPower: 0.9, exposure: 0.98, saturation: 0.12, contrast: 0.1, tintDark: 0xffeed8, tintBright: 0xffeccc },
+      light: { key: 0xffedc8, keyPower: 2.2, sky: 0xf2dfc0, ground: 0x2a3a1c, fillPower: 1.5, rim: 0xffd98a, rimPower: 0.9, exposure: 0.98, saturation: 0.07, contrast: 0.08, tintDark: 0xffeed8, tintBright: 0xfff4dc },
     },
     pieces: { top: 0x6fbf3b, side: 0x9a6532, trim: 0xfff3c4, panel: 0x4a3420, arrow: 0xffe14a },
     // Logs: brown bark in ridges, pale cut ends, lashings of rope.
