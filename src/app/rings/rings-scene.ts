@@ -264,8 +264,9 @@ export class RingsWorld {
   /**
    * The flash that says which ring is next: when one is passed, a thin ring opens out from the one after it and
    * fades in a third of a second. One mesh for every ring, drawn only while it plays and never in low detail.
+   * Its material is set up like the boost flame's, so the two share one shader and the flash adds none.
    */
-  private readonly flash = new THREE.Mesh(FLASH_GEOM, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  private readonly flash = new THREE.Mesh(FLASH_GEOM, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
   private flashStart = -Infinity;
   /** The clock of the frame being drawn, in seconds. */
   private now = 0;
@@ -364,6 +365,7 @@ export class RingsWorld {
     this.contact.visible = false;
     this.levelGroup.name = 'rings-levels';
     this.flash.visible = false;
+    this.flash.userData.warm = true; // its shader is made ready on the way into Rings, not at the first ring (scene.ts)
     this.flash.renderOrder = 3;
     this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact, this.flash);
     this.scene.add(this.root);

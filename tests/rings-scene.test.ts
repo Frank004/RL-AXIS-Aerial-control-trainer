@@ -512,7 +512,8 @@ describe('The flash on the next ring when one is passed', () => {
     expect(flash.scale.x).toBeCloseTo(ring.radius, 6);
     const bright = mat.opacity;
     expect(bright).toBeGreaterThan(0.5);
-    // It writes no depth and takes no fog: it is light, not a thing in the world.
+    // It writes no depth: it is light, not a thing in the world. Its shader is asked for before it first shows.
+    expect(flash.userData.warm).toBe(true);
     expect(mat.depthWrite).toBe(false);
     expect(mat.blending).toBe(THREE.AdditiveBlending);
 

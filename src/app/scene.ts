@@ -268,6 +268,7 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
+    for (const o of [this.flame, this.smoke.points, this.trail.points]) o.userData.warm = true;
     for (const side of [-1, 1]) {
       const streak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 6.5, 8), new THREE.MeshBasicMaterial({ color: 0xd8f2ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
       streak.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
@@ -564,6 +565,20 @@ export class Scene3D {
     const rest = this.restDrop[this.car] ?? 0;
     for (const p of this.wheelParts[this.car] ?? []) p.node.position.y = p.baseY + Math.max(-p.hang, -rest - s.droop[p.wheel]) + s.lift;
     this.poseLinks(this.car);
+  }
+
+  private warmed = false;
+  /**
+   * Ask for the shaders of what is hidden until something happens in a flight (the flame, the smoke, the boost's
+   * trail, the flash of a ring: whatever is marked `userData.warm`), on the first frame of Rings. Left to their
+   * first use, each holds the picture while it compiles, in the middle of a boost or at a ring.
+   */
+  private warmShaders() {
+    if (this.warmed) return;
+    this.warmed = true;
+    const hidden: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (o.userData.warm) hidden.push(o); });
+    for (const o of hidden) this.renderer.compile(o, this.cams.rings, this.scene);
   }
 
   /** Move the smoke on and puff it out under the rear tyres, where the player's car is drawn now. */
@@ -1044,6 +1059,7 @@ export class Scene3D {
       if (v.el) continue;
       v.before?.();
       if (v.cam === 'rings') {
+        this.warmShaders();
         this.smoke.setScale(h * pr * 0.5);
         this.trail.setScale(h * pr * 0.5);
         this.stepSmoke();
