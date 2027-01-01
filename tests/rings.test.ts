@@ -266,7 +266,8 @@ describe('Rings maps, courses & escalating difficulty', () => {
         expect(longestOpen, `${mapId} L${lvl.number} reversals running on an open stretch`).toBeLessThanOrEqual(1);
         // Before the curves a zigzag level reversed at every ring: 17 running in Forest, 22 in Fire.
         expect(longest, `${mapId} L${lvl.number} reversals running`).toBeLessThanOrEqual(9);
-        if (lvl.patternKind === 'zigzag') expect(longest, `${mapId} L${lvl.number} keeps a zigzag zone`).toBeGreaterThanOrEqual(2);
+        // A zone is five corners or more that each reverse the one before.
+        if (lvl.patternKind === 'zigzag') expect(longest, `${mapId} L${lvl.number} keeps a zigzag zone`).toBeGreaterThanOrEqual(4);
       }
     }
     // Beach and Ice were not asked for and keep their zigzag levels whole.
