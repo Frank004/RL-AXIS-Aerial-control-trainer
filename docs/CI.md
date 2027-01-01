@@ -27,6 +27,17 @@ Controles automáticos del repositorio, cómo ejecutarlos en local y qué depend
 - `engines.node` es `^22.18.0`. El mínimo sale de la cadena de herramientas (Vitest 5 pide `^22.12.0 || ^24 || >=26`; Vite 8 y oxlint piden `^20.19.0 || >=22.12.0`) y de que `npm run cars` y `npm run audit` ejecutan TypeScript directamente con `node`, algo que no necesita flags desde 22.18. El rango se limita a la versión mayor 22 a propósito: Vercel elige la versión de Node a partir de `engines.node`, y un rango abierto lo dejaría saltar de versión mayor sin pasar por CI.
 - Dependabot no actualiza `.nvmrc`. Subir Node es un cambio manual: `.nvmrc`, `engines` y `@types/node` en el mismo PR.
 
+### El piloto de Retro y la plataforma
+
+`tests/rings-gauntlet-pilot.test.ts` vuela cada nivel de Retro con un piloto programado y unos ajustes guardados por nivel (`tests/helpers/gauntlet-clears-N.ts`). Esos ajustes tienen que terminar el nivel **en las dos plataformas donde corren las pruebas**: un Mac (arm64) y CI (Linux x64).
+
+- **Por qué no da igual:** con el mismo Node (22.23.5, V8 12.4), `Math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log` y `pow` dan un último bit distinto entre arm64 y x64 en el 0,03 al 1,35 % de las entradas; `sqrt`, `hypot`, `x ** 2` y la aritmética coinciden. Medido el 2027-01-01: la primera llamada distinta al construir los niveles es un `Math.cos` de `LevelBuilder` (`gauntlet-builder.ts`), y en vuelo un `Math.sin` de `hazardPose` (`hazards.ts`), en el tick 4 del nivel 2. El vuelo del piloto amplifica ese bit hasta otra corrida.
+- **Qué pasó:** los ajustes se buscaban solo en un Mac y 13 de los 20 no terminaban en CI. De los ajustes que terminan un nivel en el Mac, entre 1 de 32 (nivel 8) y 28 de 50 (nivel 3) terminan también en Linux x64.
+- **Cómo se buscan ahora:** `scripts/gauntlet-platforms.ts` (`find` en una plataforma, `replay` en la otra, `margin` para elegir); su cabecera trae la orden de Docker para la parte de Linux x64 en un Mac. El contenedor `linux/amd64` reproduce CI: mismos niveles, mismos porcentajes y mismos motivos.
+- **Margen:** es poco. Con la salida del carro movida 1e-9, los ajustes guardados terminan entre 0 y 7 de 20 veces (nivel 3: 11 a 13); los de los niveles 8, 15 y 16 no terminan ninguna en al menos una plataforma. Un cambio de física, de niveles o de versión de Node puede dejarlos sin servir otra vez: tras cada uno, repetir la prueba en las dos plataformas antes de fusionar.
+- **Lo que no se hizo:** no se tocó la física ni los niveles, ni se aflojó la prueba. Dar a la simulación las mismas funciones matemáticas en toda plataforma, o un piloto menos sensible, quitaría el problema de raíz; son decisiones del propietario.
+- **Pendiente (anotado el 2027-01-01, sin fecha):** decidir si se quita el problema de raíz y por cuál de las dos vías; y una búsqueda más larga de ajustes con margen para los niveles 8, 15 y 16. La búsqueda carga mucho la máquina: se corre cuando el propietario la pida.
+
 ### TypeScript
 
 `npm run typecheck` comprueba dos proyectos:
@@ -105,49 +116,22 @@ Dependabot (`github-actions`, semanal) propone las actualizaciones de estos SHA.
 
 Anotados el 2027-01-01 sobre `7c3b1b2` ([ejecución 53106572106](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53106572106)). Ya estaban antes de los PR #11, #12 y del arreglo del escenario de Endless. Quien corrija uno, que borre su apartado.
 
-### 1. El piloto de Retro no termina 13 niveles en CI — sin asignar
+Corregidos el 2027-01-01 y borrados de aquí: el piloto de Retro en Linux x64 (ver [El piloto de Retro y la plataforma](#el-piloto-de-retro-y-la-plataforma)) y `tests/puffs.test.ts`, que repartía sus partículas con `Math.random()` y fallaba por azar 6 de cada 100 veces (la prueba fija ahora el azar).
 
-`tests/rings-gauntlet-pilot.test.ts`, job `Typecheck, lint, test, build`. Es el que mantiene ese job en rojo.
-
-- Falla en CI (Linux x64, Node 22.23.5) y pasa en un Mac con Apple M5 Pro (arm64, mismo Node): 21 de 21.
-- No es intermitente: fallan los mismos 13 niveles en `main` y en los PR #11 y #12.
-
-| Nivel | Dónde se detiene | Motivo |
-| --- | --- | --- |
-| 2 Rise and Fall | 69 % | `miss_wall` |
-| 3 Launch and Catch | 97 % | `miss_wall` |
-| 4 Horseshoe | 66 % | `miss_wall` |
-| 5 Left and Right | 36 % | `miss_wall` |
-| 8 Under the Arch | 59 % | `miss_wall` |
-| 9 Long Climb | 87 % | `miss_wall` |
-| 10 Tunnel | 92 % | `oob` |
-| 12 Wall to Roof | 75 % | `miss_wall` |
-| 15 Column | 86 % | `oob` |
-| 16 Blockers | 50 % | `miss_wall` |
-| 18 Needle | 96 % | `miss_wall` |
-| 19 Clockwork | 81 % | `oob` |
-| 20 Gauntlet | 87 % | `oob` |
-
-**Hipótesis, sin comprobar:** el último decimal de alguna operación (`Math.sin`, `Math.pow`…) difiere entre arm64 y x64, y el piloto, cuyos ajustes están buscados al límite, amplifica esa diferencia hasta salirse de la línea.
-
-**Por dónde empezar:**
-
-1. Reproducirlo en Linux x64 (contenedor `linux/amd64` o un runner) y comparar tick a tick con el Mac el nivel 5, que es el que antes se desvía. Buscar el primer valor distinto.
-2. Si se confirma, buscar con `scripts/gauntlet-sweep.ts` ajustes que terminen el nivel en las dos plataformas y con margen, no solo en una. Van en `tests/helpers/gauntlet-clears-N.ts`.
-3. No aflojar la prueba, no saltarla en CI y no tocar la física ni los niveles solo para que pase. Si ningún ajuste termina un nivel, el hallazgo es del nivel.
-
-**Terminado cuando:** los 21 casos pasan en CI y en un Mac arm64, tres ejecuciones seguidas.
-
-### 2. `tests/puffs.test.ts` falla a veces — sin asignar
-
-«lays the trail along the way the car came, so a fast car leaves a line and not beads»: `expected 0 to be greater than 0` (línea 44). Falló en `main` y pasó en los PR #11 y #12 sin que nadie tocara ese código. Causa probable: `Puffs` reparte las partículas del tramo con `Math.random()` (`src/app/puffs.ts:144`), y a veces ninguna cae donde la prueba mira. Fijar el azar en la prueba, no bajar lo que exige. Terminado cuando pase 200 veces seguidas.
-
-### 3. Pruebas de WebKit que fallan una vez y pasan al reintentar — sin asignar
+### 1. Pruebas de WebKit que fallan una vez y pasan al reintentar — causa sin probar
 
 - `navigation.spec.ts:46`: no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en el PR #13; en el PR #11 también falló esta prueba.
 - `small-screens.spec.ts:160` y `:309`: un `click` se queda esperando hasta agotar el minuto. La primera suele tardar menos de 20 s, así que no es solo lentitud.
+- En `b385df1` ([ejecución 53129637661](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53129637661)) `small-screens.spec.ts:309` a 667x375 falló las dos veces, el intento y el reintento, y dejó el job en rojo. En un Mac, sobre ese mismo commit, pasó 9 de 9.
+- Del mismo tipo, vistas una vez cada una: `headers-flows.spec.ts:207` (Credits, 13,9 s) y `small-screens.spec.ts:68` (13,3 s).
 
-Causa desconocida. Empezar por la traza (`trace: 'retain-on-failure'`) de una ejecución fallida: qué tapa el botón o qué pantalla hay abierta. No subir el límite para esconderlas.
+**Lo que se sabe (2027-01-01):**
+
+- Las tres fallan igual: el primer clic tras abrir la app, sobre Settings o Credits del menú principal, termina sin error y el overlay no se abre. Lo que agota el tiempo es el paso siguiente, que espera algo dentro del overlay.
+- No había trazas: la acción de subida dejaba fuera `tests/.artifacts/` por empezar con punto («No files were found with the provided path» en todos los jobs). Corregido con `include-hidden-files: true`; desde ese cambio cada fallo deja su traza en el artefacto `playwright-report-webkit`.
+- Candidata, sin probar: el clic cae durante la entrada del menú (`.enter.intro`, 1,8 s). En ese tiempo Settings sube 28 px (mide 48; 36 en 667x375) y Credits 14 px (mide 21). Apretar donde está el botón al aparecer y soltar con el menú ya quieto no abre nada (comprobado en WebKit). Con el `click()` de Playwright no se reprodujo en un Mac: 0 perdidos de 520 (160 tal cual y 360 con cuadros de 60 a 200 ms).
+
+**Siguiente paso:** con la traza del próximo fallo, mirar dónde cayó el clic y qué había debajo. Si es la entrada del menú, esperar a que termine antes del primer clic (`#menu` sin la clase `enter`) o decidir si la app debe contar ese clic. No subir el límite para esconderlas.
 
 ### Con arreglo en curso
 

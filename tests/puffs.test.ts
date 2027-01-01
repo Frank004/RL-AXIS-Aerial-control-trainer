@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOOST_TRAIL, LAND_DUST, Puffs, TYRE_SMOKE } from '../src/app/puffs.ts';
 
 const alive = (p: Puffs): number[] => {
@@ -8,6 +8,18 @@ const alive = (p: Puffs): number[] => {
   return out;
 };
 const xOf = (p: Puffs, i: number) => p.points.geometry.getAttribute('position').getX(i);
+
+// A puff is put down, thrown and timed with Math.random. Every test here is given the same run of
+// numbers, so that what it looks for is there or not by the code and never by the draw: with three
+// puffs in a frame, about one run in sixteen had none part of the way along the trail.
+beforeEach(() => {
+  let seed = 0x9e3779b9;
+  vi.spyOn(Math, 'random').mockImplementation(() => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
+});
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Puffs the car leaves behind', () => {
   it('keeps the tyre smoke as it was: grey, a veil over the picture, rising and growing', () => {

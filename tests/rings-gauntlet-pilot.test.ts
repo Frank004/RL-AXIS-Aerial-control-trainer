@@ -17,6 +17,12 @@ import { PILOT_MAX_SEC, runPilot, type PilotTuning } from './helpers/gauntlet-pi
  * and paste the line it prints for the level into its world's file (tests/helpers/gauntlet-clears-N.ts).
  * A level that no settings clear is a finding about
  * the level, not something to hide by loosening this test.
+ *
+ * The settings kept must clear the level on every platform the tests run on: a Mac (arm64) and CI
+ * (Linux x64). `Math.sin` and its like differ in the last bit between Node's builds for the two,
+ * and the pilot's flying turns that into another run, so settings found on one do not, as a rule,
+ * clear on the other: replay them there with scripts/gauntlet-platforms.ts before pasting them
+ * (docs/CI.md, «El piloto de Retro y la plataforma»).
  */
 const CLEARS: readonly PilotTuning[] = [...CLEARS_1, ...CLEARS_2, ...CLEARS_3, ...CLEARS_4];
 
