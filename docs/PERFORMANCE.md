@@ -535,3 +535,16 @@ Regla: lo que está en la imagen se dibuja. Nada aparece ni desaparece a la vist
 - **El terreno de cada nivel se cierra solo,** bajando hasta el suelo en todos sus bordes, y deja paso a los otros niveles que cruzan la misma zona.
 
 Coste en Chromium con GPU (M5 Pro), Beach, niveles 1 a 6: frame de 0,7 ms de media y 1,2 ms en el p99, ninguno por encima de 16,7 ms. Las llamadas de dibujo de Beach suben de unas 76 a unas 89–109 según el tramo, y hay más geometría en memoria por los niveles que se conservan. No se ha medido en un móvil.
+
+### Lo que no se ve no se dibuja (rama `perf/endless-hidden-parts`, 2027-01-01)
+
+Al conservar más niveles en la escena se dibujaban piezas que las filas del fondo ya tapaban. Ahora se dejan fuera de cada frame, sin retirarlas de la escena. En bajo detalle, y solo en los mapas generados, basta con que la niebla se haya cerrado delante. Comparadas cientos de imágenes con y sin esas piezas en Beach, Ice, Fire, Jungle y Retro: sin diferencias.
+
+Beach, primer tramo, WebGL por software, mediana de tres corridas intercaladas, con el equipo ocupado en otras tareas (cifras orientativas):
+
+| | Antes del escenario continuo | v0.4.5 | Esta rama |
+| --- | --- | --- | --- |
+| Dibujo por frame | 35,7 ms | 42,6 ms | 40,5 ms |
+| Llamadas de dibujo | 49 | 83 | 70 |
+
+Lo que falta por recuperar es sobre todo el nivel siguiente, que ahora se ve desde lejos a propósito. El suelo es lo más caro que queda (unos 8 ms por software), pero abaratarlo cambia su aspecto. No se ha medido con GPU ni en un móvil.
