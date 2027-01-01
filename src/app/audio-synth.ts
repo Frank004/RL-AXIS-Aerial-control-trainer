@@ -6,7 +6,6 @@
  *  - `land`: heavy chassis/tire touchdown impact + secondary suspension rebound settle
  *  - `bounce`: tactile rubbery ball/impact bounce
  *  - `createDriveVoice`: continuous RC-buggy engine + tire roll reactive to ground speed & throttle
- *  - `createAmbientBed`: quiet background air for a Rings map, filtered noise that slowly breathes
  *  - `createOutputBus`: the one limited output every voice connects to
  *
  * Original synthesis inspired by Rocket League's tactile RC-car feel (no external audio assets needed).
@@ -30,51 +29,6 @@ export interface DriveVoice {
   update(state: DriveAudioState | null): void;
   stop(immediate?: boolean): void;
 }
-
-/** One ambient bed per Rings map. The ids match `RingsMapId`, which lives in the lazy Rings chunk. */
-export type AmbientId = 'beach' | 'ice' | 'forest' | 'fire' | 'caves' | 'jungle' | 'gauntlet';
-
-export interface AmbientSpec {
-  filter: BiquadFilterType;
-  freqHz: number;
-  /** In Web Audio a low-pass Q is resonance in dB (0 adds nothing); a band-pass Q narrows the band. */
-  q: number;
-  /** What the noise is multiplied by, before its filter; never above `AMBIENT_MAX_GAIN`. */
-  level: number;
-  /** How far the slow swell dips below the peak, as a fraction of it in [0, 1]. */
-  swell: number;
-  lfoHz: number;
-  /** How far the same swell moves the filter frequency, each way. */
-  sweepHz: number;
-}
-
-/**
- * The most a bed's gain may be. The gain is what the noise is multiplied by before its filter, and a
- * filter keeps only a small part of the noise: each `level` below is set so that its bed comes out at
- * about -40 dBFS RMS, some 14 dB under the boost loop (measured in an offline render, not by ear).
- */
-export const AMBIENT_MAX_GAIN = 0.2;
-export const AMBIENT_FADE_IN_SEC = 0.8;
-export const AMBIENT_FADE_OUT_SEC = 0.6;
-/** The beds loop a longer stretch of noise than the cues do: a one-second loop under a slow swell can be heard coming round. */
-export const AMBIENT_NOISE_SEC = 4;
-
-export const AMBIENT_CONFIG: Readonly<Record<AmbientId, AmbientSpec>> = {
-  /** Slow sea wash. */
-  beach: { filter: 'lowpass', freqHz: 700, q: 0, level: 0.1, swell: 0.6, lfoHz: 0.11, sweepHz: 180 },
-  /** Thin high wind. */
-  ice: { filter: 'bandpass', freqHz: 2200, q: 6, level: 0.133, swell: 0.4, lfoHz: 0.17, sweepHz: 400 },
-  /** Soft mid wind. */
-  forest: { filter: 'bandpass', freqHz: 850, q: 1.2, level: 0.094, swell: 0.35, lfoHz: 0.13, sweepHz: 180 },
-  /** Low rumble. */
-  fire: { filter: 'lowpass', freqHz: 160, q: 0, level: 0.183, swell: 0.3, lfoHz: 0.23, sweepHz: 35 },
-  /** Dark low drone of air. */
-  caves: { filter: 'lowpass', freqHz: 250, q: 0, level: 0.141, swell: 0.3, lfoHz: 0.05, sweepHz: 50 },
-  /** Soft humid air. */
-  jungle: { filter: 'bandpass', freqHz: 1300, q: 1, level: 0.068, swell: 0.25, lfoHz: 0.19, sweepHz: 250 },
-  /** Light faint breeze. */
-  gauntlet: { filter: 'bandpass', freqHz: 1000, q: 1.4, level: 0.093, swell: 0.35, lfoHz: 0.15, sweepHz: 200 },
-};
 
 /**
  * The output stage. A limiter only: below its threshold it leaves every voice at the level it had. The
@@ -283,100 +237,6 @@ export function createOutputBus(ctx: AudioContext): OutputBus {
   return {
     input,
     dispose: () => { safeDisconnect(input); safeDisconnect(limiter); safeDisconnect(trim); },
-  };
-}
-
-export interface AmbientBed {
-  /** Fade out and release, or release at once. */
-  stop(immediate?: boolean): void;
-}
-
-/**
- * The looping noise through one filter, a swell gain that a slow oscillator moves between
- * `1 - swell` and 1, and a fade gain that holds the level. `onReleased` runs once its nodes are gone.
- */
-export function createAmbientBed(
-  ctx: AudioContext,
-  noiseBuf: AudioBuffer | null,
-  out: AudioNode,
-  id: AmbientId,
-  onReleased: () => void,
-): AmbientBed | null {
-  if (!noiseBuf || typeof ctx.createBufferSource !== 'function' || typeof ctx.createBiquadFilter !== 'function') return null;
-  const spec = AMBIENT_CONFIG[id];
-  const t0 = ctx.currentTime;
-
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuf;
-  src.loop = true;
-  const filter = ctx.createBiquadFilter();
-  filter.type = spec.filter;
-  filter.Q.value = spec.q;
-  filter.frequency.setValueAtTime(spec.freqHz, t0);
-  const swell = ctx.createGain();
-  swell.gain.value = 1 - spec.swell / 2;
-  const level = Math.min(AMBIENT_MAX_GAIN, spec.level);
-  const fade = ctx.createGain();
-  fade.gain.setValueAtTime(0.0001, t0);
-  fade.gain.linearRampToValueAtTime(level, t0 + AMBIENT_FADE_IN_SEC);
-
-  src.connect(filter);
-  filter.connect(swell);
-  swell.connect(fade);
-  fade.connect(out);
-
-  const nodes: AudioNode[] = [src, filter, swell, fade];
-  let lfo: OscillatorNode | null = null;
-  if (typeof ctx.createOscillator === 'function') {
-    lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(spec.lfoHz, t0);
-    const depth = ctx.createGain();
-    depth.gain.value = spec.swell / 2;
-    const sweep = ctx.createGain();
-    sweep.gain.value = spec.sweepHz;
-    lfo.connect(depth);
-    depth.connect(swell.gain);
-    lfo.connect(sweep);
-    sweep.connect(filter.frequency);
-    nodes.push(lfo, depth, sweep);
-    lfo.start(t0);
-  }
-  src.start(t0);
-
-  let stopping = false;
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    for (const node of nodes) safeDisconnect(node);
-    onReleased();
-  };
-  const stopNow = () => {
-    safeStop(src);
-    if (lfo) safeStop(lfo);
-    release();
-  };
-
-  return {
-    stop(immediate = false) {
-      if (immediate) { stopNow(); return; }
-      if (stopping) return;
-      stopping = true;
-      const now = ctx.currentTime;
-      const end = now + AMBIENT_FADE_OUT_SEC;
-      try {
-        fade.gain.cancelScheduledValues(now);
-        // Not every browser reads an automated value back, and the untouched default of a gain is 1.
-        fade.gain.setValueAtTime(Math.min(level, Math.max(0.0001, fade.gain.value)), now);
-        fade.gain.linearRampToValueAtTime(0.0001, end);
-        src.onended = release;
-        src.stop(end + 0.015);
-        if (lfo) lfo.stop(end + 0.015);
-      } catch {
-        stopNow();
-      }
-    },
   };
 }
 

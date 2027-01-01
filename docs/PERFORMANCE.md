@@ -404,7 +404,7 @@ En un equipo con gráfica rápida un frame cuesta unos 2 ms y el reloj del naveg
 
 ## Pasada de look (rama `feat/look-pass`, 2026-12-31)
 
-Luz propia por mapa, un destello en el aro siguiente, una estela en el boost y, en el audio, una salida única con limitador y un ambiente por mapa. La condición es la misma que en la mejora gráfica: no perder rendimiento frente a `main` (`f8256b3`). Sigue sin haber post-procesado.
+Luz propia por mapa, un destello en el aro siguiente, una estela en el boost y, en el audio, una salida única con limitador. (El ambiente por mapa que traía se quitó el 2027-01-01: era ruido filtrado y sonaba como tal.) La condición es la misma que en la mejora gráfica: no perder rendimiento frente a `main` (`f8256b3`). Sigue sin haber post-procesado.
 
 | Cambio | Cómo se hace | Coste por frame |
 | --- | --- | --- |
@@ -412,7 +412,6 @@ Luz propia por mapa, un destello en el aro siguiente, una estela en el boost y, 
 | Destello del aro siguiente | Una malla compartida por todos los aros, visible un tercio de segundo tras pasar uno. Su material es igual que el de la llama del boost, así que usan el mismo shader | Una llamada de dibujo mientras dura |
 | Estela del boost | Los mismos puntos que el humo de las ruedas (`puffs.ts`), con otro aspecto; solo en Rings | Una llamada de dibujo y hasta 96 puntos mientras se usa el boost |
 | Salida de audio con limitador | Todas las voces pasan por un nodo; el limitador actúa por encima de un pico de 0,89 | Nada en el render |
-| Ambiente por mapa | Ruido filtrado con una oscilación lenta, a unos −40 dBFS RMS | Nada en el render |
 
 El destello y la estela se apagan en bajo detalle. En la sala del simulador (menú, rondas, práctica y revisión) la luz es la de antes (`ROOM_LIGHT`) y no hay estela: ahí el coche vuela en el sitio.
 

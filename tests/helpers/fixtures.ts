@@ -48,6 +48,26 @@ async function describe(m: ConsoleMessage): Promise<string> {
   return m.text();
 }
 
+/**
+ * Keeps the suite silent in every browser: what the game sends to the speakers goes through a gain of nothing. The
+ * game itself runs as always, its sounds loaded, mixed and played. (Only headless Chromium is muted by Playwright.)
+ */
+const SILENCE_INIT_SCRIPT = `(() => {
+  const connect = AudioNode.prototype.connect, sinks = new WeakMap();
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (!(to instanceof AudioDestinationNode)) return connect.call(this, to, ...rest);
+    let sink = sinks.get(to);
+    if (!sink) {
+      sink = to.context.createGain();
+      sink.gain.value = 0;
+      connect.call(sink, to);
+      sinks.set(to, sink);
+    }
+    connect.call(this, sink);
+    return to;
+  };
+})();`;
+
 export const test = base.extend<{ guard: ConsoleGuard; pad: FakePad }>({
   guard: [async ({ page }, use) => {
     const guard = new ConsoleGuard(page);
@@ -62,6 +82,7 @@ export const test = base.extend<{ guard: ConsoleGuard; pad: FakePad }>({
    * the suite is otherwise picked up by the app (seen with Firefox) and changes what it shows.
    */
   pad: [async ({ page }, use) => {
+    await page.addInitScript(SILENCE_INIT_SCRIPT);
     await page.addInitScript(GAMEPAD_INIT_SCRIPT);
     await use(new FakePad(page));
   }, { auto: true }],

@@ -8,7 +8,6 @@
  * Synthesized car cues (delegated to `audio-synth.ts`):
  *  - `playCarAction`: jump, double jump, flip/dodge, and platform landing impacts.
  *  - `setDrive`: continuous RC-buggy engine + tire roll reactive to ground speed and throttle.
- *  - `setAmbient`: quiet background air of the Rings map in play.
  *
  * Every voice goes through one output bus with a limiter, so that cues playing together do not clip.
  *
@@ -16,21 +15,17 @@
  * fails, and every pending request or audio node is released on `dispose`.
  */
 import {
-  AMBIENT_NOISE_SEC,
-  createAmbientBed,
   createDriveVoice,
   createNoiseBuffer,
   createOutputBus,
   playCarAction as synthCarAction,
-  type AmbientBed,
-  type AmbientId,
   type CarSoundAction,
   type DriveAudioState,
   type DriveVoice,
   type OutputBus,
 } from './audio-synth.ts';
 
-export type { AmbientId, CarSoundAction, DriveAudioState } from './audio-synth.ts';
+export type { CarSoundAction, DriveAudioState } from './audio-synth.ts';
 
 export const SOUND_FILES = {
   boost: 'Rocket Launch.mp3',
@@ -75,11 +70,6 @@ export interface AudioApi {
   setBoost(active: boolean): void;
   /** Continuous platform driving engine + tire roll; pass null when airborne, stopped, or paused. */
   setDrive(state: DriveAudioState | null): void;
-  /**
-   * Background air of a Rings map: fades in, crossfades on a change and fades out on null. Safe to call
-   * every frame. It waits for `unlock`, so it never makes an audio context before the player has clicked or pressed a key.
-   */
-  setAmbient(id: AmbientId | null): void;
   /** One-shot car mechanical cue (jump, double jump, flip/dodge, or platform landing). */
   playCarAction(action: CarSoundAction): void;
   /** One-shot metallic impact when colliding with a ring rim in Rings mode. */
@@ -213,7 +203,6 @@ export function createNoopAudio(): AudioApi {
     unlock() {},
     setBoost() {},
     setDrive() {},
-    setAmbient() {},
     playCarAction() {},
     playRingHit() {},
     dispose() {},
@@ -229,14 +218,8 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
 
   let ctx: AudioContext | null = null;
   let noiseBuf: AudioBuffer | null = null;
-  /** The longer noise the beds loop, made when the first bed starts. */
-  let ambientNoise: AudioBuffer | null = null;
   let driveVoice: DriveVoice | null = null;
   let bus: OutputBus | null = null;
-  let unlocked = false;
-  let ambient: { id: AmbientId; bed: AmbientBed } | null = null;
-  /** Every bed that still holds nodes, the ones fading out included. */
-  const beds = new Set<AmbientBed>();
   let contextUnavailable = false;
   let enabled = true;
   let disposed = false;
@@ -299,11 +282,6 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
 
     loading[id] = task;
     return task;
-  }
-
-  function stopAmbient(): void {
-    ambient?.bed.stop(false);
-    ambient = null;
   }
 
   function startBoostVoice(audioCtx: AudioContext, buf: AudioBuffer): void {
@@ -416,7 +394,6 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
         boostWanted = false;
         stopBoostVoice(false);
         driveVoice?.stop(false);
-        stopAmbient();
       }
     },
 
@@ -424,7 +401,6 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       if (disposed || !enabled) return;
       const audioCtx = ensureContext();
       if (!audioCtx) return;
-      unlocked = true;
       void loadBuffer('boost');
       void loadBuffer('ringHit');
     },
@@ -467,23 +443,6 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       driveVoice.update(state);
     },
 
-    setAmbient(id) {
-      if (disposed) return;
-      const want = enabled && unlocked ? id : null;
-      if (want === (ambient?.id ?? null)) return;
-      stopAmbient();
-      if (!want) return;
-      const audioCtx = ensureContext();
-      if (!audioCtx || !bus) return;
-      ambientNoise ??= createNoiseBuffer(audioCtx, AMBIENT_NOISE_SEC);
-      const bed: AmbientBed | null = createAmbientBed(audioCtx, ambientNoise, bus.input, want, () => {
-        if (bed) beds.delete(bed);
-      });
-      if (!bed) return;
-      beds.add(bed);
-      ambient = { id: want, bed };
-    },
-
     playCarAction(action) {
       if (disposed || !enabled) return;
       const audioCtx = ensureContext();
@@ -517,12 +476,9 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       stopBoostVoice(true);
       driveVoice?.stop(true);
       driveVoice = null;
-      ambient = null;
-      for (const bed of beds) bed.stop(true);
       bus?.dispose();
       bus = null;
       noiseBuf = null;
-      ambientNoise = null;
       const audioCtx = ctx;
       ctx = null;
       if (audioCtx && audioCtx.state !== 'closed') {
