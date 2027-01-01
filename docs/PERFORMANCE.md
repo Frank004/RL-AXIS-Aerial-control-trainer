@@ -524,3 +524,14 @@ Primeros segundos frente a `main` (`1280831`), builds de producción intercalada
 | Frames de Rings en 2,5 s | 10 | 20 | 147 | 146 |
 
 No se ha medido en una gráfica integrada ni en un móvil.
+
+## Escenario continuo en Endless (rama `fix/endless-scenery`, 2027-01-01)
+
+Regla: lo que está en la imagen se dibuja. Nada aparece ni desaparece a la vista. Está en `src/app/rings/rings-stream.ts`.
+
+- **El tramo anterior se queda entero** mientras se recorre el actual; los más viejos se retiran por partes.
+- **Cada parte entra o sale** solo fuera de cámara o detrás de la niebla. La niebla se mide en profundidad, así que cierra más tarde a los lados de la imagen: por eso no basta la distancia.
+- **Liberar un nivel y construir otro** nunca caen en el mismo frame.
+- **El terreno de cada nivel se cierra solo,** bajando hasta el suelo en todos sus bordes, y deja paso a los otros niveles que cruzan la misma zona.
+
+Coste en Chromium con GPU (M5 Pro), Beach, niveles 1 a 6: frame de 0,7 ms de media y 1,2 ms en el p99, ninguno por encima de 16,7 ms. Las llamadas de dibujo de Beach suben de unas 76 a unas 89–109 según el tramo, y hay más geometría en memoria por los niveles que se conservan. No se ha medido en un móvil.

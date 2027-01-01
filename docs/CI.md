@@ -101,6 +101,60 @@ Analiza `javascript-typescript` con `build-mode: none`. Es el único job con un 
 
 Dependabot (`github-actions`, semanal) propone las actualizaciones de estos SHA. Al revisarlas, comprobar que el SHA corresponde al tag indicado.
 
+## Fallos conocidos en `main`
+
+Anotados el 2027-01-01 sobre `7c3b1b2` ([ejecución 53106572106](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53106572106)). Ya estaban antes de los PR #11, #12 y del arreglo del escenario de Endless. Quien corrija uno, que borre su apartado.
+
+### 1. El piloto de Retro no termina 13 niveles en CI — sin asignar
+
+`tests/rings-gauntlet-pilot.test.ts`, job `Typecheck, lint, test, build`. Es el que mantiene ese job en rojo.
+
+- Falla en CI (Linux x64, Node 22.23.5) y pasa en un Mac con Apple M5 Pro (arm64, mismo Node): 21 de 21.
+- No es intermitente: fallan los mismos 13 niveles en `main` y en los PR #11 y #12.
+
+| Nivel | Dónde se detiene | Motivo |
+| --- | --- | --- |
+| 2 Rise and Fall | 69 % | `miss_wall` |
+| 3 Launch and Catch | 97 % | `miss_wall` |
+| 4 Horseshoe | 66 % | `miss_wall` |
+| 5 Left and Right | 36 % | `miss_wall` |
+| 8 Under the Arch | 59 % | `miss_wall` |
+| 9 Long Climb | 87 % | `miss_wall` |
+| 10 Tunnel | 92 % | `oob` |
+| 12 Wall to Roof | 75 % | `miss_wall` |
+| 15 Column | 86 % | `oob` |
+| 16 Blockers | 50 % | `miss_wall` |
+| 18 Needle | 96 % | `miss_wall` |
+| 19 Clockwork | 81 % | `oob` |
+| 20 Gauntlet | 87 % | `oob` |
+
+**Hipótesis, sin comprobar:** el último decimal de alguna operación (`Math.sin`, `Math.pow`…) difiere entre arm64 y x64, y el piloto, cuyos ajustes están buscados al límite, amplifica esa diferencia hasta salirse de la línea.
+
+**Por dónde empezar:**
+
+1. Reproducirlo en Linux x64 (contenedor `linux/amd64` o un runner) y comparar tick a tick con el Mac el nivel 5, que es el que antes se desvía. Buscar el primer valor distinto.
+2. Si se confirma, buscar con `scripts/gauntlet-sweep.ts` ajustes que terminen el nivel en las dos plataformas y con margen, no solo en una. Van en `tests/helpers/gauntlet-clears-N.ts`.
+3. No aflojar la prueba, no saltarla en CI y no tocar la física ni los niveles solo para que pase. Si ningún ajuste termina un nivel, el hallazgo es del nivel.
+
+**Terminado cuando:** los 21 casos pasan en CI y en un Mac arm64, tres ejecuciones seguidas.
+
+### 2. `tests/puffs.test.ts` falla a veces — sin asignar
+
+«lays the trail along the way the car came, so a fast car leaves a line and not beads»: `expected 0 to be greater than 0` (línea 44). Falló en `main` y pasó en los PR #11 y #12 sin que nadie tocara ese código. Causa probable: `Puffs` reparte las partículas del tramo con `Math.random()` (`src/app/puffs.ts:144`), y a veces ninguna cae donde la prueba mira. Fijar el azar en la prueba, no bajar lo que exige. Terminado cuando pase 200 veces seguidas.
+
+### 3. Pruebas de WebKit que fallan una vez y pasan al reintentar — sin asignar
+
+- `navigation.spec.ts:46`: no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en el PR #13; en el PR #11 también falló esta prueba.
+- `small-screens.spec.ts:160` y `:309`: un `click` se queda esperando hasta agotar el minuto. La primera suele tardar menos de 20 s, así que no es solo lentitud.
+
+Causa desconocida. Empezar por la traza (`trace: 'retain-on-failure'`) de una ejecución fallida: qué tapa el botón o qué pantalla hay abierta. No subir el límite para esconderlas.
+
+### Con arreglo en curso
+
+- **Pruebas de WebKit que tardan casi lo mismo que su límite**: `rings.spec.ts:99`, `small-screens.spec.ts:367` y `:389` rondan de 45 a 60 s en el runner cuando pasan, con un límite de 60. En el PR #11 el runner iba un 29 % más lento (mediana de 107 pruebas) y cayeron las tres. La rama `fix/endless-scenery` sube el límite a 120 s solo en CI. Si alguna agota también ese margen, ya no es lentitud: hay que investigarla.
+- **Dos avisos altos de `ws`** (`GHSA-25qv-j4h4-x525`, `GHSA-8862-65x6-997w`), job `Dependency audit`: los corrige el PR #11.
+- **`tests/rings-scene.test.ts`, «gives the making of the next level a few milliseconds of each frame…»**: agotaba los 5 s en el runner. La rama `fix/endless-scenery` le da 30 s.
+
 ## Activación externa
 
 Nada de esto queda activo por añadir los archivos. Lo configura el propietario en GitHub:

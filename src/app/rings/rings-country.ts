@@ -4,7 +4,7 @@ import { mix, rgb, type RGB, type V3 } from './rings-props.ts';
 import { Form, darken, formMaterial, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, type ChunkLook } from './gauntlet-meadow.ts';
 import type { WoodsLook } from './gauntlet-grove.ts';
-import { farModel, farPalm, farPine, farRound, landSlices, wayOf, type Beside, type LandLook } from './gauntlet-land.ts';
+import { farModel, farPalm, farPine, farRound, landSlices, wayOf, type Beside, type LandLook, type Block } from './gauntlet-land.ts';
 import { drain, type Slices } from './rings-steps.ts';
 
 /**
@@ -22,6 +22,8 @@ export const COUNTRY_GROWTH = 'ground-clutter';
 
 /** How far scenery's own footprint is kept free of land, on top of its size (u). */
 const HOLLOW = { prop: 22, pad: 46, spire: 26 };
+/** The way kept open for a level that passes: its half width, how often along it, and how far over the land it has to be to need none, for what grows there (u). */
+const PASS = { r: 70, step: 40, over: 40 };
 
 const ground = (top: number, hi: number, lo: number, side: number, hem: number): ChunkLook => ({
   top: rgb(top), topHi: rgb(hi), topLo: rgb(lo), side: rgb(side), hem: rgb(hem),
@@ -105,7 +107,7 @@ const few = (often: THREE.BufferGeometry[], seldom: THREE.BufferGeometry): THREE
 
 /** A map's land: what it is made of, how it lies, and what grows on it. Its lie is sized to the map's fog. */
 function countryOf(map: GeneratedMap): LandLook {
-  const lie = { near: 165, wander: 70, width: 300, rise: 100, bank: 10 };
+  const lie = { near: 165, wander: 70, width: 300, rise: 100, bank: 10, closed: true };
   switch (map) {
     case 'beach': {
       const w = woods(0x9a6b42, 0x6e4a2c, 0x35a85a, 0x6fdc78, 0x1f8a4c);
@@ -173,12 +175,27 @@ export function* countrySlices(level: RingsLevel, target: THREE.Group, beside: B
   for (const r of level.rings) { x0 = Math.min(x0, r.center[0]); x1 = Math.max(x1, r.center[0]); z0 = Math.min(z0, r.center[2]); z1 = Math.max(z1, r.center[2]); }
   const reach = look.near + look.wander + look.width + 200;
   const within = (x: number, z: number): boolean => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
-  const blocks: { x: number; z: number; r: number }[] = [];
+  const blocks: Block[] = [];
   for (const l of [level, way.before, way.after]) {
     if (!l) continue;
     for (const p of l.platforms) if (within(p.center[0], p.center[2])) blocks.push({ x: p.center[0], z: p.center[2], r: Math.hypot(p.halfWidth, p.halfLength) + HOLLOW.pad });
     for (const p of l.props) if (!p.hanging && within(p.pos[0], p.pos[2])) blocks.push({ x: p.pos[0], z: p.pos[2], r: p.radius + HOLLOW.prop });
     for (const o of l.obstacles) if (!o.hanging && within(o.base[0], o.base[2])) blocks.push({ x: o.base[0], z: o.base[2], r: o.baseRadius + HOLLOW.spire });
+  }
+
+  // A map's levels pass over and beside one another. Where one that may be flown with this land in the scene comes
+  // low enough to meet it, the land opens for it.
+  const top = RING_GEOM.waterY + look.bank + look.rise * 1.7 + PASS.over;
+  for (const l of beside?.others ?? []) {
+    let from: readonly number[] = l.startPlatform.center;
+    for (const to of [...l.rings.map((r) => r.center), l.endPlatform.center]) {
+      const n = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[2] - from[2]) / PASS.step));
+      for (let i = 0; i <= n; i++) {
+        const k = i / n, x = from[0] + (to[0] - from[0]) * k, z = from[2] + (to[2] - from[2]) * k;
+        if (from[1] + (to[1] - from[1]) * k < top && within(x, z)) blocks.push({ x, z, r: PASS.r, pass: true });
+      }
+      from = to;
+    }
   }
 
   const form = new Form();

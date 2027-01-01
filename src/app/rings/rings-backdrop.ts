@@ -85,6 +85,8 @@ const hash = (n: number): number => { const v = Math.sin(n * 91.7 + 13.3) * 4375
 
 /** The radius of the nearest row, before `placeBackdrop` sizes it. */
 const NEAREST = 1120;
+/** And of the farthest. */
+const FARTHEST = 1560;
 
 /**
  * Stands `backdrop` round the camera at the distance where the fog has all but closed. What is
@@ -92,11 +94,19 @@ const NEAREST = 1120;
  * hidden behind it, so no pale shape of a far thing is cut out of the dark rows.
  */
 export function placeBackdrop(backdrop: THREE.Object3D, x: number, z: number, fogNear: number, fogFar: number, eye = 0): void {
-  const k = (fogNear + (fogFar - fogNear) * 0.86) / NEAREST;
+  const k = sizeAt(fogNear, fogFar);
   // A horizon stays at the height of the eye: a car that has climbed far above the floor still has ranges round it,
   // rising out of the haze below, and is not left looking down on their tops.
   backdrop.position.set(x, Math.max(0, eye - LEVEL_EYE) * 0.85, z);
   backdrop.scale.setScalar(k);
+}
+
+/** How much the rows are drawn in, so that the nearest stands where the fog has all but closed. */
+const sizeAt = (fogNear: number, fogFar: number): number => (fogNear + (fogFar - fogNear) * 0.86) / NEAREST;
+
+/** How far off the farthest row stands: what is behind it does not show at all. */
+export function lastRow(fogNear: number, fogFar: number): number {
+  return Math.max(fogFar, FARTHEST * sizeAt(fogNear, fogFar));
 }
 
 /** The height of the eye up to which the far rows stand on the floor (u). */

@@ -27,13 +27,22 @@ export interface LandLook {
   plants: readonly THREE.BufferGeometry[];
   /** The share of the land's cells that grow something, and the heights of what grows. */
   density: number; size: readonly [number, number];
+  /**
+   * It comes down to the floor wherever it ends: on its far side and where another level's land takes over. For a course
+   * that comes back round behind its own land, and sees it from there. Left out, it ends at its highest.
+   */
+  closed?: boolean;
 }
 
 /** A point of the course seen from above. */
 export type Plan = readonly [number, number];
 
 /** The levels a level is joined to on the Endless route: the one that ends on its first pad and the one that starts on its last. */
-export interface Beside { before?: RingsLevel; after?: RingsLevel }
+export interface Beside {
+  before?: RingsLevel; after?: RingsLevel;
+  /** Levels further on and further back that may be in the picture with this one: its land leaves their way open. */
+  others?: readonly RingsLevel[];
+}
 
 /** How many of the next level's stretches of land a level on the Endless route builds with its own. */
 const AHEAD = 5;
@@ -85,8 +94,13 @@ export function wayOf(level: RingsLevel, beside: Beside | null): Way {
   };
 }
 
+/** A place the land keeps clear of: round something that stands there, or a point of another level's way. */
+export interface Block { x: number; z: number; r: number; pass?: boolean }
+
 /** The size of a cell of land. */
 const S = 60;
+/** How high closed land stands at each corner in from where it ends, as a share of its height. */
+const DOWN = [0, 0.4, 0.78, 1] as const;
 /** The fewest cells a piece of land may have: anything smaller is a scrap and is left out. */
 const SCRAP = 12;
 /** The sun's direction on the ground, for the shade under what grows. */
@@ -109,7 +123,7 @@ export function land(
   f: Form, line: readonly Plan[], L: LandLook, seed: number, y: number,
   put: (model: THREE.BufferGeometry, m: THREE.Matrix4) => void,
   own: (stretch: number) => boolean = () => true,
-  blocks: readonly { x: number; z: number; r: number }[] = [],
+  blocks: readonly Block[] = [],
 ): void {
   drain(landSlices(f, line, L, seed, y, put, own, blocks));
 }
@@ -122,7 +136,7 @@ export function* landSlices(
   f: Form, line: readonly Plan[], L: LandLook, seed: number, y: number,
   put: (model: THREE.BufferGeometry, m: THREE.Matrix4) => void,
   own: (stretch: number) => boolean = () => true,
-  blocks: readonly { x: number; z: number; r: number }[] = [],
+  blocks: readonly Block[] = [],
 ): Slices {
   const C = L.chunk;
   const reach = L.near + L.wander + L.width + S * 2;
@@ -160,7 +174,12 @@ export function* landSlices(
       if (d < best) { best = d; bx = cx; bz = cz; bj = j; }
     }
     let over = best - (L.near + L.wander * drift(x / 260, z / 260, seed));
-    for (const s of blocks) over = Math.min(over, Math.hypot(x - s.x, z - s.z) - s.r);
+    for (const s of blocks) {
+      const d = Math.hypot(x - s.x, z - s.z);
+      if (d - s.r >= over) continue;
+      over = d - s.r;
+      if (s.pass) { best = d; bx = s.x; bz = s.z; } // its edge is drawn back toward the way it leaves open
+    }
     px[k] = x; pz[k] = z; past[k] = over; nearest[k] = bj;
     gx[k] = (x - bx) / (best || 1); gz[k] = (z - bz) / (best || 1);
   }
@@ -197,6 +216,21 @@ export function* landSlices(
   // grows out of the floor there, with no step for a shadow to get under.
   yield;
   const edge = new Uint8Array(W * H);
+  // Closed land: how many corners in from its nearest end each corner is.
+  const inner = L.closed ? new Uint8Array(W * H).fill(DOWN.length) : null;
+  if (inner) {
+    const built = (a: number, b: number): boolean => cell(a, b) === 1 && keep[b * W + a] === 1 && own(nearest[b * W + a]);
+    for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
+      // A side the course or a hollow lies on is a bank, and is finished as one.
+      const end = (i: number, j: number): boolean => !built(i, j) && cell(i, j) >= 0;
+      if (end(a, b) || end(a - 1, b) || end(a, b - 1) || end(a - 1, b - 1)) inner[b * W + a] = 0;
+    }
+    for (let step = 1; step < DOWN.length; step++) for (let b = 1; b + 1 < H; b++) for (let a = 1; a + 1 < W; a++) {
+      const k = b * W + a;
+      if (inner[k] < step) continue;
+      for (let j = -W; j <= W; j += W) for (let i = -1; i <= 1; i++) if (inner[k + j + i] === step - 1) inner[k] = Math.min(inner[k], step);
+    }
+  }
   for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
     const k = b * W + a;
     if (past[k] < 0) continue;
@@ -208,6 +242,10 @@ export function* landSlices(
       const u = Math.min(1.2, past[k] / L.width);
       const h = L.bank + L.rise * (Math.pow(u, 0.85) * (0.35 + 0.95 * drift(px[k] / 170, pz[k] / 170, seed + 1)) + 0.22 * (drift(px[k] / 80 + 40, pz[k] / 80, seed + 3) - 0.35) * Math.min(1, u * 4));
       py[k] = y + Math.max(L.bank * 0.6, h);
+      if (inner) {
+        // Down to the floor at every end of this piece of land, whoever builds what lies past it.
+        if (inner[k] === 0) { edge[k] = 1; py[k] = y + 0.3; } else py[k] = y + (py[k] - y) * DOWN[Math.min(inner[k], DOWN.length - 1)];
+      }
     }
   }
   const at = (k: number): V3 => [px[k], py[k], pz[k]];
