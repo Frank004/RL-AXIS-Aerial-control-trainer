@@ -499,3 +499,29 @@ Coste de un frame entero por software (SwiftShader, 640×400, coche quieto, cinc
 Con la GPU (Apple M5 Pro, 1280×800) las dos versiones dan unos 2 ms por frame en todos los escenarios.
 
 Sin medir: el coste del polvo mientras se ve (una llamada de dibujo de hasta 64 puntos, como el humo), una gráfica integrada y un móvil.
+
+## Arranque sin tarjeta gráfica (rama `fix/software-gl-startup`, 2027-01-01)
+
+Con WebGL por software cada shader distinto se compila al dibujarse por primera vez y detiene la imagen entre 30 y 190 ms. La mejora gráfica había añadido variantes y el código de la sombra a casi todos, aunque en esos equipos la sombra acababa apagada a los pocos segundos.
+
+Qué se cambió:
+
+- **Un solo shader para el coche:** todas sus piezas llevan colores de vértice, blancos si no tienen oclusión horneada.
+- **La sombra entra en los shaders la primera vez que se dibuja,** no antes, y la silueta que la proyecta se construye entonces. Con «Efectos gráficos» apagado desde el inicio no entra.
+- **Con WebGL por software se dibuja en bajo detalle desde el primer frame** (se reconoce por el nombre del renderizador). Ahí el interruptor «Efectos gráficos» no cambia nada.
+- **El parche bajo el coche** no se dibuja en bajo detalle.
+
+El suelo de Rings y los peligros de Retro no se tocan: siguen con su material liso, que es el mismo shader que usan los aros y las columnas.
+
+Suma de los primeros dibujos de cada shader por software (Forest, una corrida por versión): menú de 644 a 363 ms; entrar a Rings de 820 a 499 ms.
+
+Primeros segundos frente a `main` (`1280831`), builds de producción intercaladas, mediana de seis corridas, con el equipo ocupado en otras tareas:
+
+| | `main`, software | Rama, software | `main`, GPU (M5 Pro) | Rama, GPU (M5 Pro) |
+| --- | --- | --- | --- | --- |
+| Hasta ver el menú | 883 ms | 892 ms | 246 ms | 257 ms |
+| Peor frame del menú (1,5 s) | 750 ms | 483 ms | 17 ms | 17 ms |
+| Peor frame al entrar a Rings (2,5 s) | 1417 ms | 883 ms | 83 ms | 83 ms |
+| Frames de Rings en 2,5 s | 10 | 20 | 147 | 146 |
+
+No se ha medido en una gráfica integrada ni en un móvil.

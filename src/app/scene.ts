@@ -35,6 +35,8 @@ const TRAIL_BACK = 2;
 const DUST_PUFFS = [12, 32] as const;
 /** Grid the shadow's stand-in car is snapped to: finer than the blur. */
 const SHADOW_CELL = 0.09;
+/** Names browsers give a WebGL that draws on the processor, with no graphics card behind it. */
+const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
 const ZONE = { out: 0xcfd8ff, in: 0x3ddc97, fail: 0xff5a6e };
 /** Fine mechanical details and internal wheel parts skip wireframe edge overlays and the silhouette hull. */
@@ -167,7 +169,7 @@ export class Scene3D {
   private playerLine = new THREE.LineBasicMaterial({ color: COLORS.player, transparent: true, opacity: 0.55 });
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
   private casterMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-  private hulls = {} as Record<CarKind, THREE.Object3D>;
+  private hulls = {} as Record<CarKind, THREE.Mesh>;
   private key = new THREE.DirectionalLight(ROOM_LIGHT.key, ROOM_LIGHT.keyPower);
   private fill = new THREE.HemisphereLight(ROOM_LIGHT.sky, ROOM_LIGHT.ground, ROOM_LIGHT.fillPower);
   private rim = new THREE.DirectionalLight(ROOM_LIGHT.rim, ROOM_LIGHT.rimPower);
@@ -197,6 +199,9 @@ export class Scene3D {
   private dynRes = new DynamicResolution();
   private detail = new LowDetail();
   private lastRenderAt = 0;
+  /** WebGL runs on the processor: the lighter drawing from the first frame, since it always ends there. */
+  private software = false;
+  private casters = new Set<CarKind>();
   /** Off (reduced motion): the camera cuts between views instead of flying. */
   motion = true;
   /** Off (Settings): the lighter drawing a struggling machine falls back to on its own. */
@@ -215,6 +220,7 @@ export class Scene3D {
     this.renderer.autoClear = false;
     if (diagAsked() !== null) { const gl = this.renderer.getContext(); diagNote('depth', String(gl.getParameter(gl.DEPTH_BITS))); }
     installGrade(this.renderer);
+    this.software = isSoftware(this.renderer.getContext());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // blurred by the light's shadow radius
     if (import.meta.env.VITE_PERF) installPerfProbe(this.renderer, () => this.dynRes.scale); // measurement builds only, see perf-probe.ts
@@ -239,7 +245,7 @@ export class Scene3D {
     // The key light casts the one shadow map, a small one held tight around the player's car.
     const key = this.key;
     key.position.copy(KEY_DIR).multiplyScalar(KEY_DISTANCE);
-    key.castShadow = true;
+    key.castShadow = false; // render() turns it on: until then no shader carries the shadow code
     key.shadow.mapSize.set(512, 512);
     key.shadow.radius = 7;
     key.shadow.bias = -0.0004;
@@ -376,7 +382,12 @@ export class Scene3D {
     const bb = new THREE.Box3().setFromObject(model);
     this.halfExtents[kind] = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     this.middle[kind] = bb.getCenter(new THREE.Vector3());
-    model.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.MeshStandardMaterial).roughnessMap = roughnessMap(); });
+    model.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m = o.material as THREE.MeshStandardMaterial;
+      m.roughnessMap = roughnessMap();
+      m.vertexColors = true; // also the parts without baked occlusion: one shader for the whole car
+    });
     this.playerModels[kind] = this.makePlayer(model);
     this.rigWheels(kind, this.playerModels[kind]);
     this.ghostModels[kind] = this.makeGhost(model);
@@ -385,16 +396,22 @@ export class Scene3D {
     const hull = new THREE.Mesh(shape, this.hullMat);
     hull.position.copy(model.position);
     hull.scale.setScalar(1.028);
-    // A coarse copy casts the car's shadow: one draw, and no other camera sees it.
-    const caster = new THREE.Mesh(coarseShape(shape, SHADOW_CELL), this.casterMat);
-    caster.layers.set(SHADOW_LAYER);
-    caster.castShadow = true;
-    this.playerModels[kind].add(caster);
     hull.visible = false;
     this.hulls[kind] = hull;
     this.player.add(this.playerModels[kind], hull);
     this.ghostSolid[kind] = this.makeSolidGhost(model);
     this.ghost.add(this.ghostModels[kind], this.ghostSolid[kind]);
+  }
+
+  /** A coarse copy of the car on screen casts its shadow: one draw, and no other camera sees it. Built the first time it is needed. */
+  private ensureCaster() {
+    const model = this.playerModels[this.car], hull = this.hulls[this.car];
+    if (!model || !hull || this.casters.has(this.car)) return;
+    this.casters.add(this.car);
+    const caster = new THREE.Mesh(coarseShape(hull.geometry, SHADOW_CELL), this.casterMat);
+    caster.layers.set(SHADOW_LAYER);
+    caster.castShadow = true;
+    model.add(caster);
   }
 
   /** Find the wheel pieces of the player's model, so they can steer and roll. */
@@ -1005,9 +1022,9 @@ export class Scene3D {
    * WebGL canvas and copied into a 2D canvas inside their element, so they sit above the
    * HTML panels. Full-screen views are drawn last.
    */
-  /** Draw the lighter version: asked for in Settings, or the machine is already at its lowest resolutions. */
+  /** Draw the lighter version: asked for in Settings, no graphics card, or the machine is already at its lowest resolutions. */
   get lowDetail(): boolean {
-    return !this.effects || this.detail.low;
+    return !this.effects || this.software || this.detail.low;
   }
 
   /** The sharpest pixel ratio drawn: the display's own, capped at 2. */
@@ -1017,10 +1034,12 @@ export class Scene3D {
 
   /**
    * Stop or resume the cast shadow. Off, the map is not drawn and its matrix puts every point outside
-   * it, so the shaders skip the lookups. Nothing recompiles, so it can switch in the middle of a run.
+   * it, so the shaders skip the lookups. Nothing recompiles after the first time it is on, so it can
+   * switch in the middle of a run.
    */
   private setShadow(on: boolean) {
     const s = this.key.shadow;
+    if (on) this.key.castShadow = true; // for good: taking it back would recompile every lit shader
     if (s.autoUpdate === on) return;
     s.autoUpdate = on;
     if (!on) s.matrix.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1);
@@ -1049,6 +1068,7 @@ export class Scene3D {
     this.diag?.frame(now, now - this.lastRenderAt, this.dynRes.scale, this.lowDetail, building);
     this.lastRenderAt = now;
     this.setShadow(!this.lowDetail);
+    if (this.key.shadow.autoUpdate) this.ensureCaster();
     this.updateFx();
     const r = this.renderer, pr = r.getPixelRatio();
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -1135,6 +1155,15 @@ export class Scene3D {
     this.renderer.resetState(); // the next renderer on this canvas starts from the default GL state
     this.renderer.dispose();
   }
+}
+
+function isSoftware(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  let name = String(gl.getParameter(gl.RENDERER));
+  if (name === 'WebKit WebGL') { // Chromium and Safari keep the real name in the extension
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+  }
+  return SOFTWARE_GL.test(name);
 }
 
 let ballGeo: { geo: THREE.BufferGeometry; seams: THREE.BufferGeometry; pentVerts: number } | null = null;
