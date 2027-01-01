@@ -409,6 +409,18 @@ html.nopad .diag-note { display: none; }
   [data-guide=left] .banner.side { top: auto; bottom: 16px; }
 }
 
+/* A window with room at the side and little height: the result card in its short form (the verdict and the score
+   on one line, smaller pictures, two of its buttons side by side), so its buttons are in sight without scrolling it. */
+@media (min-width: 600px) and (min-height: 521px) and (max-height: 680px) and (orientation: landscape) {
+  #result .card { padding: 14px 16px; gap: 6px 12px; grid-template-columns: auto minmax(0, 1fr); }
+  #result .card > :not(.verdict):not(.bigpct) { grid-column: 1 / -1; }
+  .verdict { font-size: 26px; white-space: nowrap; align-self: center; } .bigpct { font-size: 28px; text-align: right; align-self: center; }
+  .thumbs .vp { height: 72px; }
+  #result .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #result .stack > :first-child, #result .stack > :last-child:nth-child(even) { grid-column: 1 / -1; }
+  #result .stack .btn { justify-content: center; text-align: center; padding-left: 8px; padding-right: 8px; }
+}
+
 /* A window too narrow for one row of counters (a tablet held sideways, a small laptop): three groups, so the
    counters take a second line under themselves and nothing is pushed off the right edge. */
 @media (min-width: 861px) and (max-width: 1240px) {
@@ -484,13 +496,19 @@ html.nopad .diag-note { display: none; }
   #result .card > :not(.verdict):not(.bigpct) { grid-column: 1 / -1; }
   .verdict { font-size: 26px; align-self: center; } .bigpct { font-size: 30px; text-align: right; align-self: center; }
   .thumbs .vp { height: 84px; }
-  #result .stack { gap: 6px; }
+  #result .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #result .stack > :first-child, #result .stack > :last-child:nth-child(even) { grid-column: 1 / -1; }
+  #result .stack .btn { justify-content: center; text-align: center; }
   /* free practice: the options sit in a drawer at the top; its title folds it down */
   #practice .panel { left: max(8px, var(--sal)); right: max(8px, var(--sar)); top: max(8px, var(--sat)); bottom: auto; width: auto; max-height: 42dvh; padding: 10px 12px; }
   #practice .panel.collapsed { max-height: none; overflow: hidden; }
   #practice .panel.collapsed > :not(.phead) { display: none; }
   #practice .panel .phead .btn { display: flex; }
   #practice .panel h2 { font-size: 20px; }
+  /* the drawer is short so the car stays in sight under it: its first lines go to controls, not to headings
+     (on a phone: the list and the three sliders name themselves) */
+  #practice .panel { gap: 6px; }
+  #practice .panel [data-act="p-toggle"] { font-size: 20px; line-height: 1; min-width: 48px; }
   #practice .live { top: auto; bottom: calc(var(--pad-h, 160px) + max(8px, var(--sab)) + 10px); right: max(10px, var(--sar)); }
   #practice .live b { font-size: 28px; }
   #practice .demo { right: auto; left: max(8px, var(--sal)); bottom: calc(var(--pad-h, 160px) + max(8px, var(--sab)) + 8px); width: 170px; padding: 6px; }
@@ -553,6 +571,8 @@ html.nopad .diag-note { display: none; }
   .menu-col nav { grid-template-columns: 1fr 1fr; }
   .menu-col nav .btn { grid-column: 1 / -1; min-height: 50px; font-size: 16px; }
   .menu-col nav .btn[data-act="cars"], .menu-col nav .btn[data-act="settings"] { grid-column: auto; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding-top: 7px; padding-bottom: 7px; }
+  /* the stick of pitch and yaw: its list takes a line, the two axes share the next */
+  .field .ctl > select[data-in="stick"] { flex: 1 1 100%; }
   /* HUD: the clock, then the counters in four even columns */
   .hud-top { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 10px; align-items: start; }
   .hud-top > .clock { grid-column: 1 / -1; }
@@ -603,8 +623,22 @@ html.nopad .diag-note { display: none; }
 }
 
 /* the narrowest phones */
+/* the calibrator on a phone: the readings under the stick, each on one line, instead of squeezed beside it */
+/* a phone wide enough for it: the match and the boost sit beside the clock, so the counters are one line less */
+@media (min-width: 390px) and (max-width: 599px) and (orientation: portrait) {
+  .hud-top > .clock { grid-column: 2 / 4; grid-row: 1; margin: 0; }
+  .hud-top #h-matchbox { grid-column: 1; grid-row: 1; align-self: center; }
+  .hud-top #h-boostbox { grid-column: 4; grid-row: 1; align-self: center; justify-self: start; } /* its box ends before the pause button */
+}
+@media (max-width: 430px) and (orientation: portrait) {
+  .stick-diag { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; }
+  .stick-diag canvas { width: 96px; height: 96px; }
+  .stick-diag dl { width: 100%; font-size: 12.5px; gap: 4px 10px; white-space: nowrap; }
+  .stick-diag dd { text-align: right; }
+}
 /* the top scores on an upright phone: a table that fits the card (nothing to scroll sideways, which a D-pad cannot do) */
 @media (max-width: 599px) and (orientation: portrait) {
+  #practice .panel .ph-word { display: none; }
   /* the summary's heading scrolls away with its page: held at the top it took a fifth of the screen for a title */
   #summary .card header { position: static; }
   .board { display: table; white-space: normal; font-size: 12.5px; }
@@ -614,7 +648,6 @@ html.nopad .diag-note { display: none; }
 }
 /* an upright phone that is short as well (an older phone, or a browser with both its bars showing) */
 @media (max-width: 599px) and (max-height: 700px) and (orientation: portrait) {
-  #practice .panel { max-height: 38dvh; }
   #practice .demo { width: 150px; } #practice .demo .vp { height: 64px; } #practice .demo .drow canvas { width: 44px; height: 44px; }
   .rev-col .vp { min-height: 60px; } .rev-col .foot { gap: 8px; } .rev-col .foot canvas { width: 48px; height: 48px; }
   .rev-col .chips { gap: 4px; } .rev-col .chip { padding: 3px 5px; font-size: 11.5px; }
@@ -622,15 +655,18 @@ html.nopad .diag-note { display: none; }
   .rev-bar { gap: 4px; padding: 4px 10px 6px; } .rev-bar .row { gap: 5px 6px; }
   .rev-bar .rev-word { display: none; }
   .rev-bar .btn.small { padding-left: 10px; padding-right: 10px; }
-  .rev-bar input[type=range] { min-height: 34px; }
-  #review header h2 { font-size: 20px; } #review { gap: 6px; padding-top: max(8px, var(--sat)); padding-bottom: max(8px, var(--sab)); }
+  #review header h2 { font-size: 20px; } #review { gap: 4px; padding-top: max(8px, var(--sat)); padding-bottom: max(8px, var(--sab)); }
+  .rev-views { gap: 6px; } .rev-col { padding: 5px 8px; }
+  /* the result sheet: tighter, so its three buttons are in sight over the car */
+  #result .card { max-height: 66dvh; padding-top: 10px; padding-bottom: max(10px, var(--sab)); gap: 4px 12px; }
+  .verdict { font-size: 22px; } .bigpct { font-size: 25px; } .kv { font-size: 12px; line-height: 1.2; } .thumbs .vp { height: 48px; } .thumbs figure { gap: 1px; }
+  #result .stack .btn { padding-top: 6px; padding-bottom: 6px; }
 }
 @media (max-width: 380px) and (orientation: portrait) {
   .card, .card.wide { padding: 14px; }
-  .card header { top: -14px; margin: -14px -14px 0; padding: 12px 14px 8px; }
+  .card header { top: -14px; margin: -14px -14px 0; padding: 10px 14px 6px; gap: 6px 12px; }
   .tabs { gap: 3px; } .tabs .tab { font-size: 11.5px; letter-spacing: .02em; padding-left: 0; padding-right: 0; }
   .rings-lvl-list { padding: 6px; } .rings-lvl-opt { padding-left: 6px; padding-right: 4px; gap: 5px; font-size: 13px; } .rings-lvl-num { min-width: 15px; }
-  .diag { grid-template-columns: 84px minmax(0, 1fr); gap: 10px; } .diag canvas { width: 84px; height: 84px; } .diag dl { font-size: 11.5px; gap: 3px 8px; }
 }
 
 /* the narrowest phones (320px): the tabs and the bindings give up a little size to stay whole */
@@ -661,6 +697,7 @@ html.nopad .diag-note { display: none; }
   .rings-hud-chrome { padding: max(14px, var(--sat)) max(18px, var(--sar)) 0 max(18px, var(--sal)); }
   .rings-hud-top { gap: 18px; align-items: center; justify-content: flex-start; }
   .rings-clock b { font-size: 32px; }
+  .rings-banner { top: max(140px, calc(var(--sat) + 128px)); } /* under the line with the level's name and the flip */
   .rings-boost-meter { width: 104px; height: 104px; right: max(18px, var(--sar)); bottom: max(22px, calc(var(--sab) + 14px)); }
   .rings-boost-meter b { font-size: 28px; } .rings-boost-meter.inf b { font-size: 34px; } .rings-boost-meter label { font-size: 8px; bottom: 9px; }
   .rings-banner[data-kind="ready"] { left: 50%; right: auto; transform: translateX(-50%); width: min(calc(100vw - 280px), 520px); bottom: max(26px, calc(var(--sab) + 18px)); font-size: 24px; }
@@ -692,6 +729,9 @@ html.nopad .diag-note { display: none; }
   #practice:has(.demo:not([hidden])) .panel { bottom: 204px; }
   /* the result card stands where the guide is: the guide is put away while it is up */
   #ui:has(#result:not([hidden])) #padpanel { visibility: hidden; }
+  /* Rings setup: the maps on the left and the options on the right, so the options are not a page below the maps */
+  .rings-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px 20px; }
+  .rings-maps { gap: 8px; } .rings-map-head { font-size: 13.5px; } .rings-map-count { font-size: 10.5px; }
 }
 
 /* sideways phone: little height, so panels go to the sides and the middle stays for the car */
@@ -742,13 +782,15 @@ html.nopad .diag-note { display: none; }
   :root .pad .legend > span { display: none; }
   /* free practice: options left, guide right either way */
   [data-guide=left] #practice:not([hidden]) ~ #padpanel { left: auto; right: max(8px, var(--sar)); top: calc(max(6px, var(--sat)) + 62px); }
-  #practice .panel { left: max(8px, var(--sal)); top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); width: 210px; max-height: none; padding: 10px 12px; }
+  #practice .panel { left: max(8px, var(--sal)); top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); width: 222px; max-height: none; padding: 10px 12px; }
+  #practice .panel select { padding-left: 6px; padding-right: 4px; font-family: var(--body); letter-spacing: -.01em; } /* the longest pose name whole */
+  #practice .panel [data-act="p-toggle"] { font-size: 20px; line-height: 1; }
   #practice .panel.collapsed { bottom: auto; }
   #practice .panel.collapsed > :not(.phead) { display: none; }
   #practice .panel .phead .btn { display: flex; }
   #practice .panel h2 { font-size: 18px; }
   #practice .live { right: calc(max(8px, var(--sar)) + 210px); top: max(8px, var(--sat)); } #practice .live b { font-size: 26px; }
-  :root #practice .demo { right: auto; left: calc(max(8px, var(--sal)) + 218px); transform: none; bottom: max(8px, var(--sab)); width: min(190px, calc(100vw - max(8px, var(--sal)) - max(8px, var(--sar)) - 410px)); padding: 6px; }
+  :root #practice .demo { right: auto; left: calc(max(8px, var(--sal)) + 230px); transform: none; bottom: max(8px, var(--sab)); width: min(190px, calc(100vw - max(8px, var(--sal)) - max(8px, var(--sar)) - 422px)); padding: 6px; }
   #practice .demo .vp { height: 80px; } #practice .demo .drow canvas { width: 48px; height: 48px; }
   /* result: a column on the side the guide is not on, scrolling inside */
   #result { top: max(8px, var(--sat)); bottom: max(8px, var(--sab)); right: auto; left: max(8px, var(--sal)); width: clamp(220px, calc(50vw - 64px), 300px); }
@@ -757,17 +799,34 @@ html.nopad .diag-note { display: none; }
   /* on the other side it would cover the pause button: it starts under it */
   [data-guide=left] #result { left: auto; right: max(8px, var(--sar)); top: calc(max(6px, var(--sat)) + 54px); }
   [data-guide=left] #ui:has(#result:not([hidden])) .hud-stats { visibility: visible; }
-  #result .card { max-height: 100%; padding: 12px 14px; gap: 6px; grid-template-columns: 1fr 1fr; }
+  #result .card { max-height: 100%; padding: 10px 14px; gap: 5px 10px; grid-template-columns: auto minmax(0, 1fr); }
   #result .card > :not(.verdict):not(.bigpct) { grid-column: 1 / -1; }
-  .verdict { font-size: 24px; align-self: center; } .bigpct { font-size: 28px; text-align: right; align-self: center; }
-  .thumbs .vp { height: 72px; }
-  #result .stack { gap: 6px; }
-  /* review: both views side by side, the bar in one row */
-  #review { padding: max(8px, var(--sat)) max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal)); gap: 6px; }
-  .rev-views { grid-template-columns: 1fr 1fr; gap: 8px; }
-  #review { overflow: auto; } .rev-views { min-height: auto; } .rev-col { padding: 6px 8px; gap: 4px; } .rev-col .vp { min-height: 60px; }
-  .rev-col .foot canvas { width: 56px; height: 56px; } .rev-col .foot .data { font-size: 12px; gap: 3px; }
-  .rev-bar { padding: 6px 10px; gap: 4px; }
+  .verdict { font-size: 20px; letter-spacing: .02em; white-space: nowrap; align-self: center; } .bigpct { font-size: 23px; text-align: right; align-self: center; }
+  .kv { font-size: 12px; line-height: 1.25; }
+  .thumbs .vp { height: 56px; } .thumbs figcaption { font-size: 11.5px; }
+  /* the first button whole, the other two side by side: all three in sight without scrolling the card */
+  #result .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #result .stack > :first-child, #result .stack > :last-child:nth-child(even) { grid-column: 1 / -1; }
+  #result .stack .btn { justify-content: center; text-align: center; padding: 6px 8px; font-size: 13.5px; line-height: 1.15; }
+  /* review: all of it in sight. Both views side by side under a one-line title; Done sits by the slider and the
+     buttons take the last line, so the height goes to the two cars */
+  #review { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(min-content, 1fr) auto auto; gap: 4px 8px; overflow: auto;
+    padding: max(6px, var(--sat)) max(8px, var(--sar)) max(6px, var(--sab)) max(8px, var(--sal)); }
+  #review header, .rev-bar { display: contents; }
+  #review header h2 { grid-row: 1; grid-column: 1 / -1; font-size: 13px; line-height: 16px; letter-spacing: .1em; color: var(--dim); }
+  #review header .btn { grid-row: 3; grid-column: 2; align-self: center; }
+  .rev-views { grid-row: 2; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 8px; min-height: min-content; }
+  .rev-bar > input[type=range] { grid-row: 3; grid-column: 1; align-self: center; }
+  .rev-bar > .row { grid-row: 4; grid-column: 1 / -1; gap: 2px 6px; }
+  .rev-bar .rev-word { display: none; }
+  .rev-col { padding: 4px 8px 6px; gap: 3px; min-height: min-content; } .rev-col .vp { min-height: 56px; }
+  .rev-col .foot { gap: 6px; } .rev-col .foot canvas { width: 48px; height: 48px; }
+  .rev-col .foot .data { font-size: 11.5px; gap: 2px; } .rev-col .chips { gap: 3px; } .rev-col .chip { padding: 2px 4px; font-size: 10.5px; }
+  /* settings: the tabs sit beside Back, so the bar that stays on top is one line */
+  .card header:has(.tabs) { flex-wrap: nowrap; gap: 8px; }
+  .card header:has(.tabs) h2 { display: none; } /* the list of tabs carries the name for a screen reader */
+  .card header:has(.tabs) .tabs { flex: 1 1 auto; min-width: 0; gap: 4px; }
+  .card header:has(.tabs) .tabs .tab { padding-left: 4px; padding-right: 4px; font-size: 12px; letter-spacing: .04em; min-width: 0; }
   /* summary */
   #summary .card header { position: static; }
   .tiles { grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { padding: 6px 10px; } .tile b { font-size: 20px; }
@@ -832,6 +891,8 @@ html.nopad .diag-note { display: none; }
 /* the shortest phones: a smaller stick so the three roll chips still fit beside the car */
 @media (max-height: 360px) and (orientation: landscape) {
   :root .pad { padding: 7px 10px; gap: 4px; } :root .pad .info { gap: 4px; } :root .pad .text { min-height: 40px; }
+  /* the result card: tighter still, so its three buttons are in sight */
+  #result .card { padding: 8px 12px; gap: 3px 10px; } .kv { font-size: 11.5px; line-height: 1.15; } .thumbs .vp { height: 42px; } .thumbs figure { gap: 1px; }
   :root .pad .chips { gap: 3px; } :root .pad .chip { padding: 2px 7px; }
   .rings-clock b { font-size: 19px; }
   .rings-submeta, .rings-banner[data-kind="ready"] { bottom: max(4px, var(--sab)); }
@@ -847,12 +908,17 @@ html.nopad .diag-note { display: none; }
   .btn { min-height: 44px; } .btn.small { min-height: 44px; min-width: 44px; padding: 8px 12px; }
   .hud-btn { min-width: 44px; min-height: 44px; }
   .link { min-height: 44px; display: inline-flex; align-items: center; }
+  /* a link in a sentence: room around it for a finger, and lines far enough apart that one link's room does not
+     reach into the next line (the D-pad goes by where the boxes are) */
+  .credits li { line-height: 2; } .credits li .link { display: inline; min-height: 0; padding: 6px 0; }
   input[type=checkbox] { width: 26px; height: 26px; }
   .field-check label { padding: 9px 0; }
   .field-check, #practice label.row { min-height: 44px; align-items: center; } /* the whole row is the target */
+  .field-check { gap: 0; } .field-check label { display: flex; align-items: center; align-self: stretch; min-height: 44px; padding: 4px 12px 4px 0; }
   /* the keyboard's help is for a keyboard: not shown on a device that is held and touched */
   #cap-status:not(.warn) { display: none; }
   input[type=number], select { font-size: 16px; min-height: 44px; }
+  select { height: 44px; } /* WebKit holds a menu to its own least height; a set height it keeps */
   input[type=range] { min-height: 44px; }
   .skinpick { min-height: 44px; }
   /* after a tap the ring would stick to the tapped button; the next pad or keyboard move brings it back */

@@ -253,6 +253,9 @@ function lineBox(line: HTMLElement[]): Box | null {
   return out;
 }
 
+/** How much farther than the nearest line a line straight over or under a bar's button may be and still be taken. */
+const BAR_REACH = 160;
+
 /**
  * The line a press up or down goes to, by where the lines are on the page. The Rings page has its maps on
  * one side and the run's options on the other where the window is wide, and the options two by two on an
@@ -274,7 +277,8 @@ function ringsLineToward(groups: HTMLElement[][], gi: number, cur: HTMLElement, 
   const band = ringsBand(cur);
   const beside = groups[gi + vert];
   if (beside && ringsBand(beside[0]) === band) return gi + vert;
-  let best = -1, bestRank = Infinity;
+  const zone = ringsZone(cur);
+  let best = -1, bestRank = Infinity, near = -1, nearGap = Infinity, bestGap = Infinity;
   for (let i = 0; i < groups.length; i++) {
     const b = boxes[i]!;
     if (i === gi || ringsBand(groups[i][0]) === band) continue;
@@ -282,7 +286,15 @@ function ringsLineToward(groups: HTMLElement[][], gi: number, cur: HTMLElement, 
     if (gap < -SAME_LINE) continue; // beside this control or behind it
     const aside = b.right < from.left ? from.left - b.right : b.left > from.right ? b.left - from.right : 0;
     const rank = (aside > 0 ? 1e6 + aside : 0) + Math.max(0, gap); // a line in this column before a nearer one in another
-    if (rank < bestRank) { bestRank = rank; best = i; }
+    if (rank < bestRank) { bestRank = rank; best = i; bestGap = gap; }
+    if (ringsZone(groups[i][0]) !== zone && gap < nearGap) { nearGap = gap; near = i; }
+  }
+  // Off a bar and into a page of stacked lines: the line next to the bar wins over one in line with the button but
+  // far up the page, so no line between them is passed over. Where the page has two panes side by side the two
+  // lines do not lie one over the other, and the one in the button's column stays the answer.
+  if (near >= 0 && best >= 0 && near !== best && ringsZone(groups[best][0]) !== zone && bestGap - nearGap > BAR_REACH) {
+    const a = boxes[near]!, b = boxes[best]!;
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0) return near;
   }
   return best >= 0 ? best : (gi + vert + groups.length) % groups.length;
 }
@@ -347,11 +359,15 @@ export function moveRings(items: HTMLElement[], cur: HTMLElement | null, vert: n
 export function spatialNext(items: HTMLElement[], cur: HTMLElement, vert: number, horiz: number): HTMLElement | null {
   const from = cur.getBoundingClientRect();
   if (!(from.width > 0 && from.height > 0)) return null;
+  // The title bar of a card stays put while the page scrolls under it: a control scrolled behind the bar has the
+  // bar's numbers and is not beside its buttons.
+  const bar = (e: HTMLElement) => e.closest('.card > header');
   const found: { el: HTMLElement; main: number; cross: number }[] = [];
   for (const el of items) {
     if (el === cur) continue;
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) continue;
+    if (horiz && !vert && bar(el) !== bar(cur)) continue;
     if (vert) {
       const main = vert > 0 ? r.top - from.bottom : from.top - r.bottom;
       if (main < -SAME_LINE / 2) continue; // not past this control's edge: beside it, not under or over it
@@ -401,7 +417,12 @@ export function navigate() {
     // By position where the controls are laid out; in their order otherwise, and past the last line.
     const go = (v: number, h: number) => {
       const to = cur ? spatialNext(items, cur, v, h) : null;
-      if (to) { cur = to; markNav(to); } else step(v || h);
+      if (to) { cur = to; markNav(to); return; }
+      // Left and right read on like a page, and a page ends: left of the first control and right of the last there
+      // is nothing, so focus stays and does not cross the whole screen. Up and down go round.
+      const i = cur ? items.indexOf(cur) : -1;
+      if (h && cur && boxOf(cur) && (i + h < 0 || i + h >= items.length)) return;
+      step(v || h);
     };
     if (vert) go(vert, 0);
     if (horiz && cur && nudge(cur, horiz)) { /* slider or select keeps focus */ }

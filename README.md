@@ -116,14 +116,16 @@ Things to know about the defaults:
 - In Settings and in the Rings setup, up and down jump a whole row and land on the option already
   chosen there. Left and right stay on that row, so a grid of maps or levels is crossed a row at a time.
   Where the Rings setup has two columns (maps on one side, options on the other), up and down stay
-  in the column and left or right past the end of a row goes to the control beside it. The bindings
+  in the column and left or right past the end of a row goes to the control beside it. Where the
+  rows are stacked in one column, up from the bar with Play takes the row next to it, so none is passed over. The bindings
   in Settings are a table: down from a keyboard slot stays in the keyboard column. A slider and the
   number box beside it are one setting; the D-pad stops on the slider and changes it there. A row
   whose options took two lines on a phone is crossed line by line. Left and right on a row with a single
   checkbox or button do nothing. In Settings › Controls the stick does not move the menu while its
   calibrator is on screen, so it can be pushed and watched there: the D-pad moves.
   The other menus are crossed by where their buttons are on the screen: on a phone held sideways the
-  main menu has two columns, and down keeps the column.
+  main menu has two columns, and down keeps the column. Up and down go round at the ends; left of the
+  first control and right of the last there is nothing, and focus stays.
 - While Settings waits for a button or a key to bind, Esc or a tap anywhere gives it up.
 - On a phone or a tablet the layout follows how it is held. The Rings setup is a page of its own that
   fills the screen; in play the buttons of the HUD (camera, reset, pause) show a drawing instead of a
@@ -140,8 +142,9 @@ The layout follows the orientation. Held upright, the menu and the practice opti
 the top, the stick guide is a low bar along the bottom and the result comes up as a sheet from
 the bottom, with the car in between. Held sideways, the guide is a column on one side (the
 side chosen in Settings; "Bottom" counts as right), the result is a column on the other, the
-menu lists its options in two columns and the review keeps both views side by side. Long
-menus scroll with the title and Back pinned. Touch targets are at least 40 px, the menu
+menu lists its options in two columns and the review keeps both views side by side with its
+controls under them, all in sight. Long menus scroll with the title and Back pinned; sideways,
+Settings pins one line, Back and its tabs. Touch targets are at least 40 px, the menu
 hints are hidden until a controller is found, and the Hint button of Brief help mode stays in the guide. Play still needs
 a controller: pair one over Bluetooth, and the menu says so until one is found.
 

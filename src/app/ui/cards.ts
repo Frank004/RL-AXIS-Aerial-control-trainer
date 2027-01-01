@@ -62,7 +62,7 @@ export function renderSummary(m: MatchCtx, sum: ReturnType<Scorer['summary']>, b
     ${board.length === 0 ? html`<p class="msg">${t('sum.emptyBoard')}</p>` : boardTable(board, m.endless.rank)}
     ${m.endless.rank < 0 && sum.score > 0 ? html`<p class="msg">${t('sum.offBoard')}</p>` : ''}` : ''}
     <div class="rounds">${m.scorer.results.slice(-40).map((r) => html`<div class="${r.hit ? 'hit' : ''}" title="${fmt(r.errorDeg, 1)}°">${r.hit ? '✓' : '✕'}<br>${fmtPct(r.pct, 0)}</div>`)}</div>
-    <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span> · ${GENERATOR_VERSION} · ${SIM_VERSION}</p>
+    <p class="msg">${t('sum.seed')} <span class="num">${m.spec.seed}</span><span class="hint"> · ${GENERATOR_VERSION} · ${SIM_VERSION}</span></p>
     <div class="row">
       <button class="btn primary" data-act="again" data-focus>${t('sum.again')}</button>
       ${m.endless ? '' : html`<button class="btn" data-act="repeat">${t('sum.repeat')}</button>`}

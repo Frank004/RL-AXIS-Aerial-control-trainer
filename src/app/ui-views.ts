@@ -28,6 +28,14 @@ export const touchKind = (): RunKind => (store.prefs.touchGhost ? 'touch' : 'tou
 export const recordTag = (run: RunKind) => (store.prefs.endlessLives > 0 ? `${t('menu.record')} ${store.endlessBest(store.prefs.guideMode, run)}` : `${t('lives.inf')} · ${t('menu.accuracy')}`);
 
 const touchOnly = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+/**
+ * A controller's name as a person knows it. A browser reports "DualSense Wireless Controller (STANDARD GAMEPAD
+ * Vendor: 054c Product: 0ce6)": the part in brackets is for a driver, and on a phone it took two lines.
+ */
+export function padName(id: string): string {
+  return (id.replace(/\s*\([^)]*(?:vendor|product|gamepad)[^)]*\)/gi, '').trim() || id).slice(0, 60);
+}
+
 export function deviceLine(): string {
   const k = controller.deviceKind();
   document.documentElement.classList.toggle('nopad', !k);
@@ -118,7 +126,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
   };
   const lv = LEVELS.map((l) => `${t(`level.${l}` as Key)} ${LEVEL_CONFIG[l].arrivalSec} s`).join(' · ');
   const inRun = o.inRun;
-  const tabs = html`<div class="tabs" role="tablist">${SETTINGS_TABS.map((k) => html`<button class="btn small tab${o.tab === k ? ' sel' : ''}" role="tab" aria-selected="${o.tab === k}" data-act="set-tab" data-v="${k}" ?data-focus="${o.tab === k}">${t(`set.tab.${k}` as Key)}</button>`)}</div>`;
+  const tabs = html`<div class="tabs" role="tablist" aria-label="${t('set.title')}">${SETTINGS_TABS.map((k) => html`<button class="btn small tab${o.tab === k ? ' sel' : ''}" role="tab" aria-selected="${o.tab === k}" data-act="set-tab" data-v="${k}" ?data-focus="${o.tab === k}">${t(`set.tab.${k}` as Key)}</button>`)}</div>`;
   const gameplay = () => html`
     ${inRun ? html`<p class="msg warn">${t('pause.diffNote')}</p>` : ''}
     <h3>${t('menu.difficulty')}</h3>
@@ -158,7 +166,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
   // The controller's own name (`Gamepad.id`) is whatever the device reports: it is shown as text, cut to 60 characters.
   const deviceName = controller.deviceName();
   const controls = () => html`
-    <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${deviceName ? html` — <span class="num">${deviceName.slice(0, 60)}</span>` : ''}</p>
+    <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${deviceName ? html` — <span class="num">${padName(deviceName)}</span>` : ''}</p>
     ${prof('steeringSensitivity', 'set.steerSens', 0.5, 5, 0.05)}
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>

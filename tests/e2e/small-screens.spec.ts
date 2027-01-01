@@ -447,6 +447,91 @@ test.describe('a controller in the menus', () => {
     });
   });
 
+  test.describe('Endless on an upright tablet', () => {
+    test.use({ viewport: { width: 768, height: 1024 } });
+    test('up from Play passes no line of the page: Boost, then the route', async ({ page, pad }) => {
+      await act(page, 'menu', 'rings').click();
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      await act(page, 'overlay', 'rings-route', 'endless').click();
+      await act(page, 'overlay', 'rings-go').focus();
+      await pad.tap(BTN.UP);
+      await expect(act(page, 'overlay', 'rings-boost')).toBeFocused();
+      await pad.tap(BTN.UP);
+      expect(await focusedAct(page)).toBe('rings-route=endless');
+    });
+  });
+
+  test.describe('Endless on a wide window', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+    test('up from Play stays in the pane of the options, short as it is: Boost, then the route', async ({ page, pad }) => {
+      await act(page, 'menu', 'rings').click();
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      await act(page, 'overlay', 'rings-route', 'endless').click();
+      await act(page, 'overlay', 'rings-go').focus();
+      await pad.tap(BTN.UP);
+      await expect(act(page, 'overlay', 'rings-boost')).toBeFocused();
+      await pad.tap(BTN.UP);
+      expect(await focusedAct(page)).toBe('rings-route=endless');
+    });
+  });
+
+  test.describe('a phone on its side', () => {
+    test.use({ viewport: { width: 568, height: 320 } });
+    test('left of Back there is nothing: focus stays, it does not cross to Start', async ({ page, pad }) => {
+      await act(page, 'menu', 'touch').click();
+      await expect(act(page, 'overlay', 'touch-go')).toBeFocused();
+      await act(page, 'overlay', 'close').focus();
+      await pad.tap(BTN.LEFT);
+      await expect(act(page, 'overlay', 'close')).toBeFocused();
+      await act(page, 'overlay', 'touch-go').focus();
+      await pad.tap(BTN.RIGHT);
+      await expect(act(page, 'overlay', 'touch-go')).toBeFocused();
+    });
+
+    test('the bar that stays on top of Settings is one line: Back and the four tabs', async ({ page }) => {
+      await openSettings(page, 'controls');
+      const mids = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#overlay .card header button')].map((b) => { const r = b.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+      expect(mids).toHaveLength(5);
+      expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(2);
+      expect(await page.evaluate(() => document.querySelector('#overlay .card header')!.getBoundingClientRect().height)).toBeLessThanOrEqual(72);
+      const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#overlay .card header .tab')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent));
+      expect(cut).toEqual([]);
+    });
+
+    test('the result card shows its three buttons at rest, and the review all of itself', async ({ page }) => {
+      await setShortTimer(page);
+      await startMatch(page);
+      await waitForResult(page);
+      await frames(page, 40);
+      const seen = (sel: string) => page.evaluate((s) => [...document.querySelectorAll<HTMLElement>(s)].filter((e) => e.getClientRects().length).map((e) => {
+        const r = e.getBoundingClientRect();
+        return { name: e.dataset.act ?? e.dataset.in ?? e.tagName, whole: r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5 };
+      }), sel);
+      const card = await seen('#result .card button');
+      expect(card.map((b) => b.name).sort()).toEqual(['next', 'retry', 'review']);
+      expect(card.filter((b) => !b.whole)).toEqual([]);
+      expect(await page.evaluate(() => { const v = document.querySelector('#result .verdict')!; return v.getClientRects().length; }), 'the verdict is one line').toBe(1);
+      await act(page, 'result', 'review').click();
+      await expect(page.locator('#review')).toBeVisible();
+      await frames(page, 10);
+      expect((await seen('#review button, #review input, #review select')).filter((b) => !b.whole)).toEqual([]);
+      expect(await page.evaluate(() => { const r = document.getElementById('review')!; return r.scrollHeight - r.clientHeight; })).toBeLessThanOrEqual(1);
+      const views = await page.evaluate(() => [...document.querySelectorAll('#review .rev-col .vp')].map((e) => e.getBoundingClientRect().height));
+      for (const h of views) expect(h).toBeGreaterThanOrEqual(78);
+    });
+  });
+
+  test.describe('the Rings page in a window between a phone and a tablet', () => {
+    test.use({ viewport: { width: 800, height: 600 } });
+    test('the maps and the options sit side by side, so Play is not a screen away from the options', async ({ page }) => {
+      await act(page, 'menu', 'rings').click();
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      const [map, route] = await page.evaluate(() => ['[data-act="rings-map"]', '[data-act="rings-route"]'].map((s) => { const r = document.querySelector(`#overlay ${s}`)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }));
+      expect(route.left).toBeGreaterThan(map.right);
+      expect(route.top).toBeLessThan(600);
+    });
+  });
+
   test.describe('the Rings page on an upright tablet', () => {
     test.use({ viewport: { width: 800, height: 1280 } });
     test('the options sit two by two: down goes to the one under, not the one beside', async ({ page, pad }) => {

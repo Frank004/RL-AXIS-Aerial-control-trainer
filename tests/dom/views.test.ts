@@ -11,7 +11,7 @@ import { setLang, t } from '../../src/app/i18n.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, updateRingsHud } from '../../src/app/rings/rings-ui.ts';
 import { ACTIONS, defaultProfile, store, type Prefs } from '../../src/app/store.ts';
 import { defaultPrefs, defaultStats } from '../../src/app/store-decode.ts';
-import { boardTable, chips, menuView, settingsView, type SettingsTab } from '../../src/app/ui-views.ts';
+import { boardTable, chips, menuView, padName, settingsView, type SettingsTab } from '../../src/app/ui-views.ts';
 import { RingsSim } from '../../src/core/rings/index.ts';
 import type { BoardEntry } from '../../src/core/endless.ts';
 import { TOUCH_SECONDS } from '../../src/core/touch.ts';
@@ -61,6 +61,21 @@ describe('controller name from the Gamepad API', () => {
     plugPad(bad);
     expectInert(attach(menuView()), benignMenu);
     expectInert(attach(renderRingsSetup({ mapId: 'beach', mode: 'normal', startLevel: 1, best: undefined, backButton: back() })), benignRings);
+  });
+});
+
+describe('the controller name as it is shown', () => {
+  it('leaves out what the browser adds in brackets about the vendor and the product', () => {
+    expect(padName('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)')).toBe('DualSense Wireless Controller');
+    expect(padName('Xbox Wireless Controller (Vendor: 045e Product: 0b13)')).toBe('Xbox Wireless Controller');
+    expect(padName('054c-0ce6-DualSense Wireless Controller')).toBe('054c-0ce6-DualSense Wireless Controller');
+  });
+  it('keeps a name that is nothing but such a bracket, and other brackets', () => {
+    expect(padName('(Vendor: 054c Product: 0ce6)')).toBe('(Vendor: 054c Product: 0ce6)');
+    expect(padName('Pro Controller (USB)')).toBe('Pro Controller (USB)');
+  });
+  it('is cut to 60 characters', () => {
+    expect(padName('x'.repeat(80))).toHaveLength(60);
   });
 });
 

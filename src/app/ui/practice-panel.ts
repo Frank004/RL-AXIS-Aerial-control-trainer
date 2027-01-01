@@ -27,9 +27,9 @@ export function renderPractice() {
   const s = (i: number, key: Key) => html`<div class="slider"><label for="p-s${i}">${t(key)}</label><input id="p-s${i}" type="range" min="-180" max="180" step="1" value="${Math.round(S.prac.pyr[i])}" data-in="pyr" data-i="${i}"><span class="num" id="p-v${i}">${Math.round(S.prac.pyr[i])}°</span></div>`;
   mount($('practice'), html`<div class="panel${S.prac.collapsed ? ' collapsed' : ''}">
     <div class="phead"><h2>${t('prac.title')}</h2><button class="btn small" data-act="p-toggle" aria-label="${t('prac.toggle')}" aria-expanded="${!S.prac.collapsed}">${S.prac.collapsed ? '▾' : '▴'}</button></div>
-    <h3>${t('prac.library')}</h3>
-    <select id="p-lib" class="w-full" data-in="lib" data-focus>${POSE_LIBRARY.map((p, i) => html`<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`)}</select>
-    <h3>${t('prac.editor')}</h3>
+    <h3 class="ph-word">${t('prac.library')}</h3>
+    <select id="p-lib" class="w-full" data-in="lib" data-focus aria-label="${t('prac.library')}">${POSE_LIBRARY.map((p, i) => html`<option value="${i}">${t(`pose.${p.id}` as Key)}</option>`)}</select>
+    <h3 class="ph-word">${t('prac.editor')}</h3>
     ${s(0, 'prac.pitch')}${s(1, 'prac.yaw')}${s(2, 'prac.roll')}
     <p id="p-est" class="msg"></p>
     <button class="btn small" data-act="p-capture">${t('prac.capture')}</button>

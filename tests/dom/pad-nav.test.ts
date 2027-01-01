@@ -66,6 +66,14 @@ describe('moving by position', () => {
     expect(spatialNext(items, b.settings, 0, 1)).toBeNull(); // not on the same line
   });
 
+  it('a control scrolled behind the bar of a card is not beside the bar\'s button', () => {
+    document.body.innerHTML = '<div class="card"><header><button id="back"></button></header><button id="opt"></button><button id="go"></button></div>';
+    const back = document.getElementById('back')!, opt = document.getElementById('opt')!, go = document.getElementById('go')!;
+    place(back, 460, 20, 80, 44); place(opt, 30, -60, 250, 110); place(go, 30, 270, 150, 44);
+    expect(spatialNext([back, opt, go], back, 0, -1)).toBeNull();
+    expect(spatialNext([back, opt, go], opt, 0, 1)).toBeNull();
+  });
+
   it('leaves out a control that is not shown', () => {
     const b = buttons(['top', 'hidden', 'bottom']);
     const items = Object.values(b);
@@ -155,6 +163,36 @@ describe('the Rings page, by where its lines are', () => {
     expect(focused()).toBe(get('rings-mode', 'normal'));
     moveRings(items, get('rings-boost'), -1, 0);
     expect(focused()).toBe(get('rings-mode', 'hard'));
+  });
+
+  it('up off the launch bar takes the line next to it, not a map far up the page that is in line with Play', () => {
+    const { items, get } = page();
+    // Endless on an upright tablet: the maps across the top, Route and Boost down the left, Play at the right of its bar
+    for (const gone of [get('rings-mode', 'normal'), get('rings-mode', 'hard'), get('rings-mode', 'impossible'), get('rings-lvl-open')]) gone.remove();
+    const left = items.filter((e) => e.isConnected);
+    ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'retro'].forEach((m, i) => place(get('rings-map', m), 20 + (i % 3) * 250, 80 + Math.floor(i / 3) * 190, 240, 180));
+    place(get('rings-route', 'course'), 20, 700, 180, 44); place(get('rings-route', 'endless'), 205, 700, 180, 44);
+    place(get('rings-boost'), 20, 800, 365, 50);
+    place(get('rings-go'), 430, 1200, 340, 50); place(get('rings-controls'), 20, 1205, 200, 44);
+    moveRings(left, get('rings-go'), -1, 0);
+    expect(focused()).toBe(get('rings-boost'));
+    moveRings(left, get('rings-boost'), -1, 0);
+    expect(focused()).toBe(get('rings-route', 'course'));
+    // two panes side by side, the options pane short (Endless on a wide window): Play, under the options, goes up
+    // into its own pane though the last line of maps in the other pane is nearer
+    ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'retro'].forEach((m, i) => place(get('rings-map', m), 20 + (i % 3) * 220, 80 + Math.floor(i / 3) * 170, 210, 160));
+    place(get('rings-route', 'course'), 720, 100, 230, 44); place(get('rings-route', 'endless'), 960, 100, 230, 44);
+    place(get('rings-boost'), 720, 200, 470, 50);
+    place(get('rings-go'), 900, 720, 340, 50); place(get('rings-controls'), 20, 725, 200, 44);
+    moveRings(left, get('rings-go'), -1, 0);
+    expect(focused()).toBe(get('rings-boost'));
+    // a line straight over the button and about as near is still the one taken
+    ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'retro'].forEach((m, i) => place(get('rings-map', m), 20 + (i % 3) * 250, 80 + Math.floor(i / 3) * 190, 240, 180));
+    place(get('rings-route', 'course'), 400, 660, 180, 44); place(get('rings-route', 'endless'), 585, 660, 180, 44);
+    place(get('rings-boost'), 400, 720, 365, 50);
+    place(get('rings-go'), 20, 800, 340, 50); place(get('rings-controls'), 400, 805, 200, 44);
+    moveRings(left, get('rings-go'), -1, 0);
+    expect(focused()).toBe(get('rings-map', 'ice'));
   });
 });
 
