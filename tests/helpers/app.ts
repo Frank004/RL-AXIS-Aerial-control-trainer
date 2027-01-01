@@ -13,12 +13,21 @@ export async function openApp(page: Page): Promise<void> {
  * finds a waiting button still and takes its centre; on a slow runner the press goes out after the
  * button has risen and lands under it, so nothing opens and nothing fails until the next check
  * (docs/CI.md, known failures). Wait here before the first pointer click on the menu, after a load,
- * a reload or a return from another screen. The blinking NEW badge never ends and is left out.
+ * a reload, a restart or a return from another screen. The blinking NEW badge never ends and is left out.
+ *
+ * Two things must hold: no entrance animation is left, and the buttons are in the same place on two
+ * frames running. The second is not a luxury: WebKit on CI's Linux calls an animation finished up to
+ * a frame before the button is drawn in its place, and a frame there can be long (seen 1 to 14 px short).
  */
 export async function menuReady(page: Page): Promise<void> {
   await expect(page.locator('#menu')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#menu, #menu *')]
-    .every((e) => e.getAnimations().every((a) => a.effect?.getComputedTiming().iterations === Infinity || a.playState === 'finished'))), { intervals: [100] }).toBe(true);
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const over = () => [...document.querySelectorAll('#menu, #menu *')]
+      .every((e) => e.getAnimations().every((a) => a.effect?.getComputedTiming().iterations === Infinity || a.playState === 'finished'));
+    const places = () => [...document.querySelectorAll('#menu [data-act]')].map((e) => { const r = e.getBoundingClientRect(); return `${r.left},${r.top}`; }).join(' ');
+    if (!over()) { resolve(false); return; }
+    requestAnimationFrame(() => { const then = places(); requestAnimationFrame(() => { resolve(over() && places() === then); }); });
+  })), { intervals: [100] }).toBe(true);
 }
 
 /** A `data-act` control inside one section. Hidden sections keep their old markup, so always scope. */
