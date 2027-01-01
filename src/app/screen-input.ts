@@ -38,6 +38,8 @@ export class ScreenInput {
   /** The stick, raw: the dead zone and the sensitivity are applied where the gamepad's are. */
   x = 0;
   y = 0;
+  /** Thumb travel to full deflection: a larger stick takes a longer push. */
+  travel = STICK_TRAVEL;
   private stickPointer: number | null = null;
   private originX = 0;
   private originY = 0;
@@ -57,7 +59,7 @@ export class ScreenInput {
   /** False for any finger but the one on the stick. */
   stickMove(pointer: number, px: number, py: number): boolean {
     if (pointer !== this.stickPointer) return false;
-    const v = stickVector(px - this.originX, py - this.originY);
+    const v = stickVector(px - this.originX, py - this.originY, this.travel);
     this.x = v.x; this.y = v.y;
     return true;
   }

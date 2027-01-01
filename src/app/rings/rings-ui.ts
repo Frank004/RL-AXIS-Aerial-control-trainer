@@ -12,6 +12,7 @@ import {
   type RingsRoute,
   type RingsSim,
 } from '../../core/rings/index.ts';
+import { mapImage } from './map-images.ts';
 import { controller } from '../controller.ts';
 import { html, mount } from '../dom.ts';
 import { getLang, t, type Key } from '../i18n.ts';
@@ -37,17 +38,6 @@ export interface RingsSetupOpts {
 export function ringsRunLabel(mapId: RingsMapId, mode: RingsMode, route: RingsRoute = 'course'): string {
   return `${t(`rings.map.${mapId}` as Key)} · ${route === 'endless' ? t('rings.route.endless') : t(`rings.mode.${mode}` as Key)}`;
 }
-
-/** In-engine screenshots of each world, shown on the map cards (`public/rings/`). */
-const MAP_SHOT: Record<RingsMapId, string> = {
-  beach: `${import.meta.env.BASE_URL}rings/beach.jpg`,
-  ice: `${import.meta.env.BASE_URL}rings/ice.jpg`,
-  forest: `${import.meta.env.BASE_URL}rings/forest.jpg`,
-  fire: `${import.meta.env.BASE_URL}rings/fire.jpg`,
-  caves: `${import.meta.env.BASE_URL}rings/caves.jpg`,
-  jungle: `${import.meta.env.BASE_URL}rings/jungle.jpg`,
-  gauntlet: `${import.meta.env.BASE_URL}rings/gauntlet.jpg`,
-};
 
 const MAX_TIER = Math.max(...RINGS_MAPS.map((m) => RINGS_MAP_META[m].tier));
 /**
@@ -130,7 +120,7 @@ export function renderRingsSetup(o: RingsSetupOpts): DocumentFragment {
             </button>`;
             // The accent colour and the picture are set as properties, never written into markup.
             card.querySelector<HTMLElement>('button')!.style.setProperty('--map-accent', meta.accent);
-            card.querySelector('img')!.src = MAP_SHOT[m];
+            card.querySelector('img')!.src = mapImage(m);
             return card;
           })}
         </div>

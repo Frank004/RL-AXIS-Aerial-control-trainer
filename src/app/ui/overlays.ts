@@ -9,6 +9,7 @@ import { store, BALL_SKINS } from '../store.ts';
 import { recordTag, settingsView, touchKind } from '../ui-views.ts';
 import { $, show, focusFirst, menuItems } from './dom-util.ts';
 import { ICONS } from './icons.ts';
+import { closeLayoutEditor, openLayoutEditor } from './layout-editor.ts';
 import { processInput } from '../../core/input.ts';
 import { LEVEL_CONFIG } from '../../core/scoring.ts';
 import { TOUCH_PARTS } from '../../core/touch.ts';
@@ -17,6 +18,8 @@ export function renderOverlay() {
   const top = S.overlays[S.overlays.length - 1];
   show('overlay', !!top);
   const el = $('overlay');
+  closeLayoutEditor(); // drawn again below if it is the one in front
+  el.classList.toggle('see-through', top === 'layout');
   if (!top) { mount(el); el.classList.remove('full'); S.overlayShown = ''; S.ringsLevelOpen = false; return; }
   // Re-rendering the same overlay (an option was picked) keeps the focus and scroll where they were.
   const key = `${S.overlays.length}:${top}${top === 'settings' ? `:${S.settingsTab}` : ''}${top === 'rings' ? `:${S.ringsLevelOpen ? 'lvl' : 'main'}` : ''}`; // a tab switch or level-list toggle moves focus intentionally
@@ -65,6 +68,8 @@ export function renderOverlay() {
       <div class="grid2">${CAR_KINDS.map((k) => html`<div class="carpick"><div class="vp" data-car="${k}"></div>
         <button class="btn${p.car === k ? ' sel' : ''}" data-act="set-car" data-v="${k}" ?data-focus="${p.car === k}"><span class="opt">${t(`car.${k}` as Key)}<small>${t(`car.${k}.d` as Key)}</small></span>
         <span class="val">${t(p.car === k ? 'car.selected' : 'car.select')}</span></button></div>`)}</div></div>`);
+  } else if (top === 'layout') {
+    openLayoutEditor(el, html`<button class="btn small primary" data-act="close" data-back>${t('layout.done')}</button>`);
   } else if (top === 'credits') {
     mount(el, html`<div class="card credits"><header><h2>${t('credits.title')}</h2>${back}</header>
       <p><strong>${t('credits.xl')}</strong></p>

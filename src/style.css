@@ -983,28 +983,27 @@ html.nopad .diag-note { display: none; }
    `drive` (Rings, the stick and every button) or `air` (the stick and Air Roll), and what they would cover moves. */
 #screen-controls { position: absolute; inset: 0; }
 #ui .sc-zone, #ui .sc-btn { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
-#ui .sc-zone { position: absolute; left: var(--sal); bottom: var(--sab); width: 54%; height: 66%; }
-.sc-base { position: absolute; left: 76px; top: calc(100% - 72px); width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .45); background: rgba(10, 14, 28, .4); opacity: .75; pointer-events: none; }
+#ui .sc-zone { position: absolute; bottom: var(--sab); }
+.sc-base { position: absolute; width: 132px; height: 132px; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid rgba(232, 236, 248, .45); background: rgba(10, 14, 28, .4); opacity: .75; pointer-events: none; }
 .sc-base.on { opacity: 1; border-color: var(--ghost); }
-.sc-knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: rgba(232, 236, 248, .82); border: 2px solid var(--void); }
-.sc-buttons { --sc-bottom: max(16px, calc(var(--sab) + 8px)); position: absolute; right: max(14px, var(--sar)); bottom: var(--sc-bottom); display: grid; grid-template-columns: 76px 76px; gap: 10px; }
-#ui .sc-btn { width: 76px; height: 76px; padding: 4px; display: grid; place-items: center; text-align: center; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .5); background: rgba(27, 36, 68, .74); color: var(--ink); font: 700 14px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.sc-knob { position: absolute; left: 26.5625%; top: 26.5625%; width: 46.875%; height: 46.875%; border-radius: 50%; background: rgba(232, 236, 248, .82); border: 2px solid var(--void); }
+/* Placed by their centre, and sized, from screen-layout.ts. --k is the size the player chose. */
+#ui .sc-btn { position: absolute; transform: translate(-50%, -50%); padding: 4px; display: grid; place-items: center; text-align: center; border-radius: 999px; border: 2px solid rgba(232, 236, 248, .5); background: rgba(27, 36, 68, .74); color: var(--ink); font: 700 calc(14px * var(--k, 1))/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+#ui .sc-btn[hidden] { display: none; }
 #ui .sc-btn.down { background: var(--amber); border-color: var(--amber); color: #1a1204; }
-#ui .sc-btn[data-b=boost] { grid-column: span 2; width: auto; border-radius: 38px; }
-html[data-controls=air] .sc-buttons { grid-template-columns: 76px; }
 
 /* Rings: the boost gauge sits above the buttons, the prompt to launch goes up under the HUD */
-html[data-controls=drive] .rings-boost-meter { bottom: calc(max(16px, calc(var(--sab) + 8px)) + 262px); }
+html[data-controls=drive] .rings-boost-meter { bottom: calc(max(16px, calc(var(--sab) + 8px)) + 262px + var(--sc-rise, 0px)); }
 html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(152px, calc(var(--sat) + 142px)); bottom: auto; }
 
 @media (max-width: 860px) and (orientation: portrait) {
   /* the guide rides above the stick, and what sat over the guide goes up with it */
-  html[data-controls=air] #padpanel { bottom: calc(max(8px, var(--sab)) + 138px); }
+  html[data-controls=air] #padpanel { bottom: calc(max(8px, var(--sab)) + 138px + var(--sc-extra, 0px)); }
   html[data-controls=air] #ui #padpanel .pad canvas { width: 72px; height: 72px; }
   html[data-controls=air] #practice .panel { max-height: 34dvh; }
   html[data-controls=air] #practice .panel.collapsed { max-height: none; }
-  html[data-controls=air] #practice .live { bottom: calc(max(8px, var(--sab)) + 278px); }
-  html[data-controls=air] #practice .demo { bottom: calc(max(8px, var(--sab)) + 272px); }
+  html[data-controls=air] #practice .live { bottom: calc(max(8px, var(--sab)) + 278px + var(--sc-extra, 0px)); }
+  html[data-controls=air] #practice .demo { bottom: calc(max(8px, var(--sab)) + 272px + var(--sc-extra, 0px)); }
 }
 
 @media (max-width: 860px) and (orientation: portrait) and (max-height: 700px) {
@@ -1015,21 +1014,50 @@ html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(152px, cal
 
 @media (max-height: 520px) and (orientation: landscape) {
   /* the corners belong to the thumbs: the guide is a low bar between them, whatever Settings says */
-  html[data-controls=air][data-guide] #ui #padpanel { top: auto; bottom: max(8px, var(--sab)); left: 50%; right: auto; transform: translateX(-50%); width: min(430px, calc(100vw - 340px)); display: block; }
+  html[data-controls=air][data-guide] #ui #padpanel { top: auto; bottom: max(8px, var(--sab)); left: 50%; right: auto; transform: translateX(-50%); width: min(430px, calc(100vw - 340px - 2 * var(--sc-extra, 0px))); display: block; }
   html[data-controls=air][data-guide] #ui #padpanel .pad { flex-direction: row; width: 100%; gap: 10px; padding: 8px 10px; }
   html[data-controls=air][data-guide] #ui #padpanel .pad canvas { width: 72px; height: 72px; }
   html[data-controls=air][data-guide] #ui #padpanel .pad .text { min-height: 0; }
   html[data-controls=air][data-guide] #ui #padpanel .pad .chips { flex-direction: row; flex-wrap: wrap; }
-  html[data-controls=air] #practice .panel { bottom: calc(max(8px, var(--sab)) + 140px); grid-auto-rows: max-content; }
+  html[data-controls=air] #practice .panel { bottom: calc(max(8px, var(--sab)) + 140px + var(--sc-extra, 0px)); grid-auto-rows: max-content; }
   html[data-controls=air] #practice .panel.collapsed { bottom: auto; }
-  html[data-controls=air] #practice .demo { left: auto; right: max(8px, var(--sar)); transform: none; bottom: calc(max(16px, calc(var(--sab) + 8px)) + 88px); }
-  /* a sideways phone is short: three buttons across, and Boost beside Gas in the row below */
-  html[data-controls=drive] .sc-buttons { grid-template-columns: repeat(3, 76px); }
-  html[data-controls=drive] .rings-boost-meter { width: 76px; height: 76px; left: auto; right: max(14px, var(--sar)); bottom: calc(max(16px, calc(var(--sab) + 8px)) + 170px); }
+  html[data-controls=air] #practice .demo { left: auto; right: max(8px, var(--sar)); transform: none; bottom: calc(max(16px, calc(var(--sab) + 8px)) + 88px + var(--sc-rise, 0px)); }
+  html[data-controls=air][data-hand=left] #practice .demo { left: max(8px, var(--sal)); right: auto; }
+  html[data-controls=drive] .rings-boost-meter { width: 76px; height: 76px; left: auto; right: max(14px, var(--sar)); bottom: calc(max(16px, calc(var(--sab) + 8px)) + 170px + var(--sc-rise, 0px)); }
   html[data-controls=drive] .rings-boost-meter b { font-size: 22px; }
   html[data-controls=drive] .rings-boost-meter label { font-size: 7px; bottom: 6px; }
   html[data-controls=drive] .rings-submeta { top: calc(max(6px, var(--sat)) + 46px); bottom: auto; }
   /* every banner drops under the title and flip pills */
   html[data-controls=drive] .rings-banner, html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(88px, calc(var(--sat) + 82px)); }
   html[data-controls=drive] .rings-banner[data-kind="ready"] { left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
+}
+
+/* The gauge at the size and in the place the player chose; over the buttons, on their side, until it is moved. */
+html[data-controls=drive] .rings-boost-meter { transform: scale(var(--sc-meter, 1)); transform-origin: 100% 100%; }
+html[data-controls=drive][data-hand=left] .rings-boost-meter { left: max(14px, var(--sal)); right: auto; transform-origin: 0 100%; }
+html[data-controls=drive][data-meter=beside] .rings-boost-meter { right: calc(max(14px, var(--sar)) + var(--sc-beside)); bottom: max(16px, calc(var(--sab) + 8px)); }
+html[data-controls=drive][data-hand=left][data-meter=beside] .rings-boost-meter { left: calc(max(14px, var(--sal)) + var(--sc-beside)); right: auto; }
+html[data-controls=drive][data-meter=moved] .rings-boost-meter { left: var(--sc-meter-x); top: var(--sc-meter-y); right: auto; bottom: auto; transform: translate(-50%, -50%) scale(var(--sc-meter, 1)); transform-origin: 50% 50%; }
+
+/* ---------- layout editor: the controls over the game, to be dragged ---------- */
+#overlay.see-through { padding: 0; display: block; overflow: hidden; background: rgba(10, 14, 28, .2); backdrop-filter: none; }
+#ui:has(.layout-edit) :is(#menu, #summary, #hud .rings-boost-meter) { visibility: hidden; }
+.layout-edit, .le-stage, .le-shot { position: absolute; inset: 0; width: 100%; height: 100%; }
+.le-shot { object-fit: cover; }
+.le-stage { touch-action: none; }
+#ui .le-piece { pointer-events: auto; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; outline: 2px dashed rgba(232, 236, 248, .4); outline-offset: 3px; }
+#ui .le-piece.picked { outline: 3px solid var(--amber); }
+.dragging .le-piece.picked { cursor: grabbing; }
+.le-bar { position: absolute; top: max(8px, var(--sat)); left: 50%; transform: translateX(-50%); width: min(400px, calc(100% - 16px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px; background: rgba(19, 26, 51, .94); border: 1px solid var(--line); border-radius: 8px; transition: opacity .15s; }
+.dragging .le-bar { opacity: .35; pointer-events: none; }
+.le-bar h2 { flex: 1; margin: 0; font-size: 18px; }
+.le-row { display: flex; gap: 8px; align-items: center; }
+.le-row .pill { flex: 1; justify-content: center; padding-inline: 8px; white-space: nowrap; }
+.le-size select { flex: 0 1 44%; min-width: 0; }
+.le-size input { flex: 1; min-width: 0; }
+.le-size output { min-width: 5ch; text-align: right; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .le-bar { width: min(360px, calc(100% - 300px)); min-width: 300px; gap: 4px; padding: 6px 10px; }
+  .le-bar .msg { display: none; }
+  .le-bar h2 { font-size: 15px; }
 }
