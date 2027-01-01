@@ -142,12 +142,16 @@ Anotados el 2027-01-01 sobre `7c3b1b2` ([ejecución 53106572106](https://github.
 
 «lays the trail along the way the car came, so a fast car leaves a line and not beads»: `expected 0 to be greater than 0` (línea 44). Falló en `main` y pasó en los PR #11 y #12 sin que nadie tocara ese código. Causa probable: `Puffs` reparte las partículas del tramo con `Math.random()` (`src/app/puffs.ts:144`), y a veces ninguna cae donde la prueba mira. Fijar el azar en la prueba, no bajar lo que exige. Terminado cuando pase 200 veces seguidas.
 
-### 3. WebKit agota a veces el minuto de espera — en observación
+### 3. Pruebas de WebKit que fallan una vez y pasan al reintentar — sin asignar
 
-Pruebas distintas en cada ejecución: `navigation.spec.ts:46` y `small-screens.spec.ts:160` en una; `rings.spec.ts:99`, `small-screens.spec.ts:367` y `:389` en otra del mismo commit (PR #11). `small-screens.spec.ts:389` también falló una vez en `main` y pasó al reintentar. En la segunda ejecución del PR #11 los errores son de tiempo agotado, no de un resultado equivocado. Sospecha, sin demostrar: runner lento. Antes de subir el límite, comparar la duración de la misma prueba en ejecuciones buenas y malas.
+- `navigation.spec.ts:46`: no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en el PR #13; en el PR #11 también falló esta prueba.
+- `small-screens.spec.ts:160` y `:309`: un `click` se queda esperando hasta agotar el minuto. La primera suele tardar menos de 20 s, así que no es solo lentitud.
+
+Causa desconocida. Empezar por la traza (`trace: 'retain-on-failure'`) de una ejecución fallida: qué tapa el botón o qué pantalla hay abierta. No subir el límite para esconderlas.
 
 ### Con arreglo en curso
 
+- **Pruebas de WebKit que tardan casi lo mismo que su límite**: `rings.spec.ts:99`, `small-screens.spec.ts:367` y `:389` rondan de 45 a 60 s en el runner cuando pasan, con un límite de 60. En el PR #11 el runner iba un 29 % más lento (mediana de 107 pruebas) y cayeron las tres. La rama `fix/endless-scenery` sube el límite a 120 s solo en CI. Si alguna agota también ese margen, ya no es lentitud: hay que investigarla.
 - **Dos avisos altos de `ws`** (`GHSA-25qv-j4h4-x525`, `GHSA-8862-65x6-997w`), job `Dependency audit`: los corrige el PR #11.
 - **`tests/rings-scene.test.ts`, «gives the making of the next level a few milliseconds of each frame…»**: agotaba los 5 s en el runner. La rama `fix/endless-scenery` le da 30 s.
 

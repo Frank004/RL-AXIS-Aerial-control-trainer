@@ -20,7 +20,8 @@ export default defineConfig({
   // Every page renders WebGL, mostly in software. Too many at once starve the frame loop and the
   // game (which caps a frame at 0.1 s) falls behind the wall clock.
   workers: CI ? 2 : 3,
-  timeout: 60_000,
+  // The longest take 45 to 60 s on a CI runner when all is well, and some runners are a third slower.
+  timeout: CI ? 120_000 : 60_000,
   expect: { timeout: 10_000 },
   reporter: [['list'], ['html', { outputFolder: 'tests/.artifacts/report', open: 'never' }]],
   use: {
