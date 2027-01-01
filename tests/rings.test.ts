@@ -228,6 +228,50 @@ describe('Rings maps, courses & escalating difficulty', () => {
     expect(avgGap.jungle).toBeGreaterThan(54);
     expect(avgGap.jungle).toBeLessThan(62);
   });
+
+  it('from Forest to Jungle an open stretch flies curves: the turn never reverses twice running where the gaps are long, a zigzag is a zone and not the whole level, and the zigzag levels keep theirs', () => {
+    /** Two corners reverse when they turn opposite ways and both are at least this sharp, degrees. */
+    const SHARP = 10;
+    const wrap = (d: number) => ((d % 360) + 540) % 360 - 180;
+    /**
+     * The longest chain of corners that each reverse the corner before: over the whole level, and
+     * over its open stretches alone (corners whose gaps in and out are both a tenth longer than the
+     * level's shortest). A break pad ends a chain.
+     */
+    const chains = (lvl: RingsLevel) => {
+      const c = lvl.rings.map((r) => r.center);
+      const ground = c.map((p, i) => (i === 0 ? 0 : Math.hypot(p[0] - c[i - 1][0], p[2] - c[i - 1][2])));
+      const shortest = Math.min(...ground.filter((g) => g > 0 && g <= 100));
+      const heading = c.map((p, i) => (i === 0 || ground[i] > 100 ? null : Math.atan2(-(p[0] - c[i - 1][0]), p[2] - c[i - 1][2]) * DEG));
+      let before: { turn: number; open: boolean } | null = null;
+      let chain = 0, chainOpen = 0, longest = 0, longestOpen = 0;
+      for (let k = 1; k < c.length - 1; k++) {
+        const into = heading[k], out = heading[k + 1];
+        if (into === null || out === null) { before = null; chain = 0; chainOpen = 0; continue; }
+        const here = { turn: wrap(out - into), open: ground[k] >= shortest * 1.1 && ground[k + 1] >= shortest * 1.1 };
+        const reverses = before !== null && before.turn * here.turn < 0 && Math.abs(before.turn) >= SHARP && Math.abs(here.turn) >= SHARP;
+        chain = reverses ? chain + 1 : 0;
+        chainOpen = reverses && here.open && before!.open ? chainOpen + 1 : 0;
+        longest = Math.max(longest, chain);
+        longestOpen = Math.max(longestOpen, chainOpen);
+        before = here;
+      }
+      return { longest, longestOpen };
+    };
+
+    for (const mapId of ['forest', 'fire', 'caves', 'jungle'] as const) {
+      for (const lvl of getRingsCourse(mapId)) {
+        const { longest, longestOpen } = chains(lvl);
+        // One reversal is a curve that ends and the next that begins; two running is a zigzag.
+        expect(longestOpen, `${mapId} L${lvl.number} reversals running on an open stretch`).toBeLessThanOrEqual(1);
+        // Before the curves a zigzag level reversed at every ring: 17 running in Forest, 22 in Fire.
+        expect(longest, `${mapId} L${lvl.number} reversals running`).toBeLessThanOrEqual(9);
+        if (lvl.patternKind === 'zigzag') expect(longest, `${mapId} L${lvl.number} keeps a zigzag zone`).toBeGreaterThanOrEqual(2);
+      }
+    }
+    // Beach and Ice were not asked for and keep their zigzag levels whole.
+    expect(chains(getRingsCourse('ice')[5]).longest).toBe(12);
+  });
 });
 
 describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, and Flip', () => {
