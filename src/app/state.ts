@@ -14,6 +14,8 @@ import type { RunKind } from './store.ts';
 import type { Key } from './i18n.ts';
 import type { LazyRings } from './rings/lazy.ts';
 import type { Scope } from './lifecycle.ts';
+import type { ScreenMode } from './screen-input.ts';
+import type { LayoutItem } from './screen-layout.ts';
 import { NEUTRAL_RAW, type Effective, type RawInput } from '../core/input.ts';
 import { makeState, type RotState } from '../core/physics.ts';
 import { makeBoost, type BoostState } from '../core/boost.ts';
@@ -26,7 +28,7 @@ import type { RoundSim, Recording, RoundSetup } from '../core/roundsim.ts';
 import { NEUTRAL_ACTION, type GuideAction, type GuidePhase, type GuidePlan, type GuidedRun, type RollSet } from '../core/guide.ts';
 
 export type Screen = 'loading' | 'menu' | 'arcade' | 'summary' | 'practice' | 'rings';
-export type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'touch' | 'rings';
+export type OverlayId = 'pause' | 'settings' | 'cars' | 'credits' | 'touch' | 'rings' | 'layout';
 
 /** The round being played: one pose of a match, one wave of an endless run, or a timed practice attempt. */
 export interface RoundCtx {
@@ -84,6 +86,8 @@ export interface AppState {
   screen: Screen;
   overlays: OverlayId[];
   settingsTab: SettingsTab;
+  /** The layout editor: which play it arranges, and the control its size slider is for. */
+  layout: { mode: ScreenMode; pick: LayoutItem | 'all' };
   pauseReason: Key | null;
   /** Set when play resumes: inputs read as neutral until the player lets go of everything. */
   awaitNeutral: boolean;
@@ -127,6 +131,7 @@ function freshState(scope: Scope, scene: SceneApi, rings: LazyRings, audio: Audi
     screen: 'loading',
     overlays: [],
     settingsTab: 'gameplay',
+    layout: { mode: 'drive', pick: 'all' },
     pauseReason: null,
     awaitNeutral: false,
     raw: { ...NEUTRAL_RAW },

@@ -157,7 +157,10 @@ game for a phone or tablet. The stick appears where the left thumb lands, and go
 dead zone and sensitivity as a controller stick. In the matches, endless runs, ball touches and free
 practice there is one button, Air Roll. In Rings there are five: Gas, Jump, Boost, Powerslide
 and Air Roll. The Air Roll button rolls left; the pill under the setting, Air Roll L or Air Roll R, changes
-its side. Brake has no button on screen. The keyboard and a controller work as always alongside
+its side. Brake has no button on screen. These options are together under **Digital controller**.
+**Edit layout** opens the controls over the game: drag one to move it, or pick it and change its size
+(70 to 150 %). Upright and sideways, and Rings and the aerial modes, keep an arrangement each; sizes are
+shared. **Left-handed** mirrors everything, moved controls included. The keyboard and a controller work as always alongside
 them.
 
 ## How it is built
@@ -251,8 +254,8 @@ tank shares the map's best times: it can only be slower than the same run with i
 - **No physical controller in the automated checks.** Detection, labels, bindings, disconnects and
   held buttons are tested with a simulated Gamepad. Real pads, and switching windows for real
   rather than through synthetic blur and visibility events, are manual checks.
-- **The on-screen controls have no Boost or Brake button,** so flying a Rings course needs a
-  keyboard or a controller. They have only been checked in emulated browsers, not on a phone.
+- **The on-screen controls have no Brake button:** braking in Rings needs a keyboard or a
+  controller. They have only been checked in emulated browsers, not on a phone.
 - **Everything stays in this browser.** Settings, the controller profile, records, the last 30
   sessions and the top 10 of each board live in `localStorage`; there is no account or sync, and
   clearing site data erases them. Stored values that are corrupt or out of range go back to their

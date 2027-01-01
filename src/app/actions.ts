@@ -12,12 +12,15 @@ import { startPractice, setTarget, startDemo, exportCalibration } from './modes/
 import { openReview, branchFromHere, closeReview, stepReview } from './modes/review.ts';
 import { openRingsSetup, startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
+import { defaultSizes, layoutKey } from './screen-layout.ts';
 import { S } from './state.ts';
 import { store, BALL_SKINS, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, SCREEN_ROLLS, defaultCamPrefs, isDefaultCam } from './store.ts';
 import { rollsNote, SETTINGS_TABS } from './ui-views.ts';
 import { $, markNav, applyLanguage } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
+import { LAYOUT_MODES, pickLayoutItem, sizeLayoutItem } from './ui/layout-editor.ts';
 import { renderOverlay } from './ui/overlays.ts';
+import { holdNow } from './ui/screen-place.ts';
 import { estimate, renderPractice } from './ui/practice-panel.ts';
 import { pyrFromQ } from '../core/math.ts';
 import { TICK_RATE, makeState, stateQuat } from '../core/physics.ts';
@@ -102,6 +105,19 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'set-skin': (el) => { const v = choice(el, BALL_SKINS); if (!v) return; store.prefs.ballSkin = v; store.savePrefs(); renderOverlay(); },
   'guide-pos': (el) => { const v = choice(el, GUIDE_POS); if (!v) return; store.prefs.guidePos = v; store.savePrefs(); placeGuide(); renderOverlay(); },
   'screen-roll': (el) => { const v = choice(el, SCREEN_ROLLS); if (!v) return; store.prefs.screenRoll = v; store.savePrefs(); applyRolls(); if (S.screen === 'practice') estimate(); renderOverlay(); },
+  'layout-edit': () => {
+    S.layout = { mode: S.screen === 'arcade' || S.screen === 'practice' ? 'air' : 'drive', pick: 'all' }; // the controls of the play under it
+    openOverlay('layout');
+  },
+  'layout-mode': (el) => { const v = choice(el, LAYOUT_MODES); if (!v) return; S.layout.mode = v; renderOverlay(); },
+  'layout-mirror': () => { store.prefs.screenMirror = !store.prefs.screenMirror; store.savePrefs(); renderOverlay(); },
+  // The arrangement in sight goes back to the factory's; the sizes are shared by all of them.
+  'layout-reset': () => {
+    store.prefs.screenLayout = { ...store.prefs.screenLayout, [layoutKey(S.layout.mode, holdNow())]: undefined };
+    store.prefs.screenSizes = defaultSizes();
+    S.layout.pick = 'all';
+    store.savePrefs(); renderOverlay();
+  },
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); applyLanguage(store.prefs.lang); renderOverlay(); },
   restart: () => { S.overlays.length = 0; renderOverlay(); if (S.screen === 'rings') startRings(); else if (S.match?.endless) startEndless(S.match.endless.touch); else startMatch(); S.awaitNeutral = true; },
   menu: () => { S.overlays.length = 0; renderOverlay(); S.round = null; S.match = null; S.review = null; S.rings.stop(); S.prac.cal = null; setScreen('menu'); },
@@ -204,6 +220,8 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     if (S.screen === 'practice') estimate();
   },
   'screen-controls': (el) => { store.prefs.screenControls = el.checked; store.savePrefs(); applyRolls(); renderOverlay(); }, // hints name the rolls the device has
+  'screen-mirror': (el) => { store.prefs.screenMirror = el.checked; store.savePrefs(); },
+  'layout-size': (el) => sizeLayoutItem(+el.value),
   hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
   effects: (el) => { store.prefs.effects = el.checked; store.savePrefs(); S.scene.effects = el.checked; },
   landscape: (el) => { store.prefs.landscape = el.checked; store.savePrefs(); }, // the Rings world reads it every frame
@@ -224,6 +242,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
 const selects: Record<string, (el: HTMLSelectElement) => void> = {
   // "Custom" only says the values differ from the preset: choosing it changes nothing.
   'cam-preset': (el) => { if (el.value === 'default') { Object.assign(store.prefs, defaultCamPrefs()); store.savePrefs(); } renderOverlay(); },
+  'layout-pick': (el) => pickLayoutItem(el.value),
   stick: (el) => { const right = el.value === 'right'; store.profile.axisX = right ? 2 : 0; store.profile.axisY = right ? 3 : 1; store.saveProfile(); renderOverlay(); },
   axis: (el) => { const k = el.dataset.k; if (k !== 'axisX' && k !== 'axisY') return; store.profile[k] = +el.value; store.saveProfile(); },
   // The panel is drawn again with the new pose: the list keeps its choice, and the focus if it had it (a controller
