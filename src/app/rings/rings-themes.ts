@@ -5,6 +5,7 @@ import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 import { countrySlices } from './rings-country.ts';
 import { runWhole, type Slices, type Step } from './rings-steps.ts';
+import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
 
 export interface RingsWorldTheme {
   id: RingsMapId;
@@ -35,6 +36,8 @@ export interface RingsWorldTheme {
   guideLine: number;
   particleColor: number;
   particleRise: number;
+  /** The map's light: see light-rig.ts. */
+  light: LightRig;
 }
 
 export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
@@ -67,6 +70,8 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0x8cf7e6,
     particleColor: 0xd9fff8,
     particleRise: 2.2,
+    // Late sun over a shallow sea: the water throws its teal back up.
+    light: { key: 0xfff2dc, keyPower: 2.2, sky: 0xbfe4f2, ground: 0x0f3a48, fillPower: 1.5, rim: 0x52e5d5, rimPower: 1 },
   },
   ice: {
     id: 'ice',
@@ -97,6 +102,8 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0x6be8ff,
     particleColor: 0xcceeff,
     particleRise: -3.5,
+    // A cold night: everything a shade bluer, ice light along the decks.
+    light: { key: 0xe8f2ff, keyPower: 2.2, sky: 0xb6d2ff, ground: 0x12223c, fillPower: 1.5, rim: 0x8fd4ff, rimPower: 1 },
   },
   forest: {
     id: 'forest',
@@ -127,6 +134,8 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0x88f7a6,
     particleColor: 0xc8ff70,
     particleRise: 1.8,
+    // Sun through the trees, green thrown back from the floor.
+    light: { key: 0xfff4d6, keyPower: 2.2, sky: 0xc6e3c8, ground: 0x14281a, fillPower: 1.5, rim: 0x88f7a6, rimPower: 0.9 },
   },
   fire: {
     id: 'fire',
@@ -157,6 +166,8 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0xff9a5c,
     particleColor: 0xff8a33,
     particleRise: 7.5,
+    // The lava lights everything from below and from ahead.
+    light: { key: 0xffe6cc, keyPower: 2.2, sky: 0xf2cdb8, ground: 0x5a1c0a, fillPower: 1.5, rim: 0xff7a3a, rimPower: 1 },
   },
   caves: {
     id: 'caves',
@@ -187,6 +198,8 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0xc8a2ff,
     particleColor: 0xc49cff,
     particleRise: 1.2,
+    // Crystal light: violet from below and along the decks.
+    light: { key: 0xeee6ff, keyPower: 2.2, sky: 0xcbbfff, ground: 0x1d1538, fillPower: 1.5, rim: 0xb37aff, rimPower: 1 },
   },
   jungle: {
     id: 'jungle',
@@ -217,6 +230,8 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0xc8f76e,
     particleColor: 0xe8ff80,
     particleRise: -0.9,
+    // Warm light through the canopy, leaf green thrown back.
+    light: { key: 0xfff2cf, keyPower: 2.2, sky: 0xd2e8bc, ground: 0x1c3016, fillPower: 1.5, rim: 0xc8f76e, rimPower: 0.9 },
   },
   // The Gauntlet: a neutral grey box, no theme yet. Only what the course needs to be read.
   gauntlet: {
@@ -248,6 +263,7 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     guideLine: 0xffc766,
     particleColor: 0x9aa7b5,
     particleRise: 0.3,
+    light: ROOM_LIGHT,
   },
 };
 

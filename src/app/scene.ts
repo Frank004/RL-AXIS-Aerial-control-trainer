@@ -8,6 +8,7 @@ import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, coarseShape, joinEdges, joinSha
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { FLIGHT } from '../core/rings/constants.ts';
 import { installGrade } from './grade.ts';
+import { ROOM_LIGHT, type LightRig } from './light-rig.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
 import { TyreSmoke } from './tyre-smoke.ts';
@@ -155,7 +156,9 @@ export class Scene3D {
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
   private casterMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private hulls = {} as Record<CarKind, THREE.Object3D>;
-  private key = new THREE.DirectionalLight(0xffffff, 2.2);
+  private key = new THREE.DirectionalLight(ROOM_LIGHT.key, ROOM_LIGHT.keyPower);
+  private fill = new THREE.HemisphereLight(ROOM_LIGHT.sky, ROOM_LIGHT.ground, ROOM_LIGHT.fillPower);
+  private rim = new THREE.DirectionalLight(ROOM_LIGHT.rim, ROOM_LIGHT.rimPower);
   private outline: ZoneState = 'out';
   /** The arrival ring stays hidden and only appears as the success burst at contact. */
   private ring: THREE.Mesh | null = null;
@@ -220,7 +223,7 @@ export class Scene3D {
       ballpick: mk(30, [1.6, 1.5, 13.8], [0, 0, 0]), // a lone ball at the origin, filling the tile
       rings: new THREE.PerspectiveCamera(58, 1, 0.1, 1800),
     };
-    this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x141a30, 1.5));
+    this.scene.add(this.fill);
     // The key light casts the one shadow map, a small one held tight around the player's car.
     const key = this.key;
     key.position.copy(KEY_DIR).multiplyScalar(KEY_DISTANCE);
@@ -234,9 +237,8 @@ export class Scene3D {
     sc.near = 8; sc.far = 70;
     sc.layers.set(SHADOW_LAYER);
     this.scene.add(key, key.target);
-    const rim = new THREE.DirectionalLight(0x4fe3ff, 1.0);
-    rim.position.set(-6, 2, 8);
-    this.scene.add(rim);
+    this.rim.position.set(-6, 2, 8);
+    this.scene.add(this.rim);
     // Lightweight procedural environment map so glossy paint, glass and alloy rims catch crisp reflections.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
@@ -889,13 +891,29 @@ export class Scene3D {
     this.viewCam = 'rings';
   }
   /** Switch between the default dark void theme and an environment-specific theme (e.g. glacier sky). */
-  setTheme(theme: { bg: number; fogNear: number; fogFar: number } | null) {
+  setTheme(theme: { bg: number; fogNear: number; fogFar: number; light?: LightRig } | null) {
+    this.setLight(theme?.light ?? ROOM_LIGHT);
     const key = theme ? `${theme.bg}:${theme.fogNear}:${theme.fogFar}` : 'default';
     if (key === this.themeKey) return;
     this.themeKey = key;
     const bg = theme?.bg ?? COLORS.bg;
     this.renderer.setClearColor(bg);
     this.scene.fog = new THREE.Fog(bg, theme?.fogNear ?? 40, theme?.fogFar ?? 130);
+  }
+
+  /**
+   * The colours and strengths of the three lights (light-rig.ts). Only numbers the shaders already read
+   * change, so nothing is compiled and it may be called every frame, as the Gauntlet does while one
+   * world turns into the next.
+   */
+  setLight(l: LightRig) {
+    this.key.color.setHex(l.key);
+    this.key.intensity = l.keyPower;
+    this.fill.color.setHex(l.sky);
+    this.fill.groundColor.setHex(l.ground);
+    this.fill.intensity = l.fillPower;
+    this.rim.color.setHex(l.rim);
+    this.rim.intensity = l.rimPower;
   }
 
   /**

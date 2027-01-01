@@ -70,6 +70,7 @@ export function buildViews(): View[] {
       before: () => {
         sceneState({ env: false, player: f.playerQuat, playerPos: f.playerPos, susp: f.susp, ghost: null });
         S.scene.setRingsCamera(f.camPos, f.camLook, f.fov);
+        if (f.light) S.scene.setLight(f.light);
       },
     });
   } else if (S.round) {

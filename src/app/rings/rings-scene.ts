@@ -34,7 +34,8 @@ import { DT } from '../../core/physics.ts';
 import { sampleSurface, type Surface } from '../../core/rings/surfaces.ts';
 import type { SuspensionView } from '../scene.ts';
 import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
-import { atmosphereAt, worldMixAt } from './gauntlet-worlds.ts';
+import { atmosphereAt, lightAt, worldMixAt } from './gauntlet-worlds.ts';
+import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
 import { buildBackdrop, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
@@ -254,6 +255,9 @@ export class RingsWorld {
   /** The far rows on the horizon of each Gauntlet world met so far. */
   private readonly backdrops = new Map<HorizonId, THREE.Mesh>();
   private readonly atmo = { sky: new THREE.Color(), floor: new THREE.Color(), floorEmissive: new THREE.Color(), particle: new THREE.Color(), fogNear: 0, fogFar: 0 };
+  /** The light where the car is this frame; in the Gauntlet the blend of two worlds', kept in `mixedLight`. */
+  private light: LightRig = ROOM_LIGHT;
+  private readonly mixedLight: LightRig = { ...ROOM_LIGHT };
   /** The run spends boost: the rings show their boost walls. Read from the sim each frame. */
   private boostWalls = false;
   /** Translucent, drawn after the opaque world and never writing depth, so they cost no sorting trouble. */
@@ -447,9 +451,9 @@ export class RingsWorld {
   }
 
   /** Returns the sky/fog configuration for `mapId` so Scene3D matches the world atmosphere. */
-  static themeFor(level: { mapId: RingsMapId; number: number }): { bg: number; fogNear: number; fogFar: number } {
+  static themeFor(level: { mapId: RingsMapId; number: number }): { bg: number; fogNear: number; fogFar: number; light: LightRig } {
     const th = themeOf(level);
-    return { bg: th.sky, fogNear: th.fogNear, fogFar: th.fogFar };
+    return { bg: th.sky, fogNear: th.fogNear, fogFar: th.fogFar, light: th.light };
   }
 
   /** Levels of the two routes never share a key: a joined level sits elsewhere than the original. */
@@ -482,6 +486,7 @@ export class RingsWorld {
    */
   private paintAtmosphere(level: RingsLevel, ringIndex: number): void {
     const atmo = this.atmo;
+    this.light = level.mapId === 'gauntlet' ? lightAt(level.number, ringIndex / Math.max(1, level.rings.length), this.mixedLight) : themeOf(level).light;
     if (level.mapId !== 'gauntlet') {
       // Another map after the Gauntlet in the same session: its own sky comes back.
       if (this.scene.background === atmo.sky) this.scene.background = null;
@@ -1063,7 +1068,7 @@ export class RingsWorld {
     dtSec = 1 / 60,
     cam: RingsCamSettings = RL_CAM_DEFAULT,
     stick: { x: number; y: number } = { x: 0, y: 0 },
-  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number; building: boolean } {
+  ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number; building: boolean; light: LightRig } {
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
@@ -1350,6 +1355,7 @@ export class RingsWorld {
       camLook: [this.camLook.x, this.camLook.y, this.camLook.z],
       fov,
       building: this.built,
+      light: this.light,
     };
   }
 
