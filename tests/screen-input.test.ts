@@ -36,8 +36,8 @@ describe('ScreenInput', () => {
   it('holds the stick and several buttons at once, each by its own finger', () => {
     const s = new ScreenInput();
     s.stickDown(1, 0, 0); s.stickMove(1, 0, -STICK_TRAVEL);
-    s.press(2, 'gas'); s.press(3, 'jump'); s.press(4, 'airRoll');
-    expect([s.y, s.held('gas'), s.held('jump'), s.held('airRoll'), s.held('handbrake')]).toEqual([1, true, true, true, false]);
+    s.press(2, 'gas'); s.press(3, 'jump'); s.press(4, 'rollLeft');
+    expect([s.y, s.held('gas'), s.held('jump'), s.held('rollLeft'), s.held('handbrake')]).toEqual([1, true, true, true, false]);
     s.lift(3);
     expect([s.y, s.held('gas'), s.held('jump')]).toEqual([1, true, false]);
   });
@@ -64,9 +64,9 @@ describe('ScreenInput', () => {
 });
 
 describe('the buttons', () => {
-  it('are gas, jump, powerslide and air roll while driving, and air roll alone in the air', () => {
+  it('are gas, jump, boost, powerslide and air roll left while driving, and air roll left alone in the air', () => {
     const ids = (mode: 'drive' | 'air') => SCREEN_BUTTONS.filter((b) => b.modes.includes(mode)).map((b) => b.id).sort();
-    expect(ids('drive')).toEqual(['airRoll', 'gas', 'handbrake', 'jump']);
-    expect(ids('air')).toEqual(['airRoll']);
+    expect(ids('drive')).toEqual(['boost', 'gas', 'handbrake', 'jump', 'rollLeft']);
+    expect(ids('air')).toEqual(['rollLeft']);
   });
 });

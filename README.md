@@ -137,9 +137,9 @@ a controller paired over Bluetooth or the on-screen controls, and the menu says 
 Settings › Controls › **On-screen controls** (off by default) draws a stick and buttons over the
 game for a phone or tablet. The stick appears where the left thumb lands, and goes through the same
 dead zone and sensitivity as a controller stick. In the matches, endless runs, ball touches and free
-practice there is one button, Air Roll. In Rings there are four: Gas, Jump, Powerslide and Air
-Roll. Boost and Brake have no button on screen, so flying a Rings course still needs a controller or
-a keyboard. The keyboard and a controller work as always alongside them.
+practice there is one button, Air Roll Left. In Rings there are five: Gas, Jump, Boost, Powerslide
+and Air Roll Left. Brake has no button on screen. The keyboard and a controller work as always alongside
+them.
 
 ## How it is built
 
