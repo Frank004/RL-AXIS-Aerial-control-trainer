@@ -717,10 +717,13 @@ export class RocketFlightModel implements FlightModel {
   }
 
   /**
-   * A car coming down on a pad on two wheels, its nose, tail, side or roof, or in the middle of a
-   * flip: tipped onto its wheels where it touches, and on the pad once three of them are in reach.
+   * A car coming down on a pad on two wheels, its nose, tail or side, or in the middle of a flip: tipped
+   * onto its wheels where it touches, and on the pad once three of them are in reach. On its roof it is
+   * the body's, as on any face (solid.ts): it slides there on its speed, rubbing it off, and nothing
+   * turns it back over but the player.
    */
   private tipOntoPad(state: FlightState, deck: RingPlatform, flipping: boolean, throttle: number, dt: number): void {
+    if (qRotate(stateQuat(state.rot), WORLD_UP)[1] < TOUCHDOWN.roofCos) return;
     const d = state.pos[1] - deck.surfaceY;
     if (this.touchDown(state, WORLD_UP, d, throttle, dt)) {
       this.landOnPad(state, deck.surfaceY + FLIGHT.carRestHeight);
@@ -729,7 +732,7 @@ export class RocketFlightModel implements FlightModel {
     const gap = hitFace(state, WORLD_UP, d, dt);
     const q = stateQuat(state.rot);
     if (!flipping && gap < TOUCHDOWN.rightingGap && qRotate(q, WORLD_UP)[1] < TOUCHDOWN.rightingCos) {
-      // On its side or roof: the shortest way back to flat, which for a car on its roof is about its nose.
+      // On its side: the shortest way back to flat.
       const tilt = qMul(q, qConj(qFromPYR(0, pyrFromQ(q).yaw, 0)));
       const back = tilt[3] < 0 ? 1 : -1;
       turnToward(state, [tilt[0] * back, tilt[1] * back, tilt[2] * back], TOUCHDOWN.rightingTorque, dt);

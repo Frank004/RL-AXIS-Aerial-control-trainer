@@ -873,6 +873,7 @@ describe('RingsSim Kismet state machine (Normal / Hard / Impossible + DI)', () =
 
   it('keeps flying after the gold ring until the car lands on the pad', () => {
     const sim = new RingsSim({ mode: 'normal', course: makeMiniCourse(), flightModel: airborneFlight });
+    sim.state.pos[1] += 3; // over the pad, not along its deck
     for (let tick = 0; tick < TICK_RATE * 3 && sim.ringsPassed < 2; tick++) {
       sim.stepTick({ ...NEUTRAL, gas: 1 });
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DT, stateQuat } from '../src/core/physics.ts';
+import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
 import {
   FLIGHT,
   GAUNTLET_LEVELS,
@@ -9,6 +9,7 @@ import {
   distToSegment,
   getEndlessCourse,
   getRingsCourse,
+  lowestPoint,
   makeFlightState,
   reachToward,
   ringsLevelCount,
@@ -16,8 +17,9 @@ import {
   RL_SCALE,
   type FlightInput,
   type FlightState,
+  type RingPlatform,
 } from '../src/core/rings/index.ts';
-import { qRotate, type Vec3 } from '../src/core/math.ts';
+import { qFromPYR, qRotate, type Vec3 } from '../src/core/math.ts';
 import { gauntletLine } from '../src/core/rings/gauntlet.ts';
 import { hazardHits, hazardPose, hazardReach, hazardTouch, type Hazard } from '../src/core/rings/hazards.ts';
 import { cross3, dot3, qFromUpForward, sampleSurface, type QuadSurface, type Surface } from '../src/core/rings/surfaces.ts';
@@ -309,6 +311,52 @@ describe('Checkpoints: a pad inside a Gauntlet level is where a fall returns to'
           expect(along, `L${lvl.number} pad after ring ${n}`).toBeLessThanOrEqual(-pad.halfLength + 1e-6);
         }
       }
+    }
+  });
+
+  /** Ways to come down on a pad: nose up, roll, and how far out from its middle as a share of its half width. */
+  const WAYS: [string, number, number, number][] = [
+    ['its wheels', 0, 0, 0], ['its roof', 0, 180, 0], ['its left side', 0, 90, 0], ['its right side', 0, -90, 0], ['its nose', -90, 0, 0], ['its tail', 90, 0, 0],
+    ['its roof, its middle past the edge', 0, 180, 1.04], ['its wheels, its middle past the edge', 0, 0, 1.04],
+  ];
+  /** Drops the car on `pad` that way and returns whether `done` came true, and how high its lowest point was then. */
+  const drop = (sim: RingsSim, pad: RingPlatform, [, nose, roll, out]: (typeof WAYS)[number], done: () => boolean) => {
+    const q = qFromPYR(nose, pad.yawDeg, roll), yaw = (pad.yawDeg * Math.PI) / 180;
+    sim.state = makeFlightState([pad.center[0] + Math.cos(yaw) * pad.halfWidth * out, pad.surfaceY - lowestPoint(q) + 1, pad.center[2] + Math.sin(yaw) * pad.halfWidth * out], [0, -10, 0], q, false);
+    for (let t = 0; t < TICK_RATE / 2; t++) {
+      sim.stepTick(NEUTRAL);
+      if (done()) return true;
+    }
+    return false;
+  };
+
+  it.each(WAYS)('takes a pad touched with %s', (...way) => {
+    const inner = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
+    inner.stepTick({ ...NEUTRAL, gas: 1 });
+    const pad = breaks(inner)[0];
+    inner.ringIndex = pad.ringsBefore!;
+    expect(drop(inner, pad, way, () => inner.checkpoint?.pad === pad)).toBe(true);
+
+    // The pad that ends a level, on every route and on an older map.
+    for (const [mapId, route] of [['gauntlet', 'course'], ['gauntlet', 'endless'], ['beach', 'course'], ['beach', 'endless']] as const) {
+      const sim = new RingsSim({ mapId, mode: 'normal', route, startLevel: 1 });
+      sim.stepTick({ ...NEUTRAL, gas: 1 });
+      sim.ringIndex = sim.currentLevel.rings.length;
+      (sim as unknown as { padPending: boolean }).padPending = true;
+      expect(drop(sim, sim.currentLevel.endPlatform, way, () => sim.level === 2), `${mapId} ${route}`).toBe(true);
+      expect(sim.deaths).toBe(0);
+    }
+  });
+
+  it('does not take a pad the car only passes over, or hits from underneath', () => {
+    const sim = new RingsSim({ mapId: 'gauntlet', mode: 'normal', startLevel: 1 });
+    sim.stepTick({ ...NEUTRAL, gas: 1 });
+    const pad = breaks(sim)[0];
+    sim.ringIndex = pad.ringsBefore!;
+    for (const [y, vy] of [[pad.surfaceY + 2, 5], [pad.surfaceY - 7, 30]]) {
+      sim.state = makeFlightState([pad.center[0], y, pad.center[2]], [0, vy, 0], [0, 0, 0, 1], false);
+      for (let t = 0; t < TICK_RATE / 4; t++) sim.stepTick(NEUTRAL);
+      expect(sim.checkpoint).toBeNull();
     }
   });
 

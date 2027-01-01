@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DT, MAX_ANG_SPEED, TICK_RATE } from '../src/core/physics.ts';
+import { DT, TICK_RATE } from '../src/core/physics.ts';
 import { DEG, RAD, angleBetweenDeg, qFromPYR, qMul, qNormalize, qRotate, type Quat, type Vec3 } from '../src/core/math.ts';
 import {
   FLIGHT,
@@ -14,8 +14,10 @@ import {
   startSettle,
   stepSettle,
   type FlightInput,
+  type FlightState,
   type RingPlatform,
 } from '../src/core/rings/index.ts';
+import type { Surface } from '../src/core/rings/surfaces.ts';
 
 const NEUTRAL: FlightInput = { pitch: 0, yaw: 0, roll: 0, steer: 0, stickY: 0, gas: 0, brake: 0, jump: false, boost: 0 };
 
@@ -292,33 +294,112 @@ describe('Coming down tilted: the car tips onto its wheels before it is on the g
     expect(roll({ ...NEUTRAL, roll: 1 })).toEqual(roll(NEUTRAL));
   });
 
-  it('never drops the car through the deck nor leaves it lying on it, whatever way up it comes', () => {
-    let slowest = 0;
+  it('never drops the car through the deck: it ends on its wheels or flat on its roof, whatever way up it comes', () => {
+    let roofs = 0, slowest = 0;
     for (let pitch = -90; pitch <= 90; pitch += 15) {
       for (let roll = -180; roll < 180; roll += 15) {
         const model = new RocketFlightModel();
         const s = above(qFromPYR(pitch, 20, roll), 400);
-        let t = 0;
-        while (!s.grounded && t < 480) {
+        let lowest = Infinity, t = 0;
+        for (; !s.grounded && t < 300; t++) {
           model.step(s, NEUTRAL, [WIDE], DT);
-          t++;
-          expect(s.pos[1]).toBeGreaterThan(PAD.surfaceY);
+          lowest = Math.min(lowest, s.pos[1]);
         }
-        expect(s.grounded, `pitch ${pitch} roll ${roll}`).toBe(true);
-        slowest = Math.max(slowest, t * DT);
+        expect(lowest).toBeGreaterThan(PAD.surfaceY);
+        if (s.grounded) { slowest = Math.max(slowest, t * DT); continue; }
+        roofs++;
+        expect(roofUp(s), `pitch ${pitch} roll ${roll}`).toBeLessThan(-0.99);
       }
     }
+    // On its nose, tail or side it is soon on its wheels.
+    expect(slowest).toBeGreaterThan(0);
     expect(slowest).toBeLessThan(1.4);
-  });
+    expect(roofs).toBeGreaterThan(0);
+  }, 30_000);
+});
 
-  it('rolls over from its roof by itself, under the car\'s top spin', () => {
-    const model = new RocketFlightModel();
-    const s = above(qFromPYR(0, 0, 175), 200);
-    let t = 0, spin = 0;
-    while (!s.grounded && t < 480) { model.step(s, NEUTRAL, [WIDE], DT); spin = Math.max(spin, Math.hypot(s.rot[4], s.rot[5], s.rot[6])); t++; }
-    // A half turn at 5.5 rad/s takes 0.57 s; RocketSim's auto-flip is on its wheels 0.67 to 0.70 s after the press.
-    expect(t * DT).toBeGreaterThan(0.55);
-    expect(t * DT).toBeLessThan(1.3);
-    expect(spin).toBeLessThanOrEqual(MAX_ANG_SPEED + 1e-9);
+const roofUp = (s: FlightState) => qRotate([s.rot[0], s.rot[1], s.rot[2], s.rot[3]], [0, 1, 0])[1];
+
+describe('On its roof', () => {
+  /** A slab as long and wide as `WIDE`, level or climbing at `deg` ahead of the car. */
+  const slab = (deg: number): Surface => {
+    const a = deg * RAD;
+    return { kind: 'quad', role: 'floor', center: [0, PAD.surfaceY, 0], u: [0, Math.sin(a), Math.cos(a)], v: [1, 0, 0], n: [0, Math.cos(a), -Math.sin(a)], halfU: 500, halfV: 500, drivable: true };
+  };
+  const FLOORS: [string, RingPlatform[], Surface[]][] = [['a pad', [WIDE], []], ['a slab', [], [slab(0)]]];
+  /** A car on its roof just over the deck, going `speed` UU/s ahead. */
+  const turtled = (speed: number) => makeFlightState([0, PAD.surfaceY + 1.5, 0], [0, -100 * RL_SCALE, speed * RL_SCALE], qFromPYR(0, 0, 180), false);
+  const speedUU = (s: FlightState) => Math.hypot(...s.vel) / RL_SCALE;
+
+  for (const [name, pads, slabs] of FLOORS) {
+    const play = (s: FlightState, input: FlightInput, sec: number, each?: () => void) => {
+      const model = new RocketFlightModel();
+      for (let i = 0; i < Math.round(sec * TICK_RATE) && !s.grounded; i++) { model.step(s, input, pads, DT, slabs); each?.(); }
+    };
+
+    it(`slides along ${name} without turning over, losing speed to the game's friction until it stops`, () => {
+      const s = turtled(1400);
+      play(s, NEUTRAL, 1);
+      const v1 = speedUU(s);
+      play(s, NEUTRAL, 2, () => expect(roofUp(s)).toBeLessThan(-0.99));
+      // 0.3 of gravity: 195 UU/s every second.
+      expect((v1 - speedUU(s)) / 2).toBeGreaterThan(180);
+      expect((v1 - speedUU(s)) / 2).toBeLessThan(210);
+      play(s, NEUTRAL, 7);
+      expect(speedUU(s)).toBeLessThan(15);
+      expect(s.grounded).toBe(false);
+      expect(roofUp(s)).toBeLessThan(-0.99);
+    });
+
+    it(`stays on its roof on ${name} however it lands on it, up to 30 degrees off`, () => {
+      for (const roll of [150, 165, 180, 195, 210]) for (const pitch of [-10, 0, 10]) for (const fall of [300, 600]) for (const ahead of [0, 1400, 2300]) {
+        const q = qFromPYR(pitch, 0, roll);
+        const s = makeFlightState([0, PAD.surfaceY - lowestPoint(q) + 0.02, 0], [0, -fall * RL_SCALE, ahead * RL_SCALE], q, false);
+        play(s, NEUTRAL, 2);
+        expect(s.grounded, `roll ${roll} pitch ${pitch} fall ${fall} ahead ${ahead}`).toBe(false);
+        expect(roofUp(s)).toBeLessThan(-0.97);
+      }
+    }, 30_000);
+
+    it(`keeps going along ${name} on boost`, () => {
+      const s = turtled(1400);
+      play(s, { ...NEUTRAL, boost: 1 }, 2);
+      expect(speedUU(s)).toBeGreaterThan(2200);
+      expect(roofUp(s)).toBeLessThan(-0.99);
+    });
+
+    it.each([[0, 1], [0, -1], [0, 0.9], [1000, 1], [1000, -1]])(`goes back onto its wheels on ${name} with air roll: at %i UU/s, roll %f`, (speed, roll) => {
+      const s = turtled(speed);
+      play(s, NEUTRAL, 1);
+      expect(s.grounded).toBe(false);
+      play(s, { ...NEUTRAL, roll }, 3);
+      expect(s.grounded).toBe(true);
+    });
+
+    it(`keeps a reset on ${name} until a jump spends it: with a direction as a flip, without one for nothing`, () => {
+      for (const [input, action] of [[{ ...NEUTRAL, roll: 1 }, 'flip'], [NEUTRAL, 'double_jump']] as const) {
+        const s = turtled(1400);
+        play(s, NEUTRAL, 4);
+        expect(s.hasFlip).toBe(true);
+        expect(s.flipTimer).toBe(Infinity);
+        play(s, { ...input, jump: true }, DT);
+        expect(s.lastAction).toBe(action);
+        expect(s.hasFlip).toBe(false);
+        // Lying on its roof does not give it back.
+        if (action === 'double_jump') { play(s, NEUTRAL, 3); expect(s.hasFlip).toBe(false); expect(roofUp(s)).toBeLessThan(-0.99); }
+        else {
+          let highest = -1;
+          play(s, { ...input, jump: true }, 0.6, () => { highest = Math.max(highest, roofUp(s)); });
+          expect(highest).toBeGreaterThan(0.8);
+        }
+      }
+    });
+  }
+
+  it('loses speed faster up a slope, still on its roof', () => {
+    const s = turtled(1400), model = new RocketFlightModel();
+    for (let i = 0; i < 2 * TICK_RATE; i++) model.step(s, NEUTRAL, [], DT, [slab(15)]);
+    expect(speedUU(s)).toBeLessThan(750);
+    expect(roofUp(s)).toBeLessThan(-0.94);
   });
 });

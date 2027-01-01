@@ -192,6 +192,8 @@ describe('Endless course: the 20 levels of a map joined into one run', () => {
         sim.state.vel = [ring.normal[0] * 36, ring.normal[1] * 36, ring.normal[2] * 36];
         const before = sim.level;
         for (let tick = 0; tick < TICK_RATE * 6 && sim.phase === 'flying' && sim.level === before; tick++) sim.stepTick(NEUTRAL);
+        // The first touch opens the next level; the wheels are all down a moment later.
+        for (let tick = 0; tick < TICK_RATE / 2 && sim.phase === 'flying' && !sim.state.grounded; tick++) sim.stepTick(NEUTRAL);
         const landed = sim.phase === 'finished' || (sim.level === before + 1 && sim.phase === 'flying' && sim.state.grounded);
         if (sim.deaths !== 0 || !landed) misses.push(`${mapId} L${lvl.number} ${sim.phase} level=${sim.level} ${sim.lastResetReason}`);
       }
@@ -278,6 +280,8 @@ describe('RingsSim on the Endless route', () => {
     let t = 0;
     while (sim.level === 1 && t++ < TICK_RATE * 3) sim.stepTick({ ...NEUTRAL, pitch: -0.25 });
     expect(sim.level).toBe(2);
+    // Its nose is over the pad first, and opens the level; its wheels settle with its middle over it.
+    for (t = 0; !sim.state.grounded && t < 10; t++) sim.stepTick({ ...NEUTRAL, pitch: -0.25 });
     expect(sim.awaitingPad).toBe(false);
     expect(sim.ringIndex).toBe(0);
     expect(sim.phase).toBe('flying');

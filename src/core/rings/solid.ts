@@ -173,6 +173,28 @@ function deepest(s: Solid, body: readonly Vec3[], state: FlightState, prevPos: V
   return across < MIN_ACROSS ? null : { depth: deep / across, n, arm, driven, under: false };
 }
 
+/** A point this close over a deck is on it, and one that has sunk in no deeper than this is still on its top (u). */
+const TOUCH_OVER = 0.005;
+const TOUCH_UNDER = 0.8;
+
+/**
+ * Whether any part of the car, tyres or body, is on top of `pad`: its wheels, its roof, its nose or one
+ * corner over the edge. The pad's sides and its underside are not its deck.
+ */
+export function touchesDeck(state: FlightState, pad: RingPlatform): boolean {
+  const s = solidOf(pad);
+  if (!near(s, state.pos)) return false;
+  const q = stateQuat(state.rot);
+  for (const body of [TYRES, BODY]) {
+    for (const point of body) {
+      place(s, addScaled3(state.pos, qRotate(q, point), 1), now);
+      const over = now[0] - s.half[0];
+      if (over <= TOUCH_OVER && over >= -TOUCH_UNDER && Math.abs(now[1]) <= s.half[1] && Math.abs(now[2]) <= s.half[2]) return true;
+    }
+  }
+  return false;
+}
+
 /** Whether any of the car can be in the solid from where its pivot is. */
 function near(s: Solid, p: Vec3): boolean {
   const r = place(s, p, now);

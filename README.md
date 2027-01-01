@@ -215,8 +215,13 @@ docs/         assets, calibration, storage, security headers, HTML sinks, CI, pe
   What is drawn settles over the next frames instead (`src/core/rings/landing.ts`): the wheels
   that reach the deck first hold the car up, the body tips down onto the others and sinks into
   its springs, with the spring rate, the two damping ratios and the 12 UU of travel taken from
-  RocketSim's suspension setup. A car that lands on its roof rolls back over at the game's
-  auto-flip rate (0.4 s for a half turn) rather than staying there as in the game.
+  RocketSim's suspension setup. A car that lands on its roof stays on it: it slides on with the
+  speed it had, losing it to the game's body friction (0.3 of gravity, 195 UU/s every second)
+  unless the boost makes up for it, and only the player turns it back, with air roll held all
+  the way. On its side it still comes down onto its wheels. A flip it still had is kept until a
+  jump spends it. Here the game's auto-flip (a jump on the roof turns the car over) is left out on
+  purpose. A pad counts, as the end of a level or as a checkpoint, on the first touch of its deck
+  with any part of the car.
 
 ### Boost
 
