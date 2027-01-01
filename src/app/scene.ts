@@ -7,7 +7,7 @@ import type { Quat, Vec3 } from '../core/math.ts';
 import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, coarseShape, joinEdges, joinShape } from './car-assembly.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { FLIGHT } from '../core/rings/constants.ts';
-import { installGrade } from './grade.ts';
+import { installGrade, setGrade } from './grade.ts';
 import { ROOM_LIGHT, type LightRig } from './light-rig.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
@@ -930,9 +930,9 @@ export class Scene3D {
   }
 
   /**
-   * The colours and strengths of the three lights (light-rig.ts). Only numbers the shaders already read
-   * change, so nothing is compiled and it may be called every frame, as the Gauntlet does while one
-   * world turns into the next.
+   * The colours and strengths of the three lights and the grade that goes with them (light-rig.ts). Only
+   * numbers the shaders already read change, so nothing is compiled and it may be called every frame,
+   * as the Gauntlet does while one world turns into the next.
    */
   setLight(l: LightRig) {
     this.key.color.setHex(l.key);
@@ -942,6 +942,7 @@ export class Scene3D {
     this.fill.intensity = l.fillPower;
     this.rim.color.setHex(l.rim);
     this.rim.intensity = l.rimPower;
+    setGrade(this.renderer, l);
   }
 
   /**
