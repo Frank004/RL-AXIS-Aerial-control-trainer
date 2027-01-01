@@ -12,6 +12,7 @@
 //   LOOK_EFFECTS=off          the «Graphics effects» setting off (the lighter drawing)
 //   LOOK_SCENES=menu,beach    which scenes (default: menu and every Rings map); `gauntlet@6` starts a map at a level
 //   LOOK_ROUNDS=3             rounds per scene and build
+//   LOOK_DRIVE=1              hold gas and boost while timing: the car leaves the pad, flies, falls and respawns, with its flame, trail and ring flashes
 //   LOOK_SIZE=1280x800        viewport; LOOK_DPR=1 its pixel ratio
 //   LOOK_SHOTS=<folder>       also save a picture of every scene and build there (no timing overlay)
 //   LOOK_OUT=<file.json>      write the numbers there
@@ -32,6 +33,7 @@ const rounds = Number(process.env.LOOK_ROUNDS) || 3;
 const [width, height] = (process.env.LOOK_SIZE ?? '1280x800').split('x').map(Number);
 const dpr = Number(process.env.LOOK_DPR) || 1;
 const shots = process.env.LOOK_SHOTS ? path.resolve(process.env.LOOK_SHOTS) : null;
+const drive = !!process.env.LOOK_DRIVE;
 const WARM = 40, FRAMES = 120;
 
 const GL_ARGS = gl === 'gpu'
@@ -88,6 +90,7 @@ try {
     rows[scene] = {};
     for (let r = 0; r < rounds; r++) for (const b of builds) {
       const page = await open(browser, b.url, scene, true);
+      if (drive && scene !== 'menu') { await page.keyboard.down('KeyW'); await page.keyboard.down('KeyF'); }
       const c = await cost(page);
       await page.close();
       renderer ||= c.renderer;
@@ -108,4 +111,4 @@ try {
 }
 const result = { date: new Date().toISOString(), gl, renderer, effects, viewport: [width, height], dpr, rounds, framesPerRun: FRAMES, builds, rows };
 if (process.env.LOOK_OUT) { mkdirSync(path.dirname(path.resolve(process.env.LOOK_OUT)), { recursive: true }); writeFileSync(path.resolve(process.env.LOOK_OUT), JSON.stringify(result, null, 2) + '\n'); }
-console.log(`${gl}${renderer ? ` (${renderer})` : ''}, effects ${effects ? 'on' : 'off'}, ${width}x${height} @${dpr}, median of ${FRAMES} frames, ${rounds} rounds`);
+console.log(`${gl}${renderer ? ` (${renderer})` : ''}, effects ${effects ? 'on' : 'off'}${drive ? ', gas and boost held' : ''}, ${width}x${height} @${dpr}, median of ${FRAMES} frames, ${rounds} rounds`);
