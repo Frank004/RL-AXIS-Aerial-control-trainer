@@ -107,5 +107,8 @@ jobs:
           name: playwright-report-${{ matrix.browser }}
           path: |
             tests/.artifacts/
+          # The folder's name begins with a dot, and the action leaves such folders out unless told:
+          # without this no report, screenshot or trace of a failed test was ever uploaded.
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
