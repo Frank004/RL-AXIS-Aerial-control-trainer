@@ -1,5 +1,6 @@
 /**
- * Puffs the car leaves behind it in Rings: the smoke of tyres that slide, and the trail of the boost.
+ * Puffs the car leaves behind it in Rings: the smoke of tyres that slide, the trail of the boost, and
+ * the dust of a hard landing.
  *
  * Each is one `THREE.Points` with a ring buffer of puffs, so a whole effect is a single draw call. A
  * puff is left where it was made (the car drives away from it), drifts, changes size and fades.
@@ -38,6 +39,11 @@ export const TYRE_SMOKE: PuffLook = { max: 192, rate: 70, life: [0.9, 1.3], size
  * the camera looks straight down it from behind the car, where puffs of light pile up on one another.
  */
 export const BOOST_TRAIL: PuffLook = { max: 96, rate: 90, life: [0.16, 0.32], size: [0.42, 0.08], opacity: 0.32, color: 0xffa040, glow: true, jitter: 0.06, scatter: 0.3, up: [-0.1, 0.2], rise: 0.3, drag: 1.6, alongPath: true };
+/**
+ * The dust a hard landing raises: thrown out low from under the wheels in one burst (never by rate), stopped
+ * within a car's length and gone in well under a second.
+ */
+export const LAND_DUST: PuffLook = { max: 64, rate: 0, life: [0.4, 0.7], size: [0.4, 1.8], opacity: 0.35, color: 0xd9dbda, glow: false, jitter: 0.3, scatter: 7, up: [0.1, 0.7], rise: 0.2, drag: 4.5, alongPath: false };
 
 const VERTEX = /* glsl */ `
 attribute float aSize;
@@ -149,6 +155,15 @@ export class Puffs {
     const g = this.points.geometry;
     g.attributes.position.needsUpdate = g.attributes.aSize.needsUpdate = g.attributes.aAlpha.needsUpdate = true;
     this.points.visible = this.alive > 0;
+  }
+
+  /**
+   * Make `puffs` at once, shared among the first `count` of `emitters`, at a strength in [0, 1]: what a
+   * blow raises, whatever the rate. They show from the next `step` on.
+   */
+  burst(puffs: number, strength: number, emitters: readonly THREE.Vector3[], count: number) {
+    if (count <= 0) return;
+    for (let i = 0; i < puffs; i++) this.spawn(emitters[i % count], strength);
   }
 
   private readonly between = new THREE.Vector3();

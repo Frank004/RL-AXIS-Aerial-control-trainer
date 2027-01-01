@@ -26,6 +26,7 @@ export const STALL_MS = 20000;
 export interface RingsHooks {
   onRingHit?: (impactSpeed: number) => void;
   onCarAction?: (action: CarSoundAction) => void;
+  onLanding?: (strength: number) => void;
 }
 
 /** Makes the mode for a scene, once its code is in. */

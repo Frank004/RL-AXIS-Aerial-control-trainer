@@ -123,6 +123,7 @@ export function createApp(parts: AppParts = {}): App {
       }, {
         onRingHit: (speed) => audio.playRingHit(speed),
         onCarAction: (action) => audio.playCarAction(action),
+        onLanding: (strength) => scene.landDust(strength),
       });
       initState(run, scene, rings, audio);
       run.listen($('load-retry'), 'click', loadAll);
