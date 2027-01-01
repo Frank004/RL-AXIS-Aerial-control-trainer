@@ -467,3 +467,35 @@ Preparar los shaders no quita trabajo, lo cambia de sitio: las dos compilaciones
 La entrada de la rama cae entre las dos medidas de `main`: lo que añaden las dos compilaciones no se distingue del ruido de la propia carga, y tampoco queda demostrado que sea cero.
 
 Sin medir: el coste del destello mientras se ve (una llamada de dibujo de una malla de 768 triángulos sin luz), una gráfica integrada y un móvil. Los tiempos de Retro por software son de antes de preparar los shaders; con el coche quieto eso no cambia lo que se dibuja. Nadie ha escuchado todavía el ambiente ni el limitador: sus niveles salen de un render fuera de línea en Chromium y WebKit, no del oído.
+
+## Color por mapa y polvo al aterrizar (rama `feat/look-grade-dust`, 2026-12-31)
+
+Cada mapa y cada mundo del Retro revela su imagen a su manera, y un aterrizaje fuerte levanta polvo. La condición es la de siempre: no perder rendimiento frente a `main` (`1fcef37`) y no tocar la sala del simulador.
+
+| Cambio | Cómo se hace | Coste por frame |
+| --- | --- | --- |
+| Color y exposición por mapa | La corrección de color ya iba dentro del shader (`grade.ts`). Cada mapa le pone encima la suya (`Grade`, junto a su luz): exposición, un filtro sobre las sombras y otro sobre las luces, y algo más o menos de saturación y contraste. Son dos valores que comparten todos los shaders con luz, más la exposición que three.js ya enviaba | Unas pocas operaciones más por píxel con luz; ninguna pasada, ningún shader de más |
+| Polvo al aterrizar | Una ráfaga de 12 a 32 puntos bajo las cuatro ruedas, con el mismo efecto que el humo (`puffs.ts`), cuando el coche cae sobre una plataforma a más de 16 u/s; toda la fuerza a partir de 37 u/s, la caída desde la altura habitual de un aro | Una llamada de dibujo durante menos de un segundo |
+
+Lo que hay que saber del color:
+
+- La corrección de base (`grade.ts`) solo alcanza al material estándar: coches, plataformas, aros y piezas. El paisaje usa el material Lambert y three.js lo identifica después de ese paso del shader, así que el paisaje nunca la tuvo y se ve tal como está pintado. Eso no cambia.
+- La parte del mapa sí llega al paisaje, porque sus dos materiales lo piden (`gradedByMap`): así la imagen con luz se mueve entera. El cielo, la niebla, el horizonte y lo que no lleva luz no cambian.
+- En la sala la parte del mapa vale «por uno» y «más nada» en cada paso, y la imagen sale idéntica a la de `main` píxel a píxel (práctica a 1280×800, recién cargada y después de una partida en Fire: 0 píxeles distintos).
+- Los valores compartidos funcionan porque three.js copia los uniformes de cada material pero pasa tal cual un `Float32Array`. Una prueba (`tests/light-rig.test.ts`) fija ese comportamiento: si una versión nueva de three.js lo cambia, falla ahí y no en pantalla.
+
+El polvo no sale en paredes, techos ni curvas empinadas (el polvo sube según el eje Y del mundo), ni en bajo detalle, ni al aparecer el coche, ni al cruzar la junta entre dos plataformas. Tampoco en el aterrizaje que termina un nivel en la ruta por niveles: en ese mismo instante el coche pasa a la salida del nivel siguiente y el polvo se quedaría donde ya no está; en Endless el coche sigue donde cayó y sí lo levanta. Un salto corto no levanta nada; uno largo, apenas. El polvo es claro y discreto: se ve bien sobre una plataforma oscura (Fire), menos sobre arena (Beach) y casi nada sobre la plataforma clara del Retro.
+
+Contadores con el coche quieto, idénticos en `main` y en la rama en los ocho escenarios (llamadas, triángulos y programas: 10 en el menú, 22 en Beach e Ice, 23 en los demás). Del reposo a después del primer boost y el primer aro, y del reposo a después de un doble salto y su aterrizaje, la rama no compila ningún shader: el polvo comparte el del humo y se prepara con él al entrar a Rings.
+
+Coste de un frame entero por software (SwiftShader, 640×400, coche quieto, cinco corridas intercaladas, `main` dos veces como control), en ms:
+
+| | `main` (dos veces) | Rama |
+| --- | --- | --- |
+| Menú | 20,1 y 19,8 | 19,8 |
+| Beach | 32,3 y 32,5 | 32,4 |
+| Retro | 46,8 y 47,2 | 46,2 |
+
+Con la GPU (Apple M5 Pro, 1280×800) las dos versiones dan unos 2 ms por frame en todos los escenarios.
+
+Sin medir: el coste del polvo mientras se ve (una llamada de dibujo de hasta 64 puntos, como el humo), una gráfica integrada y un móvil.

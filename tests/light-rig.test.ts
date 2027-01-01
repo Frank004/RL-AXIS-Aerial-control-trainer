@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { RingsSim } from '../src/core/rings/index.ts';
+import { NO_GRADE, gradedByMap, installGrade, setGrade } from '../src/app/grade.ts';
 import { ROOM_LIGHT, mixLight, type LightRig } from '../src/app/light-rig.ts';
 import { RINGS_THEMES } from '../src/app/rings/rings-themes.ts';
 import { GAUNTLET_WORLDS, LEVELS_PER_WORLD, lightAt } from '../src/app/rings/gauntlet-worlds.ts';
@@ -14,7 +15,57 @@ const rigs: [string, LightRig][] = [
 
 describe('The light of a scene', () => {
   it('keeps the simulator room as it was: white key, blue sky fill over a dark floor, cyan rim', () => {
-    expect(ROOM_LIGHT).toEqual({ key: 0xffffff, keyPower: 2.2, sky: 0xbfd4ff, ground: 0x141a30, fillPower: 1.5, rim: 0x4fe3ff, rimPower: 1 });
+    expect(ROOM_LIGHT).toEqual({ key: 0xffffff, keyPower: 2.2, sky: 0xbfd4ff, ground: 0x141a30, fillPower: 1.5, rim: 0x4fe3ff, rimPower: 1, ...NO_GRADE });
+  });
+
+  it('develops the simulator room with no grade of a map over it', () => {
+    expect(NO_GRADE).toEqual({ exposure: 1, saturation: 0, contrast: 0, tintDark: 0xffffff, tintBright: 0xffffff });
+    expect(RINGS_THEMES.gauntlet.light).toBe(ROOM_LIGHT);
+  });
+
+  it('gives every map and every Gauntlet world a grade of its own, a small one', () => {
+    const seen = new Set<string>();
+    for (const [name, l] of rigs) {
+      if (l === ROOM_LIGHT) continue;
+      seen.add([l.exposure, l.saturation, l.contrast, l.tintDark, l.tintBright].join());
+      expect(l.exposure, name).toBeGreaterThanOrEqual(0.9);
+      expect(l.exposure, name).toBeLessThanOrEqual(1.1);
+      expect(Math.abs(l.saturation), name).toBeLessThanOrEqual(0.15);
+      expect(l.contrast, name).toBeGreaterThanOrEqual(0);
+      expect(l.contrast, name).toBeLessThanOrEqual(0.2);
+      // A filter takes a little of a colour away; it does not paint the picture.
+      for (const c of [...channels(l.tintDark), ...channels(l.tintBright)]) expect(c, `${name} filter`).toBeGreaterThanOrEqual(0xcc);
+    }
+    expect(seen.size).toBe(rigs.length - 1);
+  });
+
+  it('hands the grade to every lit shader through two values they all share', () => {
+    const renderer = { toneMapping: 0, toneMappingExposure: 1 } as unknown as THREE.WebGLRenderer;
+    installGrade(renderer);
+    expect(renderer.toneMapping).toBe(THREE.CustomToneMapping);
+    const shared = (id: string) => THREE.ShaderLib[id].uniforms as Record<string, { value: Float32Array }>;
+    // What a material gets is a copy of its shader's uniforms: the copy has to hold the same two arrays.
+    for (const id of ['standard', 'physical', 'lambert']) {
+      const copy = THREE.UniformsUtils.clone(shared(id)) as Record<string, { value: Float32Array }>;
+      expect(copy.gradeDark.value, id).toBe(shared('standard').gradeDark.value);
+      expect(copy.gradeBright.value, id).toBe(shared('standard').gradeBright.value);
+    }
+    setGrade(renderer, { exposure: 0.97, saturation: 0.08, contrast: 0.1, tintDark: 0xff8000, tintBright: 0x0080ff });
+    expect(renderer.toneMappingExposure).toBe(0.97);
+    expect([...shared('lambert').gradeDark.value]).toEqual([1, 128 / 255, 0, 0.08].map(Math.fround));
+    expect([...shared('lambert').gradeBright.value]).toEqual([0, 128 / 255, 1, 0.1].map(Math.fround));
+    setGrade(renderer, NO_GRADE);
+    expect(renderer.toneMappingExposure).toBe(1);
+    expect([...shared('standard').gradeDark.value, ...shared('standard').gradeBright.value]).toEqual([1, 1, 1, 0, 1, 1, 1, 0]);
+  });
+
+  it('marks a map\'s scenery to take the map\'s grade, which the shader cannot tell by itself', () => {
+    const plain = new THREE.MeshLambertMaterial();
+    plain.defines = { OTHER: 1 };
+    const mat = gradedByMap(plain);
+    expect(mat.defines).toEqual({ OTHER: 1, MAP_GRADE: '' });
+    expect(new THREE.MeshStandardMaterial().defines).toHaveProperty('STANDARD');
+    expect(new THREE.MeshLambertMaterial().defines ?? {}).not.toHaveProperty('LAMBERT');
   });
 
   it('gives every map and every Gauntlet world its own light, near the room in strength', () => {
@@ -47,6 +98,9 @@ describe('The light of a scene', () => {
     expect(mixLight(a, b, 0, out)).toEqual(a);
     expect(mixLight(a, b, 1, out)).toEqual(b);
     const half = mixLight(a, b, 0.5, out);
+    expect(half.exposure).toBeCloseTo((a.exposure + b.exposure) / 2, 10);
+    expect(half.saturation).toBeCloseTo((a.saturation + b.saturation) / 2, 10);
+    expect(Math.abs(channels(half.tintDark)[0] - (channels(a.tintDark)[0] + channels(b.tintDark)[0]) / 2)).toBeLessThanOrEqual(0.5);
     channels(half.rim).forEach((c, i) => expect(Math.abs(c - (channels(a.rim)[i] + channels(b.rim)[i]) / 2)).toBeLessThanOrEqual(0.5));
   });
 

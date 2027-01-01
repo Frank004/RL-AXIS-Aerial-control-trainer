@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BOOST_TRAIL, Puffs, TYRE_SMOKE } from '../src/app/puffs.ts';
+import { BOOST_TRAIL, LAND_DUST, Puffs, TYRE_SMOKE } from '../src/app/puffs.ts';
 
 const alive = (p: Puffs): number[] => {
   const a = p.points.geometry.getAttribute('aAlpha'), out: number[] = [];
@@ -52,6 +52,53 @@ describe('Puffs the car leaves behind', () => {
     trail.step(1 / 240, 0, at, 1);
     expect(alive(trail).some((i) => xOf(trail, i) > 290)).toBe(true);
     for (const i of alive(trail)) expect(Math.abs(xOf(trail, i)) < 3 || Math.abs(xOf(trail, i) - 300) < 3).toBe(true);
+  });
+
+  it('raises the dust of a landing in one burst, with no rate, gone in under a second', () => {
+    const dust = new Puffs(LAND_DUST), at = [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0)];
+    expect(LAND_DUST.rate).toBe(0);
+    expect((dust.points.material as THREE.ShaderMaterial).blending).toBe(THREE.NormalBlending);
+    // The rate makes none, whatever the strength asked of it.
+    dust.step(1 / 60, 1, at, 2);
+    dust.step(1 / 60, 1, at, 2);
+    expect(alive(dust).length).toBe(0);
+    dust.burst(20, 1, at, 2);
+    dust.step(1 / 60, 0, at, 0);
+    expect(alive(dust).length).toBe(20);
+    expect(dust.points.visible).toBe(true);
+    // Shared among the points, and thrown out from them.
+    const xs = alive(dust).map((i) => xOf(dust, i));
+    expect(xs.filter((x) => x < 0).length).toBeGreaterThan(0);
+    expect(xs.filter((x) => x > 0).length).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i++) dust.step(1 / 60, 0, at, 0);
+    expect(alive(dust).length).toBe(0);
+    expect(dust.points.visible).toBe(false);
+  });
+
+  it('draws a harder landing thicker, and stops its dust within about a car length', () => {
+    const faint = new Puffs(LAND_DUST), full = new Puffs(LAND_DUST), at = [new THREE.Vector3()];
+    faint.burst(1, 0.1, at, 1);
+    full.burst(1, 1, at, 1);
+    for (const p of [faint, full]) p.step(0.1, 0, at, 0);
+    const alpha = (p: Puffs) => p.points.geometry.getAttribute('aAlpha').getX(0);
+    // The two live for different times: compare them while both are still near their full alpha.
+    expect(alpha(faint)).toBeLessThan(alpha(full));
+    const far = new Puffs(LAND_DUST);
+    far.burst(64, 1, at, 1);
+    for (let i = 0; i < 22; i++) far.step(1 / 60, 0, at, 0);
+    for (const i of alive(far)) expect(Math.abs(xOf(far, i))).toBeLessThan(2);
+  });
+
+  it('takes a burst away at once on clear, and makes none with nowhere to make it', () => {
+    const dust = new Puffs(LAND_DUST), at = [new THREE.Vector3()];
+    dust.burst(10, 1, at, 0);
+    dust.step(1 / 60, 0, at, 0);
+    expect(alive(dust).length).toBe(0);
+    dust.burst(10, 1, at, 1);
+    dust.step(1 / 60, 0, at, 0);
+    dust.clear();
+    expect(alive(dust).length).toBe(0);
+    expect(dust.points.visible).toBe(false);
   });
 
   it('holds still while paused and is taken away at once on clear', () => {
