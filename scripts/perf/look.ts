@@ -10,7 +10,7 @@
 //
 //   LOOK_GL=gpu|swiftshader   graphics card (default) or WebGL on the processor
 //   LOOK_EFFECTS=off          the «Graphics effects» setting off (the lighter drawing)
-//   LOOK_SCENES=menu,beach    which scenes (default: menu and every Rings map)
+//   LOOK_SCENES=menu,beach    which scenes (default: menu and every Rings map); `gauntlet@6` starts a map at a level
 //   LOOK_ROUNDS=3             rounds per scene and build
 //   LOOK_SIZE=1280x800        viewport; LOOK_DPR=1 its pixel ratio
 //   LOOK_SHOTS=<folder>       also save a picture of every scene and build there (no timing overlay)
@@ -27,7 +27,7 @@ if (!builds.length || builds.some((b) => !b.name || !/^https?:/.test(b.url))) {
 }
 const gl = process.env.LOOK_GL === 'swiftshader' ? 'swiftshader' : 'gpu';
 const effects = process.env.LOOK_EFFECTS !== 'off';
-const scenes = (process.env.LOOK_SCENES ?? SCENES.join(',')).split(',').filter((s) => SCENES.includes(s));
+const scenes = (process.env.LOOK_SCENES ?? SCENES.join(',')).split(',').filter((s) => SCENES.includes(s.split('@')[0]));
 const rounds = Number(process.env.LOOK_ROUNDS) || 3;
 const [width, height] = (process.env.LOOK_SIZE ?? '1280x800').split('x').map(Number);
 const dpr = Number(process.env.LOOK_DPR) || 1;
@@ -44,12 +44,13 @@ async function open(browser: Browser, url: string, scene: string, diag: boolean)
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
   // A real controller on this machine must not press anything.
   await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, writable: true, value: () => [null, null, null, null] }); });
-  if (!effects) await page.addInitScript(() => { localStorage.setItem('axis.prefs.v1', JSON.stringify({ effects: false })); });
+  const [map, level] = scene.split('@');
+  await page.addInitScript((prefs) => { localStorage.setItem('axis.prefs.v1', JSON.stringify(prefs)); }, { effects, ...(level ? { ringsStartLevel: Number(level) } : {}) });
   await page.goto(url + (diag ? '/?diag=fixres' : '/'));
   await page.locator('#menu').waitFor({ state: 'visible' });
   if (scene !== 'menu') {
     await page.locator('#menu [data-act="rings"]').click();
-    await page.locator(`#overlay [data-act="rings-map"][data-v="${scene}"]`).click();
+    await page.locator(`#overlay [data-act="rings-map"][data-v="${map}"]`).click();
     await page.locator('#overlay [data-act="rings-go"]').click();
     await page.locator('#hud .rings-hud-top').waitFor({ state: 'visible' });
   }
@@ -96,7 +97,7 @@ try {
     if (shots) for (const b of builds) {
       mkdirSync(shots, { recursive: true });
       const page = await open(browser, b.url, scene, false);
-      await page.screenshot({ path: path.join(shots, `${scene}-${b.name}.png`) });
+      await page.screenshot({ path: path.join(shots, `${scene.replace('@', '-')}-${b.name}.png`) });
       await page.close();
     }
     console.log(scene.padEnd(9) + builds.map((b) => { const c = rows[scene][b.name]; return `${b.name} ${c.ms.toFixed(2)} ms (${c.runs.join(' ')}), ${c.calls} calls, ${c.triangles} tris, ${c.programs} programs`; }).join('  |  '));
