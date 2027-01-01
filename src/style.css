@@ -404,8 +404,9 @@ html.nopad .diag-note { display: none; }
   :is([data-guide=left], [data-guide=right]) .pad .info { flex: none; gap: 5px; }
   :is([data-guide=left], [data-guide=right]) .pad .text { min-height: 46px; }
   :is([data-guide=left], [data-guide=right]) .pad .chip { padding-top: 3px; padding-bottom: 3px; }
-  [data-guide=right] .banner.side { right: auto; left: 18px; text-align: left; top: max(168px, 32%); } /* under the counters, which take up to three lines here */
-  [data-guide=left] .banner.side { top: 112px; }
+  /* the round's banner in the bottom corner the guide is not in: clear of the counters, the ball and its label */
+  [data-guide=right] .banner.side { right: auto; left: 18px; text-align: left; top: auto; bottom: 16px; }
+  [data-guide=left] .banner.side { top: auto; bottom: 16px; }
 }
 
 /* A window too narrow for one row of counters (a tablet held sideways, a small laptop): three groups, so the
@@ -544,7 +545,7 @@ html.nopad .diag-note { display: none; }
   .bindrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 8px; padding: 8px 0; }
   .bindrow > b { grid-column: 1 / -1; }
   .bindrow .slot { min-width: 0; gap: 4px; }
-  .btn.bind-btn { flex: 1 1 auto; gap: 6px; padding-left: 8px; padding-right: 6px; }
+  .bindrow .btn.bind-btn { flex: 1 1 auto; gap: 6px; padding-left: 8px; padding-right: 6px; } /* .bindrow: over the touch rule that pads every small button */
   .bind-btn .bind-word { display: none; }
   .bind-btn .kbd { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 12.5px; line-height: 1.15; }
   .slot-dev { display: inline-flex; }
@@ -604,6 +605,8 @@ html.nopad .diag-note { display: none; }
 /* the narrowest phones */
 /* the top scores on an upright phone: a table that fits the card (nothing to scroll sideways, which a D-pad cannot do) */
 @media (max-width: 599px) and (orientation: portrait) {
+  /* the summary's heading scrolls away with its page: held at the top it took a fifth of the screen for a title */
+  #summary .card header { position: static; }
   .board { display: table; white-space: normal; font-size: 12.5px; }
   .board th { font-size: 10px; letter-spacing: .04em; padding: 4px; vertical-align: bottom; }
   .board td { padding: 5px 4px; }
@@ -634,8 +637,8 @@ html.nopad .diag-note { display: none; }
 @media (max-width: 340px) and (orientation: portrait) {
   .tabs { gap: 2px; } .tabs .tab { font-size: 10.5px; letter-spacing: 0; }
   .bindrow { gap: 6px; } .bindrow .slot { gap: 3px; }
-  .btn.bind-btn { gap: 4px; padding-left: 5px; padding-right: 3px; }
-  .bind-btn .kbd { font-size: 11px; padding-left: 3px; padding-right: 3px; letter-spacing: -.02em; }
+  .bindrow .btn.bind-btn { gap: 4px; padding-left: 5px; padding-right: 3px; }
+  .bind-btn .kbd { font-size: 11px; }
   .slot-dev .ico { width: 14px; height: 14px; }
   .rings-lvl-opt { font-size: 12.5px; }
   .rev-bar .btn.small { padding-left: 7px; padding-right: 7px; } .rev-bar .row { gap: 4px; }
@@ -766,6 +769,7 @@ html.nopad .diag-note { display: none; }
   .rev-col .foot canvas { width: 56px; height: 56px; } .rev-col .foot .data { font-size: 12px; gap: 3px; }
   .rev-bar { padding: 6px 10px; gap: 4px; }
   /* summary */
+  #summary .card header { position: static; }
   .tiles { grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { padding: 6px 10px; } .tile b { font-size: 20px; }
   /* Rings setup: the maps on the left, four a line; the options on the right, one line each; slim bars */
   .rings-top { padding: max(6px, var(--sat)) max(14px, var(--sar)) 6px max(14px, var(--sal)); }

@@ -35,8 +35,8 @@ export function renderPractice() {
     <button class="btn small" data-act="p-capture">${t('prac.capture')}</button>
     <button class="btn small" data-act="p-reset">${t('prac.reset')}</button>
     <h3>${t('prac.guide')}</h3>
-    <label class="row"><input type="checkbox" data-in="p-guide" ?checked="${S.prac.guideOn}">${t('prac.guide')}</label>
-    <label class="row"><input type="checkbox" data-in="p-side" ?checked="${S.prac.side}">${t('prac.side')}</label>
+    <label class="row" for="p-guide-box"><input id="p-guide-box" type="checkbox" data-in="p-guide" ?checked="${S.prac.guideOn}">${t('prac.guide')}</label>
+    <label class="row" for="p-side-box"><input id="p-side-box" type="checkbox" data-in="p-side" ?checked="${S.prac.side}">${t('prac.side')}</label>
     <div class="row"><button class="btn small" data-act="p-demo" id="p-demo">${t(S.prac.demo ? 'prac.demoStop' : 'prac.demo')}</button>
       <select data-in="p-speed" aria-label="${t('prac.speed')}">${[1, 0.5, 0.25].map((v) => html`<option value="${v}" ?selected="${v === S.prac.demoSpeed}">${v}×</option>`)}</select></div>
     <h3>${t('prac.timed')}</h3>
