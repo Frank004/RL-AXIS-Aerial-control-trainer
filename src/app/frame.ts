@@ -59,8 +59,9 @@ function frame(now: number) {
   S.scene.setWheels(S.review || S.screen !== 'rings' || !S.rings.running ? null : S.rings.wheels(), S.overlays.length ? 0 : S.lastDt);
   S.audio.setBoost(boosting);
   S.audio.setDrive(driving);
-  // The map's background air plays only while a run is on screen and nothing covers it.
-  S.audio.setAmbient(S.overlays.length || S.review || S.screen !== 'rings' || !S.rings.running ? null : store.prefs.ringsMap);
+  // The map's background air plays only while a run is on screen and nothing covers it. It is the
+  // map the run started on: the setup can be opened from the pause and left on another one.
+  S.audio.setAmbient(S.overlays.length || S.review || S.screen !== 'rings' ? null : S.rings.mapId);
   S.scene.render(buildViews());
   placeBallTag();
   S.scope.frame(frame);

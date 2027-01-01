@@ -80,6 +80,8 @@ export interface RingsRuntimeParts {
 export interface RingsRuntime {
   /** A run is in progress, or finished and not yet left. */
   readonly running: boolean;
+  /** The map of the run in progress: the one it started on, whatever the setup says since. Null with no run. */
+  readonly mapId: RingsMapId | null;
   /** The last finished course of this run, if it was finished. */
   readonly lastRun: RingsRunResult | null;
   /** Begin a run with the map, mode and start level chosen in the setup. */
@@ -149,6 +151,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
   return {
     get running() { return !!ctx; },
+    get mapId() { return ctx?.sim.mapId ?? null; },
     get lastRun() { return ctx?.lastRun ?? null; },
 
     start() {
