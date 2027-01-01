@@ -9,9 +9,10 @@ import type { Scope } from '../lifecycle.ts';
 import { SCREEN_BUTTONS, STICK_TRAVEL, type ScreenButton, type ScreenMode } from '../screen-input.ts';
 import { S } from '../state.ts';
 import { store } from '../store.ts';
+import type { ScreenRoll } from '../store-decode.ts';
 import { $ } from './dom-util.ts';
 
-interface View { scope: Scope; layer: HTMLElement; buttons: [ScreenButton, HTMLElement][]; mode: ScreenMode | null; lang: Lang | null }
+interface View { scope: Scope; layer: HTMLElement; buttons: [ScreenButton, HTMLElement][]; mode: ScreenMode | null; lang: Lang | null; roll: ScreenRoll | null }
 let view: View | null = null;
 
 /** The pointer keeps reporting to `el` after it slides off. A pointer the browser no longer knows cannot be captured. */
@@ -75,23 +76,23 @@ function build(): View {
     delete document.documentElement.dataset.controls;
     view = null;
   });
-  return { scope, layer, buttons, mode: null, lang: null };
+  return { scope, layer, buttons, mode: null, lang: null, roll: null };
 }
 
 /** Called every frame with what the screen in front calls for. The page is only touched when that changes. */
 export function syncScreenControls(mode: ScreenMode | null) {
   if (!store.prefs.screenControls) { view?.scope.dispose(); return; }
   if (!view) { if (!mode) return; view = build(); }
-  const lang = getLang();
-  if (view.mode === mode && view.lang === lang) return;
+  const lang = getLang(), roll = store.prefs.screenRoll;
+  if (view.mode === mode && view.lang === lang && view.roll === roll) return;
   if (view.mode !== mode) controller.screen.releaseAll();
-  view.mode = mode; view.lang = lang;
+  view.mode = mode; view.lang = lang; view.roll = roll;
   view.layer.hidden = !mode;
   // The stylesheet moves what the controls would cover, from this attribute.
   if (mode) document.documentElement.dataset.controls = mode;
   else delete document.documentElement.dataset.controls;
   for (const [b, el] of view.buttons) {
     el.hidden = !mode || !b.modes.includes(mode);
-    el.textContent = t(b.label);
+    el.textContent = t(b.id === 'roll' && roll === 'right' ? 'pad.rollRight' : b.label);
   }
 }

@@ -35,7 +35,7 @@ test.describe('on-screen controls', () => {
     await expect(page.locator('#menu')).toBeVisible();
     await expect(page.locator('#screen-controls')).toBeHidden();
     await startRings(page);
-    for (const id of ['gas', 'jump', 'handbrake', 'rollLeft', 'boost']) await expect(button(page, id)).toBeVisible();
+    for (const id of ['gas', 'jump', 'handbrake', 'roll', 'boost']) await expect(button(page, id)).toBeVisible();
     await expect(page.locator('#screen-controls [data-b]')).toHaveCount(5);
     // Over the pause card there is nothing of them.
     await act(page, 'hud', 'pause').click();
@@ -65,20 +65,38 @@ test.describe('on-screen controls', () => {
   test('stick and Air Roll Left held together reach the car, and pointercancel lets both go', async ({ page }) => {
     await turnOn(page);
     await startPractice(page);
-    await expect(button(page, 'rollLeft')).toBeVisible();
+    await expect(button(page, 'roll')).toBeVisible();
     await expect(button(page, 'gas')).toBeHidden();
     await frames(page, 3);
     const chip = page.locator('#g-chips .chip.on');
     await finger(page, '.sc-zone', 'pointerdown', 21);
     await finger(page, '.sc-zone', 'pointermove', 21, 52, 0);
-    await finger(page, '#screen-controls [data-b="rollLeft"]', 'pointerdown', 22);
+    await finger(page, '#screen-controls [data-b="roll"]', 'pointerdown', 22);
     await expect(chip).toHaveCount(1); // the guide's Air Roll Left chip: the game reads the button
     const [a, b] = await sampleText(page, '#practice .live b');
     expect(b, 'the car turns under the stick').not.toBe(a);
-    await finger(page, '#screen-controls [data-b="rollLeft"]', 'pointercancel', 22);
+    await finger(page, '#screen-controls [data-b="roll"]', 'pointercancel', 22);
     await finger(page, '.sc-zone', 'pointercancel', 21);
     await expect(chip).toHaveCount(0);
     await expectSettled(page, '#practice .live b'); // the stick is back at the centre
+  });
+
+  test('the pill under the setting turns the button to Air Roll Right, kept over a reload', async ({ page }) => {
+    await openSettings(page, 'controls');
+    const pill = (v: string) => page.locator(`#overlay [data-act="screen-roll"][data-v="${v}"]`);
+    await expect(pill('left')).toHaveCount(0);
+    await page.locator('#overlay [data-in="screen-controls"]').check();
+    await expect(pill('left')).toHaveAttribute('aria-pressed', 'true');
+    await pill('right').click();
+    await expect(pill('right')).toHaveAttribute('aria-pressed', 'true');
+    await expect(pill('left')).toHaveAttribute('aria-pressed', 'false');
+    await closeOverlays(page);
+    await page.reload();
+    await startPractice(page);
+    await expect(button(page, 'roll')).toHaveText('Air Roll R');
+    await frames(page, 3);
+    await finger(page, '#screen-controls [data-b="roll"]', 'pointerdown', 41);
+    await expect(page.locator('#g-chips .chip.on')).toHaveText(/Air Roll Right/);
   });
 
   test('losing focus lets everything go', async ({ page }) => {

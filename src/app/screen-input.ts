@@ -7,7 +7,7 @@ import type { Key } from './i18n.ts';
 
 /** `drive`: Rings, the car is driven and flown. `air`: the car only turns in the air. */
 export type ScreenMode = 'drive' | 'air';
-export type ScreenButtonId = 'gas' | 'jump' | 'handbrake' | 'rollLeft' | 'boost';
+export type ScreenButtonId = 'gas' | 'jump' | 'handbrake' | 'roll' | 'boost';
 export interface ScreenButton { id: ScreenButtonId; label: Key; modes: readonly ScreenMode[] }
 
 /**
@@ -16,8 +16,8 @@ export interface ScreenButton { id: ScreenButtonId; label: Key; modes: readonly 
  */
 export const SCREEN_BUTTONS: readonly ScreenButton[] = [
   { id: 'handbrake', label: 'pad.handbrake', modes: ['drive'] },
-  // The roll on screen is Air Roll Left: it rolls by itself, and the stick keeps pitch and yaw.
-  { id: 'rollLeft', label: 'pad.rollLeft', modes: ['drive', 'air'] },
+  // Air Roll Left or Right, as Settings says (`screenRoll`): it rolls by itself, and the stick keeps pitch and yaw.
+  { id: 'roll', label: 'pad.rollLeft', modes: ['drive', 'air'] },
   { id: 'jump', label: 'pad.jump', modes: ['drive'] },
   { id: 'gas', label: 'pad.gas', modes: ['drive'] },
   { id: 'boost', label: 'pad.boost', modes: ['drive'] },

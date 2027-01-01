@@ -10,7 +10,7 @@ import pkg from '../../package.json';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
 import { html } from './dom.ts';
 import { ICONS } from './ui/icons.ts';
-import { store, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, isDefaultCam, type ActionId, type RunKind } from './store.ts';
+import { store, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, SCREEN_ROLLS, isDefaultCam, type ActionId, type RunKind } from './store.ts';
 import { t, fmt, getLang, type Key } from './i18n.ts';
 import { RING_CAM_MODES } from '../core/rings/camera.ts';
 import { GUIDE_MODES, LEVELS, LEVEL_CONFIG } from '../core/scoring.ts';
@@ -169,6 +169,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${deviceName ? html` — <span class="num">${padName(deviceName)}</span>` : ''}</p>
     <div class="field field-check"><label for="set-screen-controls">${t('set.screenControls')}</label><div class="ctl">${check('screen-controls', p.screenControls)}</div></div>
     <p class="msg">${t('set.screenControls.d')}</p>
+    ${p.screenControls ? html`<div class="field"><label>${t('set.screenRoll')}</label><div class="ctl">${SCREEN_ROLLS.map((v) => html`<button class="btn small pill${p.screenRoll === v ? ' sel' : ''}" data-act="screen-roll" data-v="${v}" aria-pressed="${p.screenRoll === v}">${t(v === 'left' ? 'pad.rollLeft' : 'pad.rollRight')}</button>`)}</div></div>` : ''}
     ${prof('steeringSensitivity', 'set.steerSens', 0.5, 5, 0.05)}
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>

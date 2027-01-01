@@ -32,6 +32,7 @@ p { margin: 0; line-height: 1.5; }
 .btn:focus-visible, input:focus-visible, select:focus-visible, .nav-on { outline: 2px solid var(--ghost); outline-offset: 2px; }
 .btn.primary { background: var(--amber); color: #1a1204; border-color: var(--amber); }
 .btn.small { padding: 6px 10px; font-size: 13px; }
+.btn.pill { border-radius: 999px; padding-inline: 16px; }
 .btn.ghost { background: transparent; }
 .btn.sel { border-color: var(--ghost); box-shadow: inset 0 0 0 1px var(--ghost); }
 .btn .val { font: 500 13px var(--mono); color: var(--dim); }
@@ -982,10 +983,10 @@ html.nopad .diag-note { display: none; }
    `drive` (Rings, the stick and every button) or `air` (the stick and Air Roll), and what they would cover moves. */
 #screen-controls { position: absolute; inset: 0; }
 #ui .sc-zone, #ui .sc-btn { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
-#ui .sc-zone { position: absolute; left: var(--sal); bottom: var(--sab); width: 48%; height: 55%; }
-.sc-base { position: absolute; left: 76px; top: calc(100% - 72px); width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .45); background: rgba(10, 14, 28, .4); opacity: .75; pointer-events: none; }
+#ui .sc-zone { position: absolute; left: var(--sal); bottom: var(--sab); width: 54%; height: 66%; }
+.sc-base { position: absolute; left: 76px; top: calc(100% - 72px); width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .45); background: rgba(10, 14, 28, .4); opacity: .75; pointer-events: none; }
 .sc-base.on { opacity: 1; border-color: var(--ghost); }
-.sc-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(232, 236, 248, .82); border: 2px solid var(--void); }
+.sc-knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: rgba(232, 236, 248, .82); border: 2px solid var(--void); }
 .sc-buttons { --sc-bottom: max(16px, calc(var(--sab) + 8px)); position: absolute; right: max(14px, var(--sar)); bottom: var(--sc-bottom); display: grid; grid-template-columns: 76px 76px; gap: 10px; }
 #ui .sc-btn { width: 76px; height: 76px; padding: 4px; display: grid; place-items: center; text-align: center; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .5); background: rgba(27, 36, 68, .74); color: var(--ink); font: 700 14px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 #ui .sc-btn.down { background: var(--amber); border-color: var(--amber); color: #1a1204; }

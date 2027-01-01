@@ -13,7 +13,7 @@ import { openReview, branchFromHere, closeReview, stepReview } from './modes/rev
 import { openRingsSetup, startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
 import { S } from './state.ts';
-import { store, BALL_SKINS, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, defaultCamPrefs, isDefaultCam } from './store.ts';
+import { store, BALL_SKINS, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, SCREEN_ROLLS, defaultCamPrefs, isDefaultCam } from './store.ts';
 import { rollsNote, SETTINGS_TABS } from './ui-views.ts';
 import { $, markNav, applyLanguage } from './ui/dom-util.ts';
 import { placeGuide } from './ui/hud.ts';
@@ -101,6 +101,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'set-car': (el) => { const v = choice(el, CAR_KINDS); if (!v) return; store.prefs.car = v; store.savePrefs(); renderOverlay(); }, // round and score are untouched
   'set-skin': (el) => { const v = choice(el, BALL_SKINS); if (!v) return; store.prefs.ballSkin = v; store.savePrefs(); renderOverlay(); },
   'guide-pos': (el) => { const v = choice(el, GUIDE_POS); if (!v) return; store.prefs.guidePos = v; store.savePrefs(); placeGuide(); renderOverlay(); },
+  'screen-roll': (el) => { const v = choice(el, SCREEN_ROLLS); if (!v) return; store.prefs.screenRoll = v; store.savePrefs(); applyRolls(); if (S.screen === 'practice') estimate(); renderOverlay(); },
   lang: () => { store.prefs.lang = getLang() === 'en' ? 'es' : 'en'; store.savePrefs(); applyLanguage(store.prefs.lang); renderOverlay(); },
   restart: () => { S.overlays.length = 0; renderOverlay(); if (S.screen === 'rings') startRings(); else if (S.match?.endless) startEndless(S.match.endless.touch); else startMatch(); S.awaitNeutral = true; },
   menu: () => { S.overlays.length = 0; renderOverlay(); S.round = null; S.match = null; S.review = null; S.rings.stop(); S.prac.cal = null; setScreen('menu'); },

@@ -28,7 +28,7 @@ beforeEach(() => {
   store.prefs.screenControls = true;
   controller.clear();
 });
-afterEach(() => { scope.dispose(); store.prefs.screenControls = false; });
+afterEach(() => { scope.dispose(); store.prefs.screenControls = false; store.prefs.screenRoll = 'left'; });
 
 describe('the setting', () => {
   it('is off from the factory and for stored prefs that never had it', () => {
@@ -44,7 +44,7 @@ describe('the setting', () => {
     expect(document.documentElement.dataset.controls).toBeUndefined();
     store.prefs.screenControls = true;
     syncScreenControls('drive');
-    expect(shown()).toEqual(['handbrake', 'rollLeft', 'jump', 'gas', 'boost']);
+    expect(shown()).toEqual(['handbrake', 'roll', 'jump', 'gas', 'boost']);
     expect(document.documentElement.dataset.controls).toBe('drive');
     store.prefs.screenControls = false;
     syncScreenControls('drive');
@@ -54,7 +54,7 @@ describe('the setting', () => {
 
   it('goes away with the app', () => {
     syncScreenControls('air');
-    expect(shown()).toEqual(['rollLeft']);
+    expect(shown()).toEqual(['roll']);
     scope.dispose();
     expect(document.getElementById('screen-controls')).toBeNull();
     expect(document.documentElement.dataset.controls).toBeUndefined();
@@ -69,13 +69,24 @@ describe('into the controller', () => {
     pointer(btn('gas'), 'pointerdown', 2);
     pointer(btn('jump'), 'pointerdown', 3);
     pointer(btn('handbrake'), 'pointerdown', 4);
-    pointer(btn('rollLeft'), 'pointerdown', 5);
+    pointer(btn('roll'), 'pointerdown', 5);
     const raw = controller.poll();
     expect([raw.sx, raw.sy, raw.rollLeft, raw.airRoll, raw.boost]).toEqual([0, 1, 1, false, false]);
     expect(controller.pollRingsControls()).toEqual({ gas: 1, brake: 0, jump: true, boost: 0, handbrake: 1 });
     expect(btn('gas').classList.contains('down')).toBe(true);
     // A thumb on the controls moves no menu focus.
     for (const e of ['stickUp', 'up'] as const) expect(controller.took(e)).toBe(false);
+  });
+
+  it('rolls to the side chosen in Settings, and the button says which', () => {
+    syncScreenControls('drive');
+    expect(btn('roll').textContent).toBe('Air Roll L');
+    store.prefs.screenRoll = 'right';
+    syncScreenControls('drive');
+    expect(btn('roll').textContent).toBe('Air Roll R');
+    pointer(btn('roll'), 'pointerdown', 5);
+    const raw = controller.poll();
+    expect([raw.rollLeft, raw.rollRight]).toEqual([0, 1]);
   });
 
   it('lets a pushed stick take over the keys, and gives them back when it is lifted', () => {

@@ -100,6 +100,8 @@ export interface Prefs {
   guidePos: GuidePos;
   /** The stick and buttons drawn over the game for touch screens. Off by default. */
   screenControls: boolean;
+  /** The way the on-screen Air Roll button rolls. */
+  screenRoll: ScreenRoll;
   /** What is printed on the ball's hexagons. */
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
@@ -160,6 +162,8 @@ export const BALL_SKINS = ['classic', 'pr', 'us'] as const;
 export type BallSkin = (typeof BALL_SKINS)[number];
 export const GUIDE_POS = ['left', 'bottom', 'right'] as const;
 export type GuidePos = (typeof GUIDE_POS)[number];
+export const SCREEN_ROLLS = ['left', 'right'] as const;
+export type ScreenRoll = (typeof SCREEN_ROLLS)[number];
 /** Runs that keep a top-score board. Touches without the ghost are judged by another rule, so they have their own. */
 export type RunKind = 'endless' | 'touch' | 'touchFree';
 export const RUN_KINDS: readonly RunKind[] = ['endless', 'touch', 'touchFree'];
@@ -167,7 +171,7 @@ export const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, showHitbox: false, effects: true, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', showHitbox: false, effects: true, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
   ...defaultCamPrefs(),
 });
@@ -277,6 +281,7 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     landscape: bool(get(raw, 'landscape'), d.landscape),
     guidePos: pick(GUIDE_POS, get(raw, 'guidePos'), d.guidePos),
     screenControls: bool(get(raw, 'screenControls'), d.screenControls),
+    screenRoll: pick(SCREEN_ROLLS, get(raw, 'screenRoll'), d.screenRoll),
     ballSkin: pick(BALL_SKINS, get(raw, 'ballSkin'), d.ballSkin),
     endlessLives: pick(LIVES_VALUES, get(raw, 'endlessLives'), d.endlessLives),
     ringsMap: pick(RINGS_MAPS, get(raw, 'ringsMap'), d.ringsMap),

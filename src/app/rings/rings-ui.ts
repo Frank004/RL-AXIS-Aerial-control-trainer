@@ -15,7 +15,7 @@ import {
 import { controller } from '../controller.ts';
 import { html, mount } from '../dom.ts';
 import { getLang, t, type Key } from '../i18n.ts';
-import type { RingsBest } from '../store.ts';
+import { store, type RingsBest } from '../store.ts';
 import { ICONS } from '../ui/icons.ts';
 
 export interface RingsSetupOpts {
@@ -74,7 +74,7 @@ const mapRingsRange = (mapId: RingsMapId): string => {
 function controlsSummary(): DocumentFragment {
   const lbl = (a: 'gas' | 'brake' | 'jump' | 'boost' | 'handbrake' | 'reset') => controller.actionLabel(a) ?? '—';
   const hasPad = !!controller.deviceKind();
-  if (controller.onScreenOnly()) return html`<p class="msg rings-controls-msg">${t('rings.controlsScreen')}</p>`;
+  if (controller.onScreenOnly()) return html`<p class="msg rings-controls-msg">${t('rings.controlsScreen', t(store.prefs.screenRoll === 'right' ? 'act.rollRight' : 'act.rollLeft'))}</p>`;
   if (isTouchOnly() && !hasPad) {
     return html`<p class="msg warn rings-controls-msg">${t('rings.controlsTouchNone')}</p>`;
   }
