@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, type SoundId } from '../src/app/audio.ts';
+import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, type AmbientId, type SoundId } from '../src/app/audio.ts';
+import { AMBIENT_CONFIG, AMBIENT_FADE_IN_SEC, AMBIENT_FADE_OUT_SEC, AMBIENT_MAX_GAIN, limiterTrimGain } from '../src/app/audio-synth.ts';
 
 interface FakeGainNode {
   gain: {
@@ -55,11 +56,22 @@ interface FakeSourceNode {
   stop: ReturnType<typeof vi.fn>;
 }
 
+interface FakeCompressorNode {
+  threshold: { value: number };
+  knee: { value: number };
+  ratio: { value: number };
+  attack: { value: number };
+  release: { value: number };
+  connect: ReturnType<typeof vi.fn>;
+  disconnect: ReturnType<typeof vi.fn>;
+}
+
 function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33, ringHit: 1.62 }) {
   const sources: FakeSourceNode[] = [];
   const gains: FakeGainNode[] = [];
   const oscillators: FakeOscillatorNode[] = [];
   const filters: FakeBiquadFilterNode[] = [];
+  const compressors: FakeCompressorNode[] = [];
   let state: AudioContextState = 'suspended';
   let currentTime = 1.0;
 
@@ -135,6 +147,19 @@ function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33,
       filters.push(node);
       return node as unknown as BiquadFilterNode;
     }),
+    createDynamicsCompressor: vi.fn<() => DynamicsCompressorNode>(() => {
+      const node: FakeCompressorNode = {
+        threshold: { value: -24 },
+        knee: { value: 30 },
+        ratio: { value: 12 },
+        attack: { value: 0.003 },
+        release: { value: 0.25 },
+        connect: vi.fn<(dest: AudioNode) => void>(),
+        disconnect: vi.fn<() => void>(),
+      };
+      compressors.push(node);
+      return node as unknown as DynamicsCompressorNode;
+    }),
     createBufferSource: vi.fn<() => AudioBufferSourceNode>(() => {
       const node: FakeSourceNode = {
         buffer: null,
@@ -153,7 +178,13 @@ function makeFakeAudioContext(durations: Record<string, number> = { boost: 3.33,
     }),
   };
 
-  return { ctx: ctx as unknown as AudioContext, raw: ctx, sources, gains, oscillators, filters };
+  /** The gains the voices made, in order: the bus makes its own input and trim first. */
+  const voiceGains = () => gains.slice(compressors.length ? 2 : 1);
+  /** Every node, of any kind, that connects straight to the destination. */
+  const atDestination = () => [...gains, ...compressors, ...oscillators, ...filters, ...sources]
+    .filter((node) => node.connect.mock.calls.some(([dest]) => dest === ctx.destination));
+
+  return { ctx: ctx as unknown as AudioContext, raw: ctx, sources, gains, oscillators, filters, compressors, voiceGains, atDestination };
 }
 
 const bytes = (tag: string) => new TextEncoder().encode(tag).buffer;
@@ -242,14 +273,14 @@ describe('createAudio', () => {
     expect(fake.sources[0].loopStart).toBe(AUDIO_CONFIG.boostLoopStartSec);
     expect(fake.sources[0].loopEnd).toBe(AUDIO_CONFIG.boostLoopEndSec);
     expect(fake.sources[0].start).toHaveBeenCalledWith(1.0, AUDIO_CONFIG.boostLoopStartSec);
-    expect(fake.gains[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+    expect(fake.voiceGains()[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       AUDIO_CONFIG.boostGain,
       1.0 + AUDIO_CONFIG.boostFadeInSec,
     );
 
     fake.raw.currentTime = 2.5;
     audio.setBoost(false);
-    expect(fake.gains[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+    expect(fake.voiceGains()[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       0.0001,
       2.5 + AUDIO_CONFIG.boostFadeOutSec,
     );
@@ -301,7 +332,7 @@ describe('createAudio', () => {
     expect(fake.sources).toHaveLength(1);
     expect(fake.sources[0].start).toHaveBeenCalledWith(1.0, AUDIO_CONFIG.ringHitOffsetSec);
     expect(fake.sources[0].playbackRate.value).toBe(1);
-    expect(fake.gains[0].gain.value).toBeCloseTo(ringHitGain(25));
+    expect(fake.voiceGains()[0].gain.value).toBeCloseTo(ringHitGain(25));
 
     // Within cooldown: ignored
     clock += AUDIO_CONFIG.ringHitCooldownMs - 10;
@@ -312,7 +343,7 @@ describe('createAudio', () => {
     clock += 20;
     audio.playRingHit(5);
     expect(fake.sources).toHaveLength(2);
-    expect(fake.gains[1].gain.value).toBeCloseTo(ringHitGain(5));
+    expect(fake.voiceGains()[1].gain.value).toBeCloseTo(ringHitGain(5));
     audio.dispose();
   });
 
@@ -463,5 +494,182 @@ describe('createAudio', () => {
     expect(fake.oscillators).toHaveLength(6);
     audio.dispose();
     expect(fake.oscillators[3].stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+const playEverything = async (audio: ReturnType<typeof createAudio>) => {
+  audio.unlock();
+  await flush();
+  audio.setBoost(true);
+  audio.playRingHit(30);
+  audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1, slide: 1 });
+  for (const action of ['jump', 'double_jump', 'flip', 'land', 'bounce'] as const) audio.playCarAction(action);
+  audio.setAmbient('beach');
+};
+const loaded = async (url: string) => bytes(url.includes('Rocket') ? 'boost' : 'ringHit');
+
+describe('output bus', () => {
+  it('is the only way to the destination, through a limiter and the trim that undoes its makeup gain', async () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
+    await playEverything(audio);
+
+    const [input, trim] = fake.gains;
+    const [limiter] = fake.compressors;
+    expect(fake.compressors).toHaveLength(1);
+    expect(fake.atDestination()).toEqual([trim]);
+    expect(input.connect.mock.calls).toEqual([[limiter]]);
+    expect(limiter.connect.mock.calls).toEqual([[trim]]);
+    expect(input.gain.value).toBe(1);
+    expect([limiter.threshold, limiter.knee, limiter.ratio, limiter.attack, limiter.release].map((p) => p.value))
+      .toEqual([-1, 0, 20, 0.003, 0.25]);
+    expect(trim.gain.value).toBeCloseTo(limiterTrimGain());
+    expect(20 * Math.log10(limiterTrimGain())).toBeCloseTo(-0.57, 2);
+    // boost master, ring hit, engine, tyre, squeal, eleven sweeps, five bursts and the ambient bed
+    const intoBus = [...fake.gains].filter((g) => g.connect.mock.calls.some(([dest]) => dest === input));
+    expect(intoBus).toHaveLength(1 + 1 + 3 + 11 + 5 + 1);
+    audio.dispose();
+  });
+
+  it('still plays every voice when the context has no compressor', async () => {
+    const fake = makeFakeAudioContext();
+    (fake.raw as { createDynamicsCompressor?: unknown }).createDynamicsCompressor = undefined;
+    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
+    await playEverything(audio);
+
+    expect(fake.atDestination()).toEqual([fake.gains[0]]);
+    expect(fake.sources.length).toBeGreaterThan(0);
+    for (const src of fake.sources) expect(src.start).toHaveBeenCalled();
+    audio.dispose();
+  });
+
+  it('is released on dispose', () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
+    audio.unlock();
+    audio.dispose();
+    for (const node of [...fake.gains, ...fake.compressors]) expect(node.disconnect).toHaveBeenCalled();
+  });
+});
+
+describe('ambient bed', () => {
+  const ids: AmbientId[] = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'];
+  const unlockedAudio = () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
+    const setAmbient = (id: AmbientId | null) => audio.setAmbient(id);
+    audio.unlock();
+    return { fake, audio, setAmbient };
+  };
+
+  it('has a quiet, slowly breathing bed for every Rings map', () => {
+    expect(Object.keys(AMBIENT_CONFIG).sort()).toEqual([...ids].sort());
+    for (const id of ids) {
+      const spec = AMBIENT_CONFIG[id];
+      expect(spec.level).toBeLessThanOrEqual(AMBIENT_MAX_GAIN);
+      expect(spec.lfoHz).toBeLessThan(0.3);
+      expect(spec.swell).toBeGreaterThan(0);
+      expect(spec.swell).toBeLessThanOrEqual(1);
+      expect(spec.sweepHz).toBeLessThan(spec.freqHz);
+      if (spec.filter === 'lowpass') expect(spec.q).toBeLessThanOrEqual(0);
+
+      const { fake, audio, setAmbient } = unlockedAudio();
+      setAmbient(id);
+      const [swell, fade, depth] = fake.voiceGains();
+      // The swell tops out at unity, so the fade gain is the peak of the bed.
+      expect(swell.gain.value + depth.gain.value).toBeCloseTo(1);
+      expect(fade.gain.value).toBeLessThanOrEqual(AMBIENT_MAX_GAIN);
+      expect(fade.gain.linearRampToValueAtTime).toHaveBeenCalledWith(spec.level, 1.0 + AMBIENT_FADE_IN_SEC);
+      expect(fake.filters[0].type).toBe(spec.filter);
+      expect(fake.sources[0].loop).toBe(true);
+      expect(fake.sources[0].start).toHaveBeenCalled();
+      expect(fake.oscillators[0].start).toHaveBeenCalled();
+      audio.dispose();
+    }
+  });
+
+  it('waits for unlock and for sound to be on, then starts', () => {
+    const fake = makeFakeAudioContext();
+    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
+    audio.setAmbient('ice');
+    expect(fake.sources).toHaveLength(0);
+
+    audio.setEnabled(false);
+    audio.unlock();
+    audio.setAmbient('ice');
+    expect(fake.sources).toHaveLength(0);
+
+    audio.setEnabled(true);
+    audio.unlock();
+    audio.setAmbient('ice');
+    expect(fake.sources).toHaveLength(1);
+    audio.dispose();
+  });
+
+  it('builds nothing new while the same map goes on, and fades out and releases on null', () => {
+    const { fake, audio, setAmbient } = unlockedAudio();
+    setAmbient('forest');
+    const built = fake.gains.length;
+    setAmbient('forest');
+    setAmbient('forest');
+    expect(fake.sources).toHaveLength(1);
+    expect(fake.gains).toHaveLength(built);
+
+    const nodes = [...fake.voiceGains(), ...fake.filters, ...fake.sources, ...fake.oscillators];
+    fake.raw.currentTime = 5;
+    setAmbient(null);
+    setAmbient(null);
+    expect(fake.voiceGains()[1].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.0001, 5 + AMBIENT_FADE_OUT_SEC);
+    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
+    expect(fake.oscillators[0].stop).toHaveBeenCalledTimes(1);
+    for (const node of nodes) expect(node.disconnect).not.toHaveBeenCalled();
+    fake.sources[0].onended?.();
+    for (const node of nodes) expect(node.disconnect).toHaveBeenCalled();
+    audio.dispose();
+  });
+
+  it('never fades out from above its own level, even where the automated value cannot be read back', () => {
+    const { fake, audio, setAmbient } = unlockedAudio();
+    setAmbient('caves');
+    const fade = fake.voiceGains()[1];
+    fade.gain.value = 1;
+    setAmbient(null);
+    expect(fade.gain.setValueAtTime).toHaveBeenLastCalledWith(AMBIENT_CONFIG.caves.level, 1.0);
+    audio.dispose();
+  });
+
+  it('crossfades to another map', () => {
+    const { fake, audio, setAmbient } = unlockedAudio();
+    setAmbient('beach');
+    setAmbient('caves');
+    expect(fake.sources).toHaveLength(2);
+    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
+    expect(fake.sources[1].stop).not.toHaveBeenCalled();
+    audio.dispose();
+  });
+
+  it('stops when sound is turned off and comes back when it is on again', () => {
+    const { fake, audio, setAmbient } = unlockedAudio();
+    setAmbient('fire');
+    audio.setEnabled(false);
+    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
+    setAmbient('fire');
+    expect(fake.sources).toHaveLength(1);
+    audio.setEnabled(true);
+    setAmbient('fire');
+    expect(fake.sources).toHaveLength(2);
+    audio.dispose();
+  });
+
+  it('is released at once on dispose, a bed still fading out included, and stays silent after', () => {
+    const { fake, audio, setAmbient } = unlockedAudio();
+    setAmbient('jungle');
+    setAmbient('gauntlet');
+    audio.dispose();
+    for (const node of [...fake.gains, ...fake.filters, ...fake.sources, ...fake.oscillators]) {
+      expect(node.disconnect).toHaveBeenCalled();
+    }
+    setAmbient('beach');
+    expect(fake.sources).toHaveLength(2);
   });
 });

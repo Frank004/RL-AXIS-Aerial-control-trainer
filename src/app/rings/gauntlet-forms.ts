@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gradedByMap } from '../grade.ts';
 import { drain, type Slices } from './rings-steps.ts';
 import { mix, type RGB, type V3 } from './rings-props.ts';
 
@@ -779,7 +780,7 @@ let shared: THREE.MeshLambertMaterial | null = null;
 /** The one material every Gauntlet model is drawn with. */
 export function formMaterial(): THREE.MeshLambertMaterial {
   if (shared) return shared;
-  shared = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  shared = gradedByMap(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   // A share of every colour shows whatever the light: the side in shade stays a colour instead of going grey.
   shared.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * 0.2;');

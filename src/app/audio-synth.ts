@@ -6,6 +6,8 @@
  *  - `land`: heavy chassis/tire touchdown impact + secondary suspension rebound settle
  *  - `bounce`: tactile rubbery ball/impact bounce
  *  - `createDriveVoice`: continuous RC-buggy engine + tire roll reactive to ground speed & throttle
+ *  - `createAmbientBed`: quiet background air for a Rings map, filtered noise that slowly breathes
+ *  - `createOutputBus`: the one limited output every voice connects to
  *
  * Original synthesis inspired by Rocket League's tactile RC-car feel (no external audio assets needed).
  */
@@ -28,6 +30,64 @@ export interface DriveVoice {
   update(state: DriveAudioState | null): void;
   stop(immediate?: boolean): void;
 }
+
+/** One ambient bed per Rings map. The ids match `RingsMapId`, which lives in the lazy Rings chunk. */
+export type AmbientId = 'beach' | 'ice' | 'forest' | 'fire' | 'caves' | 'jungle' | 'gauntlet';
+
+export interface AmbientSpec {
+  filter: BiquadFilterType;
+  freqHz: number;
+  /** In Web Audio a low-pass Q is resonance in dB (0 adds nothing); a band-pass Q narrows the band. */
+  q: number;
+  /** What the noise is multiplied by, before its filter; never above `AMBIENT_MAX_GAIN`. */
+  level: number;
+  /** How far the slow swell dips below the peak, as a fraction of it in [0, 1]. */
+  swell: number;
+  lfoHz: number;
+  /** How far the same swell moves the filter frequency, each way. */
+  sweepHz: number;
+}
+
+/**
+ * The most a bed's gain may be. The gain is what the noise is multiplied by before its filter, and a
+ * filter keeps only a small part of the noise: each `level` below is set so that its bed comes out at
+ * about -40 dBFS RMS, some 14 dB under the boost loop (measured in an offline render, not by ear).
+ */
+export const AMBIENT_MAX_GAIN = 0.2;
+export const AMBIENT_FADE_IN_SEC = 0.8;
+export const AMBIENT_FADE_OUT_SEC = 0.6;
+/** The beds loop a longer stretch of noise than the cues do: a one-second loop under a slow swell can be heard coming round. */
+export const AMBIENT_NOISE_SEC = 4;
+
+export const AMBIENT_CONFIG: Readonly<Record<AmbientId, AmbientSpec>> = {
+  /** Slow sea wash. */
+  beach: { filter: 'lowpass', freqHz: 700, q: 0, level: 0.1, swell: 0.6, lfoHz: 0.11, sweepHz: 180 },
+  /** Thin high wind. */
+  ice: { filter: 'bandpass', freqHz: 2200, q: 6, level: 0.133, swell: 0.4, lfoHz: 0.17, sweepHz: 400 },
+  /** Soft mid wind. */
+  forest: { filter: 'bandpass', freqHz: 850, q: 1.2, level: 0.094, swell: 0.35, lfoHz: 0.13, sweepHz: 180 },
+  /** Low rumble. */
+  fire: { filter: 'lowpass', freqHz: 160, q: 0, level: 0.183, swell: 0.3, lfoHz: 0.23, sweepHz: 35 },
+  /** Dark low drone of air. */
+  caves: { filter: 'lowpass', freqHz: 250, q: 0, level: 0.141, swell: 0.3, lfoHz: 0.05, sweepHz: 50 },
+  /** Soft humid air. */
+  jungle: { filter: 'bandpass', freqHz: 1300, q: 1, level: 0.068, swell: 0.25, lfoHz: 0.19, sweepHz: 250 },
+  /** Light faint breeze. */
+  gauntlet: { filter: 'bandpass', freqHz: 1000, q: 1.4, level: 0.093, swell: 0.35, lfoHz: 0.15, sweepHz: 200 },
+};
+
+/**
+ * The output stage. A limiter only: below its threshold it leaves every voice at the level it had. The
+ * threshold sits just under full scale (a peak of about 0.89), so the levels tuned by ear are touched
+ * only where the sum of what plays would have clipped.
+ */
+export const BUS_CONFIG = {
+  thresholdDb: -1,
+  kneeDb: 0,
+  ratio: 20,
+  attackSec: 0.003,
+  releaseSec: 0.25,
+} as const;
 
 export const SYNTH_CONFIG = {
   noiseDurationSec: 1.0,
@@ -158,10 +218,10 @@ export const SYNTH_CONFIG = {
 const clamp01 = (v: number) => (v > 1 ? 1 : v < 0 ? 0 : v);
 
 /** Create a reusable 1-second white-noise buffer for filtered bursts and tire roll. */
-export function createNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
+export function createNoiseBuffer(ctx: AudioContext, durationSec: number = SYNTH_CONFIG.noiseDurationSec): AudioBuffer | null {
   if (typeof ctx.createBuffer !== 'function') return null;
   const sr = ctx.sampleRate || 44100;
-  const len = Math.max(1, Math.floor(sr * SYNTH_CONFIG.noiseDurationSec));
+  const len = Math.max(1, Math.floor(sr * durationSec));
   const buf = ctx.createBuffer(1, len, sr);
   const data = buf.getChannelData(0);
   let seed = 0x51a7f319;
@@ -181,6 +241,143 @@ function safeStop(node: AudioScheduledSourceNode, when?: number): void {
     if (when === undefined) node.stop();
     else node.stop(when);
   } catch { /* already stopped */ }
+}
+
+export interface OutputBus {
+  /** What every voice connects to instead of the context destination. */
+  input: AudioNode;
+  dispose(): void;
+}
+
+/**
+ * A Web Audio compressor adds a makeup gain of its own, even to signals under the threshold: the
+ * inverse of what it does to a full-scale signal, to the power of 0.6. This is the gain that undoes it.
+ */
+export function limiterTrimGain(): number {
+  const { thresholdDb, ratio } = BUS_CONFIG;
+  const fullScaleDb = thresholdDb - thresholdDb / ratio;
+  return Math.pow(10, (0.6 * fullScaleDb) / 20);
+}
+
+/** A unity input, a limiter, and the trim that keeps quiet signals at unity. Without a compressor, a plain input. */
+export function createOutputBus(ctx: AudioContext): OutputBus {
+  const input = ctx.createGain();
+  input.gain.value = 1;
+  if (typeof ctx.createDynamicsCompressor !== 'function') {
+    input.connect(ctx.destination);
+    return { input, dispose: () => safeDisconnect(input) };
+  }
+
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = BUS_CONFIG.thresholdDb;
+  limiter.knee.value = BUS_CONFIG.kneeDb;
+  limiter.ratio.value = BUS_CONFIG.ratio;
+  limiter.attack.value = BUS_CONFIG.attackSec;
+  limiter.release.value = BUS_CONFIG.releaseSec;
+  const trim = ctx.createGain();
+  trim.gain.value = limiterTrimGain();
+
+  input.connect(limiter);
+  limiter.connect(trim);
+  trim.connect(ctx.destination);
+  return {
+    input,
+    dispose: () => { safeDisconnect(input); safeDisconnect(limiter); safeDisconnect(trim); },
+  };
+}
+
+export interface AmbientBed {
+  /** Fade out and release, or release at once. */
+  stop(immediate?: boolean): void;
+}
+
+/**
+ * The looping noise through one filter, a swell gain that a slow oscillator moves between
+ * `1 - swell` and 1, and a fade gain that holds the level. `onReleased` runs once its nodes are gone.
+ */
+export function createAmbientBed(
+  ctx: AudioContext,
+  noiseBuf: AudioBuffer | null,
+  out: AudioNode,
+  id: AmbientId,
+  onReleased: () => void,
+): AmbientBed | null {
+  if (!noiseBuf || typeof ctx.createBufferSource !== 'function' || typeof ctx.createBiquadFilter !== 'function') return null;
+  const spec = AMBIENT_CONFIG[id];
+  const t0 = ctx.currentTime;
+
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = spec.filter;
+  filter.Q.value = spec.q;
+  filter.frequency.setValueAtTime(spec.freqHz, t0);
+  const swell = ctx.createGain();
+  swell.gain.value = 1 - spec.swell / 2;
+  const level = Math.min(AMBIENT_MAX_GAIN, spec.level);
+  const fade = ctx.createGain();
+  fade.gain.setValueAtTime(0.0001, t0);
+  fade.gain.linearRampToValueAtTime(level, t0 + AMBIENT_FADE_IN_SEC);
+
+  src.connect(filter);
+  filter.connect(swell);
+  swell.connect(fade);
+  fade.connect(out);
+
+  const nodes: AudioNode[] = [src, filter, swell, fade];
+  let lfo: OscillatorNode | null = null;
+  if (typeof ctx.createOscillator === 'function') {
+    lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(spec.lfoHz, t0);
+    const depth = ctx.createGain();
+    depth.gain.value = spec.swell / 2;
+    const sweep = ctx.createGain();
+    sweep.gain.value = spec.sweepHz;
+    lfo.connect(depth);
+    depth.connect(swell.gain);
+    lfo.connect(sweep);
+    sweep.connect(filter.frequency);
+    nodes.push(lfo, depth, sweep);
+    lfo.start(t0);
+  }
+  src.start(t0);
+
+  let stopping = false;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    for (const node of nodes) safeDisconnect(node);
+    onReleased();
+  };
+  const stopNow = () => {
+    safeStop(src);
+    if (lfo) safeStop(lfo);
+    release();
+  };
+
+  return {
+    stop(immediate = false) {
+      if (immediate) { stopNow(); return; }
+      if (stopping) return;
+      stopping = true;
+      const now = ctx.currentTime;
+      const end = now + AMBIENT_FADE_OUT_SEC;
+      try {
+        fade.gain.cancelScheduledValues(now);
+        // Not every browser reads an automated value back, and the untouched default of a gain is 1.
+        fade.gain.setValueAtTime(Math.min(level, Math.max(0.0001, fade.gain.value)), now);
+        fade.gain.linearRampToValueAtTime(0.0001, end);
+        src.onended = release;
+        src.stop(end + 0.015);
+        if (lfo) lfo.stop(end + 0.015);
+      } catch {
+        stopNow();
+      }
+    },
+  };
 }
 
 /**
@@ -206,6 +403,7 @@ function schedulePunchEnvelope(
 
 function playSweep(
   ctx: AudioContext,
+  out: AudioNode,
   type: OscillatorType,
   startHz: number,
   endHz: number,
@@ -225,7 +423,7 @@ function playSweep(
   schedulePunchEnvelope(gain.gain, t0, durSec, peakGain, holdSec);
 
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(out);
   osc.onended = () => { safeDisconnect(osc); safeDisconnect(gain); };
   osc.start(t0);
   osc.stop(t0 + durSec + 0.015);
@@ -233,6 +431,7 @@ function playSweep(
 
 function playNoiseBurst(
   ctx: AudioContext,
+  out: AudioNode,
   noiseBuf: AudioBuffer | null,
   filterType: BiquadFilterType,
   startHz: number,
@@ -274,47 +473,47 @@ function playNoiseBurst(
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(out);
   src.onended = () => { safeDisconnect(src); safeDisconnect(filter); safeDisconnect(gain); };
   src.start(t0);
   src.stop(t0 + durSec + 0.015);
 }
 
 /** Synthesize a single car mechanical cue (`jump`, `double_jump`, `flip`, `land`, or `bounce`). */
-export function playCarAction(ctx: AudioContext, noiseBuf: AudioBuffer | null, action: CarSoundAction): void {
+export function playCarAction(ctx: AudioContext, out: AudioNode, noiseBuf: AudioBuffer | null, action: CarSoundAction): void {
   if (action === 'jump') {
     const c = SYNTH_CONFIG.jump;
-    playSweep(ctx, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
-    playSweep(ctx, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain, c.thumpHoldSec);
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.airStartHz, c.airEndHz, c.airEndHz, c.airQ, c.airDurSec, c.airGain, c.airHoldSec);
+    playSweep(ctx, out, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
+    playSweep(ctx, out, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain, c.thumpHoldSec);
+    playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.airStartHz, c.airEndHz, c.airEndHz, c.airQ, c.airDurSec, c.airGain, c.airHoldSec);
     return;
   }
   if (action === 'double_jump') {
     const c = SYNTH_CONFIG.doubleJump;
-    playSweep(ctx, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
-    playSweep(ctx, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain, c.thumpHoldSec);
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.airHz, c.airHz, c.airHz, c.airQ, c.airDurSec, c.airGain, c.airHoldSec);
+    playSweep(ctx, out, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
+    playSweep(ctx, out, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain, c.thumpHoldSec);
+    playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.airHz, c.airHz, c.airHz, c.airQ, c.airDurSec, c.airGain, c.airHoldSec);
     return;
   }
   if (action === 'flip') {
     const c = SYNTH_CONFIG.flip;
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.whooshLowHz, c.whooshPeakHz, c.whooshLowHz * 1.4, c.whooshQ, c.whooshDurSec, c.whooshGain, 0, true);
-    playSweep(ctx, 'triangle', c.punchStartHz, c.punchEndHz, c.punchDurSec, c.punchGain, c.punchHoldSec);
-    playSweep(ctx, 'sine', c.overtoneStartHz, c.overtoneEndHz, c.overtoneDurSec, c.overtoneGain, c.overtoneHoldSec);
+    playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.whooshLowHz, c.whooshPeakHz, c.whooshLowHz * 1.4, c.whooshQ, c.whooshDurSec, c.whooshGain, 0, true);
+    playSweep(ctx, out, 'triangle', c.punchStartHz, c.punchEndHz, c.punchDurSec, c.punchGain, c.punchHoldSec);
+    playSweep(ctx, out, 'sine', c.overtoneStartHz, c.overtoneEndHz, c.overtoneDurSec, c.overtoneGain, c.overtoneHoldSec);
     return;
   }
   if (action === 'bounce') {
     const c = SYNTH_CONFIG.bounce;
-    playSweep(ctx, 'sine', c.bodyStartHz, c.bodyEndHz, c.bodyDurSec, c.bodyGain, c.bodyHoldSec);
-    playSweep(ctx, 'triangle', c.overStartHz, c.overEndHz, c.overDurSec, c.overGain, c.overHoldSec);
-    playNoiseBurst(ctx, noiseBuf, 'bandpass', c.slapHz, c.slapHz, c.slapHz, c.slapQ, c.slapDurSec, c.slapGain, c.slapHoldSec);
+    playSweep(ctx, out, 'sine', c.bodyStartHz, c.bodyEndHz, c.bodyDurSec, c.bodyGain, c.bodyHoldSec);
+    playSweep(ctx, out, 'triangle', c.overStartHz, c.overEndHz, c.overDurSec, c.overGain, c.overHoldSec);
+    playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.slapHz, c.slapHz, c.slapHz, c.slapQ, c.slapDurSec, c.slapGain, c.slapHoldSec);
     return;
   }
   const c = SYNTH_CONFIG.land;
-  playSweep(ctx, 'sine', c.thudStartHz, c.thudEndHz, c.thudDurSec, c.thudGain, c.thudHoldSec);
-  playSweep(ctx, 'triangle', c.smackStartHz, c.smackEndHz, c.smackDurSec, c.smackGain, c.smackHoldSec);
-  playNoiseBurst(ctx, noiseBuf, 'lowpass', c.noiseStartHz, c.noiseStartHz, c.noiseEndHz, c.noiseQ, c.noiseDurSec, c.noiseGain, c.noiseHoldSec);
-  playSweep(ctx, 'sine', c.settleStartHz, c.settleEndHz, c.settleDurSec, c.settleGain, c.settleHoldSec, c.settleDelaySec);
+  playSweep(ctx, out, 'sine', c.thudStartHz, c.thudEndHz, c.thudDurSec, c.thudGain, c.thudHoldSec);
+  playSweep(ctx, out, 'triangle', c.smackStartHz, c.smackEndHz, c.smackDurSec, c.smackGain, c.smackHoldSec);
+  playNoiseBurst(ctx, out, noiseBuf, 'lowpass', c.noiseStartHz, c.noiseStartHz, c.noiseEndHz, c.noiseQ, c.noiseDurSec, c.noiseGain, c.noiseHoldSec);
+  playSweep(ctx, out, 'sine', c.settleStartHz, c.settleEndHz, c.settleDurSec, c.settleGain, c.settleHoldSec, c.settleDelaySec);
 }
 
 interface ActiveDriveGraph {
@@ -338,7 +537,7 @@ interface ActiveDriveGraph {
  * Continuous speed-and-throttle-reactive driving voice (RC rally engine + tire roll).
  * Lazily spawns its Web Audio graph when driving starts and cleanly tears it down on stop.
  */
-export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null): DriveVoice {
+export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null, out: AudioNode): DriveVoice {
   let graph: ActiveDriveGraph | null = null;
 
   function startGraph(): ActiveDriveGraph | null {
@@ -374,7 +573,7 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
     subOsc.connect(subMix); subMix.connect(filter);
     overOsc.connect(overMix); overMix.connect(filter);
     filter.connect(engineGain);
-    engineGain.connect(ctx.destination);
+    engineGain.connect(out);
 
     mainOsc.start(t0);
     subOsc.start(t0);
@@ -398,7 +597,7 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
       tireGain.gain.setValueAtTime(0.0001, t0);
       tireSrc.connect(tireFilter);
       tireFilter.connect(tireGain);
-      tireGain.connect(ctx.destination);
+      tireGain.connect(out);
       tireSrc.start(t0);
       // The squeal shares the tyre noise: two narrow bands, silent until the car slides.
       skidLow = ctx.createBiquadFilter();
@@ -415,7 +614,7 @@ export function createDriveVoice(ctx: AudioContext, noiseBuf: AudioBuffer | null
       tireSrc.connect(skidHigh);
       skidLow.connect(skidGain);
       skidHigh.connect(skidGain);
-      skidGain.connect(ctx.destination);
+      skidGain.connect(out);
     }
 
     graph = { mainOsc, subOsc, overOsc, mainMix, subMix, overMix, filter, engineGain, tireSrc, tireFilter, tireGain, skidLow, skidHigh, skidGain };

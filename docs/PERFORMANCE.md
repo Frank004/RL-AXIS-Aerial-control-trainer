@@ -374,3 +374,128 @@ Coste de un frame completo, con `readPixels` para esperar a la GPU, resolución 
 | Jungle | 25,5 | 25,3 |
 
 Con todos los efectos forzados en software, Rings cuesta entre un 8 y un 18 % más que `main`; por eso se apagan ahí. No se ha medido en una gráfica integrada ni en un móvil.
+
+## Comparar dos versiones
+
+`scripts/perf/look.ts` saca una imagen de cada escenario y mide el coste de un frame entero de una o varias versiones servidas, intercaladas:
+
+```bash
+# cada versión, en su carpeta: la build de medición (lleva los contadores) y su servidor
+VITE_PERF=1 npx vite build --mode production --outDir dist-perf
+npx vite preview --outDir dist-perf --host 127.0.0.1 --port 4331 --strictPort --bypass-lock
+
+node scripts/perf/look.ts antes=http://127.0.0.1:4331 despues=http://127.0.0.1:4332
+```
+
+Para la versión de referencia sirve una copia hecha con `git archive` (véase «Cómo repetir las mediciones»). El script abre cada escenario (menú y los siete mapas de Rings, en el nivel 1 y con el coche quieto en la plataforma), deja la resolución fija con `?diag=fixres`, quita el límite de frecuencia del navegador y lee un píxel en cada frame para que la gráfica termine antes de mirar el reloj. Da la mediana de 120 frames por corrida y, de la build de medición, las llamadas de dibujo, los triángulos y los programas.
+
+| Variable | Por defecto | Para qué |
+| --- | --- | --- |
+| `LOOK_GL` | `gpu` | `swiftshader` fuerza WebGL por software. |
+| `LOOK_EFFECTS` | activados | `off` apaga «Efectos gráficos». |
+| `LOOK_SCENES` | todos | Lista separada por comas; `gauntlet@6` arranca un mapa en un nivel. |
+| `LOOK_ROUNDS` | `3` | Corridas por escenario y versión. |
+| `LOOK_DRIVE` | apagado | `1` mantiene gas y boost mientras se mide: el coche sale de la plataforma, vuela, cae y reaparece, con su llama, su estela y sus destellos. |
+| `LOOK_SIZE` / `LOOK_DPR` | `1280x800` / `1` | Tamaño de la ventana y su densidad de píxeles. |
+| `LOOK_SHOTS` | — | Carpeta donde guardar una imagen por escenario y versión. |
+| `LOOK_OUT` | — | Archivo JSON con los números. |
+
+En un equipo con gráfica rápida un frame cuesta unos 2 ms y el reloj del navegador avanza de 0,1 en 0,1 ms: ahí lo que decide son los contadores, que no dependen de la carga del equipo. Una imagen con el coche quieto no enseña lo que solo ocurre al volar (un destello, una estela): para eso hay que avanzar el reloj de la página a mano con `page.clock` de Playwright y capturar frame a frame.
+
+## Pasada de look (rama `feat/look-pass`, 2026-12-31)
+
+Luz propia por mapa, un destello en el aro siguiente, una estela en el boost y, en el audio, una salida única con limitador y un ambiente por mapa. La condición es la misma que en la mejora gráfica: no perder rendimiento frente a `main` (`f8256b3`). Sigue sin haber post-procesado.
+
+| Cambio | Cómo se hace | Coste por frame |
+| --- | --- | --- |
+| Luz por mapa | Cada tema lleva su `light` (`light-rig.ts`): color e intensidad de las tres luces de siempre. No cambia su número ni su dirección, así que ningún shader se compila de nuevo y las sombras pintadas del Retro siguen cuadrando. El Retro mezcla la luz de un mundo con la del siguiente, como hace con el cielo | Ninguno: son valores que los shaders ya leían |
+| Destello del aro siguiente | Una malla compartida por todos los aros, visible un tercio de segundo tras pasar uno. Su material es igual que el de la llama del boost, así que usan el mismo shader | Una llamada de dibujo mientras dura |
+| Estela del boost | Los mismos puntos que el humo de las ruedas (`puffs.ts`), con otro aspecto; solo en Rings | Una llamada de dibujo y hasta 96 puntos mientras se usa el boost |
+| Salida de audio con limitador | Todas las voces pasan por un nodo; el limitador actúa por encima de un pico de 0,89 | Nada en el render |
+| Ambiente por mapa | Ruido filtrado con una oscilación lenta, a unos −40 dBFS RMS | Nada en el render |
+
+El destello y la estela se apagan en bajo detalle. En la sala del simulador (menú, rondas, práctica y revisión) la luz es la de antes (`ROOM_LIGHT`) y no hay estela: ahí el coche vuela en el sitio.
+
+Contadores con el coche quieto. Las llamadas y los triángulos son idénticos en `main` y en la rama en los ocho escenarios; los programas, no:
+
+| | Llamadas | Triángulos | Programas en `main` | Programas en la rama |
+| --- | --- | --- | --- | --- |
+| Menú | 54 | 38 701 | 10 | 10 |
+| Beach | 98 | 60 150 | 20 | 22 |
+| Ice | 123 | 52 472 | 20 | 22 |
+| Forest | 136 | 64 199 | 21 | 23 |
+| Fire | 140 | 63 029 | 21 | 23 |
+| Caves | 106 | 53 852 | 21 | 23 |
+| Jungle | 128 | 66 136 | 21 | 23 |
+| Retro | 144 | 95 741 | 21 | 23 |
+
+Los dos programas de más no son nuevos: son el de la llama del boost y el de los puntos del humo, que `main` también acaba teniendo. `main` los compila la primera vez que hacen falta, en pleno vuelo (uno al primer boost, otro al primer derrape); la rama los prepara en el primer frame de Rings (`warmShaders` en `scene.ts`: todo objeto con `userData.warm` pasa por `renderer.compile` aunque esté oculto). El destello y la estela no añaden ninguno: comparten esos dos. Medido en Beach, del reposo a después del primer boost y el primer aro: `main` pasa de 20 a 21 programas, la rama se queda en 22. Antes de prepararlos la rama pasaba de 20 a 23, es decir, tres compilaciones en vuelo frente a una; por software cada una es un tirón de 50 a 270 ms.
+
+Coste de un frame entero, mediana de tres corridas intercaladas, en ms:
+
+| | `main`, GPU | Rama, GPU | `main`, software (dos veces) | Rama, software |
+| --- | --- | --- | --- | --- |
+| Menú | 1,5 | 1,5 | 19,7 y 19,8 | 19,9 |
+| Beach | 2,0 | 2,0 | 32,5 y 32,0 | 32,1 |
+| Ice | 2,0 | 2,0 | — | — |
+| Forest | 2,0 | 2,2 | — | — |
+| Fire | 2,2 | 2,1 | 33,6 y 33,4 | 33,4 |
+| Caves | 1,9 | 1,9 | — | — |
+| Jungle | 1,9 | 2,1 | — | — |
+| Retro | 2,0 | 2,0 | 46,6 y 46,7 | 47,9 |
+
+GPU: Apple M5 Pro, 1280×800, tres corridas. Software: SwiftShader, 640×400, con los efectos encendidos en todas las versiones; cinco corridas en Menú y Fire, tres en Beach y Retro. Con la GPU las diferencias caben en la resolución del reloj (0,1 ms).
+
+Por software `main` se midió dos veces en la misma tanda, como control: lo que separa a `main` de sí mismo es lo que hay que descontar al leer la rama. En Menú, Beach y Fire la rama cae dentro de ese margen. En Retro su mediana queda 1,2 ms por encima (un 2,7 %), con corridas que se solapan (47,9, 46,3 y 49,2 frente a 48,5, 46,6 y 46,3): no se distingue del ruido, y tampoco queda demostrado que sea cero. Una tanda suelta sin control llegó a dar un 7 % de diferencia en el menú en un sentido y un 2 % en el otro; por eso la comparación se hace con control.
+
+En vuelo, con gas y boost mantenidos (`LOOK_DRIVE=1`), por software, cuatro corridas, `main` dos veces como control:
+
+| | `main` (dos veces) | Rama | Llamadas `main` / rama |
+| --- | --- | --- | --- |
+| Beach | 28,9 y 27,7 | 28,9 | 95 / 96 |
+| Fire | 29,9 y 29,3 | 29,6 | 135 / 136 |
+
+La llamada de más es la estela. El tiempo de la rama cae dentro de lo que separa a `main` de sí mismo. Esta medida no recoge el destello: dura un tercio de segundo y la mediana de 120 frames lo deja fuera.
+
+Preparar los shaders no quita trabajo, lo cambia de sitio: las dos compilaciones pasan del vuelo a la entrada al mapa, que ya es una parada. Entrada a Beach por software, un navegador nuevo por medida (el navegador guarda los shaders compilados de una página a la siguiente), seis corridas, desde el clic en «empezar» y durante tres segundos:
+
+| | `main` | `main` otra vez | Rama |
+| --- | --- | --- | --- |
+| Hueco más largo entre frames, ms | 1283 a 1767, mediana 1500 | 1367 a 1750, mediana 1560 | 1283 a 1783, mediana 1570 |
+| Suma de los huecos de más de 100 ms | 1900 a 3550, mediana 3000 | 2850 a 3900, mediana 3450 | 2900 a 3483, mediana 3200 |
+
+La entrada de la rama cae entre las dos medidas de `main`: lo que añaden las dos compilaciones no se distingue del ruido de la propia carga, y tampoco queda demostrado que sea cero.
+
+Sin medir: el coste del destello mientras se ve (una llamada de dibujo de una malla de 768 triángulos sin luz), una gráfica integrada y un móvil. Los tiempos de Retro por software son de antes de preparar los shaders; con el coche quieto eso no cambia lo que se dibuja. Nadie ha escuchado todavía el ambiente ni el limitador: sus niveles salen de un render fuera de línea en Chromium y WebKit, no del oído.
+
+## Color por mapa y polvo al aterrizar (rama `feat/look-grade-dust`, 2026-12-31)
+
+Cada mapa y cada mundo del Retro revela su imagen a su manera, y un aterrizaje fuerte levanta polvo. La condición es la de siempre: no perder rendimiento frente a `main` (`1fcef37`) y no tocar la sala del simulador.
+
+| Cambio | Cómo se hace | Coste por frame |
+| --- | --- | --- |
+| Color y exposición por mapa | La corrección de color ya iba dentro del shader (`grade.ts`). Cada mapa le pone encima la suya (`Grade`, junto a su luz): exposición, un filtro sobre las sombras y otro sobre las luces, y algo más o menos de saturación y contraste. Son dos valores que comparten todos los shaders con luz, más la exposición que three.js ya enviaba | Unas pocas operaciones más por píxel con luz; ninguna pasada, ningún shader de más |
+| Polvo al aterrizar | Una ráfaga de 12 a 32 puntos bajo las cuatro ruedas, con el mismo efecto que el humo (`puffs.ts`), cuando el coche cae sobre una plataforma a más de 16 u/s; toda la fuerza a partir de 37 u/s, la caída desde la altura habitual de un aro | Una llamada de dibujo durante menos de un segundo |
+
+Lo que hay que saber del color:
+
+- La corrección de base (`grade.ts`) solo alcanza al material estándar: coches, plataformas, aros y piezas. El paisaje usa el material Lambert y three.js lo identifica después de ese paso del shader, así que el paisaje nunca la tuvo y se ve tal como está pintado. Eso no cambia.
+- La parte del mapa sí llega al paisaje, porque sus dos materiales lo piden (`gradedByMap`): así la imagen con luz se mueve entera. El cielo, la niebla, el horizonte y lo que no lleva luz no cambian.
+- En la sala la parte del mapa vale «por uno» y «más nada» en cada paso, y la imagen sale idéntica a la de `main` píxel a píxel (práctica a 1280×800, recién cargada y después de una partida en Fire: 0 píxeles distintos).
+- Los valores compartidos funcionan porque three.js copia los uniformes de cada material pero pasa tal cual un `Float32Array`. Una prueba (`tests/light-rig.test.ts`) fija ese comportamiento: si una versión nueva de three.js lo cambia, falla ahí y no en pantalla.
+
+El polvo no sale en paredes, techos ni curvas empinadas (el polvo sube según el eje Y del mundo), ni en bajo detalle, ni al aparecer el coche, ni al cruzar la junta entre dos plataformas. Tampoco en el aterrizaje que termina un nivel en la ruta por niveles: en ese mismo instante el coche pasa a la salida del nivel siguiente y el polvo se quedaría donde ya no está; en Endless el coche sigue donde cayó y sí lo levanta. Un salto corto no levanta nada; uno largo, apenas. El polvo es claro y discreto: se ve bien sobre una plataforma oscura (Fire), menos sobre arena (Beach) y casi nada sobre la plataforma clara del Retro.
+
+Contadores con el coche quieto, idénticos en `main` y en la rama en los ocho escenarios (llamadas, triángulos y programas: 10 en el menú, 22 en Beach e Ice, 23 en los demás). Del reposo a después del primer boost y el primer aro, y del reposo a después de un doble salto y su aterrizaje, la rama no compila ningún shader: el polvo comparte el del humo y se prepara con él al entrar a Rings.
+
+Coste de un frame entero por software (SwiftShader, 640×400, coche quieto, cinco corridas intercaladas, `main` dos veces como control), en ms:
+
+| | `main` (dos veces) | Rama |
+| --- | --- | --- |
+| Menú | 20,1 y 19,8 | 19,8 |
+| Beach | 32,3 y 32,5 | 32,4 |
+| Retro | 46,8 y 47,2 | 46,2 |
+
+Con la GPU (Apple M5 Pro, 1280×800) las dos versiones dan unos 2 ms por frame en todos los escenarios.
+
+Sin medir: el coste del polvo mientras se ve (una llamada de dibujo de hasta 64 puntos, como el humo), una gráfica integrada y un móvil.

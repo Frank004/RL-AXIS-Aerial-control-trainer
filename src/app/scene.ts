@@ -7,10 +7,11 @@ import type { Quat, Vec3 } from '../core/math.ts';
 import { NO_ROLL, TYRE, WHEEL_PART, assembleCar, coarseShape, joinEdges, joinShape } from './car-assembly.ts';
 import { CAR_KINDS, type CarKind } from './cars.ts';
 import { FLIGHT } from '../core/rings/constants.ts';
-import { installGrade } from './grade.ts';
+import { installGrade, setGrade } from './grade.ts';
+import { ROOM_LIGHT, type LightRig } from './light-rig.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
-import { TyreSmoke } from './tyre-smoke.ts';
+import { BOOST_TRAIL, LAND_DUST, Puffs, TYRE_SMOKE } from './puffs.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
@@ -28,6 +29,10 @@ const KEY_DISTANCE = 20;
 const SHADOW_HALF = 2.9;
 /** Layer of the shapes only the shadow pass draws. */
 const SHADOW_LAYER = 1;
+/** How far behind the car's middle the boost's trail starts: the end of the flame. */
+const TRAIL_BACK = 2;
+/** Puffs in the dust of a landing: from the faintest one to the hardest. */
+const DUST_PUFFS = [12, 32] as const;
 /** Grid the shadow's stand-in car is snapped to: finer than the blur. */
 const SHADOW_CELL = 0.09;
 const COLORS = { ghost: 0x4fe3ff, pass: 0x3ddc97, fail: 0xff5a6e, player: 0xfff1d6, bg: 0x0a0e1c };
@@ -120,8 +125,9 @@ export class Scene3D {
   private tyres: { mesh: THREE.Mesh; front: boolean; base: THREE.Material; lit: THREE.Material }[] = [];
   /** The player model's wheel pieces, with the turn each was built with. */
   private wheelParts = {} as Record<CarKind, WheelPart[]>;
-  /** The player model's rear tyres and the wheel radius, for the smoke. */
+  /** The player model's tyres and the wheel radius, for the smoke (the rear ones) and the dust (all). */
   private rearTyres = {} as Record<CarKind, THREE.Object3D[]>;
+  private frontTyres = {} as Record<CarKind, THREE.Object3D[]>;
   private wheelRadius = {} as Record<CarKind, number>;
   private wheelsPosed = false;
   /** Everything on the player's model but the wheels: what leans and dips on the suspension. */
@@ -141,10 +147,17 @@ export class Scene3D {
   private readonly vPivot = new THREE.Vector3();
   private wheelRoll = 0;
   private wheelRollRate = 0;
-  private smoke = new TyreSmoke();
+  private smoke = new Puffs(TYRE_SMOKE);
+  /** The boost's trail, in Rings only: in the simulator room the car flies on the spot, and a trail would pile up behind it. */
+  private trail = new Puffs(BOOST_TRAIL);
+  private trailAt = [new THREE.Vector3()];
   private smokeAmount = 0;
   private smokeDt = 0;
   private smokeAt = [new THREE.Vector3(), new THREE.Vector3()];
+  /** The dust of a hard landing, and the strength of one still to be raised (0 for none). */
+  private dust = new Puffs(LAND_DUST);
+  private dustDue = 0;
+  private dustAt = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private readonly qSteer = new THREE.Quaternion();
   private readonly qRoll = new THREE.Quaternion();
   private readonly vUp = new THREE.Vector3();
@@ -155,7 +168,9 @@ export class Scene3D {
   private hullMat = new THREE.MeshBasicMaterial({ color: ZONE.in, side: THREE.BackSide });
   private casterMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private hulls = {} as Record<CarKind, THREE.Object3D>;
-  private key = new THREE.DirectionalLight(0xffffff, 2.2);
+  private key = new THREE.DirectionalLight(ROOM_LIGHT.key, ROOM_LIGHT.keyPower);
+  private fill = new THREE.HemisphereLight(ROOM_LIGHT.sky, ROOM_LIGHT.ground, ROOM_LIGHT.fillPower);
+  private rim = new THREE.DirectionalLight(ROOM_LIGHT.rim, ROOM_LIGHT.rimPower);
   private outline: ZoneState = 'out';
   /** The arrival ring stays hidden and only appears as the success burst at contact. */
   private ring: THREE.Mesh | null = null;
@@ -220,7 +235,7 @@ export class Scene3D {
       ballpick: mk(30, [1.6, 1.5, 13.8], [0, 0, 0]), // a lone ball at the origin, filling the tile
       rings: new THREE.PerspectiveCamera(58, 1, 0.1, 1800),
     };
-    this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x141a30, 1.5));
+    this.scene.add(this.fill);
     // The key light casts the one shadow map, a small one held tight around the player's car.
     const key = this.key;
     key.position.copy(KEY_DIR).multiplyScalar(KEY_DISTANCE);
@@ -234,9 +249,8 @@ export class Scene3D {
     sc.near = 8; sc.far = 70;
     sc.layers.set(SHADOW_LAYER);
     this.scene.add(key, key.target);
-    const rim = new THREE.DirectionalLight(0x4fe3ff, 1.0);
-    rim.position.set(-6, 2, 8);
-    this.scene.add(rim);
+    this.rim.position.set(-6, 2, 8);
+    this.scene.add(this.rim);
     // Lightweight procedural environment map so glossy paint, glass and alloy rims catch crisp reflections.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
@@ -261,6 +275,7 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
+    for (const o of [this.flame, this.smoke.points, this.trail.points, this.dust.points]) o.userData.warm = true;
     for (const side of [-1, 1]) {
       const streak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 6.5, 8), new THREE.MeshBasicMaterial({ color: 0xd8f2ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
       streak.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
@@ -272,7 +287,7 @@ export class Scene3D {
     const ballBody = this.ball.children[0];
     ballBody.castShadow = true;
     ballBody.layers.enable(SHADOW_LAYER);
-    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points);
+    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points, this.trail.points, this.dust.points);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
     zm.renderOrder = 4;
@@ -385,14 +400,14 @@ export class Scene3D {
   /** Find the wheel pieces of the player's model, so they can steer and roll. */
   private rigWheels(kind: CarKind, m: THREE.Object3D) {
     const parts: WheelPart[] = [];
-    const rear: THREE.Object3D[] = [];
+    const rear: THREE.Object3D[] = [], ahead: THREE.Object3D[] = [];
     let radius = 0, bottom = Infinity;
     m.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || !WHEEL_PART.test(o.name)) return;
       const front = o.position.z > 0;
       parts.push({ node: o, base: o.quaternion.clone(), baseY: o.position.y, front, rolls: !NO_ROLL.test(o.name), wheel: (front ? 0 : 2) + (o.position.x > 0 ? 0 : 1), hang: 0 });
       if (!TYRE.test(o.name)) return;
-      if (!front) rear.push(o);
+      (front ? ahead : rear).push(o);
       o.geometry.computeBoundingBox();
       const bb = o.geometry.boundingBox!;
       radius = Math.max(radius, (bb.max.y - bb.min.y) / 2);
@@ -409,6 +424,7 @@ export class Scene3D {
     this.restDrop[kind] = Number.isFinite(bottom) ? Math.max(0, FLIGHT.carRestHeight + MODEL_SHIFT[1] + bottom) : 0;
     this.wheelParts[kind] = parts;
     this.rearTyres[kind] = rear;
+    this.frontTyres[kind] = ahead;
     this.wheelRadius[kind] = radius || 0.4;
   }
 
@@ -483,7 +499,7 @@ export class Scene3D {
 
   /**
    * Turn the front wheels to `w.steer`, roll all four with the speed and let the rear tyres smoke.
-   * Null puts the wheels straight and clears the smoke. `dt` is the time that passed (0 while paused).
+   * Null puts the wheels straight and clears the smoke and the dust. `dt` is the time that passed (0 while paused).
    */
   setWheels(w: WheelState | null, dt: number) {
     if (!w) {
@@ -491,8 +507,10 @@ export class Scene3D {
         for (const k of CAR_KINDS) for (const p of this.wheelParts[k] ?? []) p.node.quaternion.copy(p.base);
         this.wheelsPosed = false;
         this.smoke.clear();
+        this.trail.clear();
+        this.dust.clear();
       }
-      this.wheelRoll = this.wheelRollRate = this.smokeAmount = this.smokeDt = 0;
+      this.wheelRoll = this.wheelRollRate = this.smokeAmount = this.smokeDt = this.dustDue = 0;
       return;
     }
     const rate = w.grounded ? w.speed / (this.wheelRadius[this.car] ?? 0.4) : this.wheelRollRate * Math.exp(-0.8 * dt);
@@ -510,6 +528,9 @@ export class Scene3D {
     this.smokeAmount = w.smoke;
     this.smokeDt = dt;
   }
+
+  /** Raise the dust of a landing, at a strength in (0, 1]: it goes out from under the wheels with the next frame drawn. */
+  landDust(strength: number) { this.dustDue = Math.max(this.dustDue, strength); }
 
   /**
    * Pose the player's car on its suspension: the body leans and dips, the wheels stay with the
@@ -558,18 +579,47 @@ export class Scene3D {
     this.poseLinks(this.car);
   }
 
-  /** Move the smoke on and puff it out under the rear tyres, where the player's car is drawn now. */
+  private warmed = false;
+  /**
+   * Ask for the shaders of what is hidden until something happens in a flight (the flame, the smoke, the boost's
+   * trail, the flash of a ring: whatever is marked `userData.warm`), on the first frame of Rings. Left to their
+   * first use, each holds the picture while it compiles, in the middle of a boost or at a ring.
+   */
+  private warmShaders() {
+    if (this.warmed) return;
+    this.warmed = true;
+    const hidden: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (o.userData.warm) hidden.push(o); });
+    for (const o of hidden) this.renderer.compile(o, this.cams.rings, this.scene);
+  }
+
+  /** Move the smoke and the dust on and puff them out under the tyres, where the player's car is drawn now. */
   private stepSmoke() {
     const tyres = this.rearTyres[this.car] ?? [];
-    if (this.smokeAmount > 0 && tyres.length) {
+    // A landing raises its dust on the first frame in which time passes: a pause holds it back.
+    const thud = this.smokeDt > 0 ? this.dustDue : 0, dusty = thud > 0 && this.player.visible && !this.lowDetail;
+    if ((this.smokeAmount > 0 && tyres.length) || dusty) {
       this.player.updateMatrixWorld(true);
       this.vUp.set(0, 1, 0).applyQuaternion(this.player.quaternion);
       const r = this.wheelRadius[this.car] ?? 0.4;
-      for (let i = 0; i < Math.min(tyres.length, this.smokeAt.length); i++) {
-        tyres[i].getWorldPosition(this.smokeAt[i]).addScaledVector(this.vUp, -r * 0.75);
+      const under = (tyre: THREE.Object3D, out: THREE.Vector3) => tyre.getWorldPosition(out).addScaledVector(this.vUp, -r * 0.75);
+      for (let i = 0; i < Math.min(tyres.length, this.smokeAt.length); i++) under(tyres[i], this.smokeAt[i]);
+      if (dusty) {
+        const all = [...tyres, ...(this.frontTyres[this.car] ?? [])], count = Math.min(all.length, this.dustAt.length);
+        for (let i = 0; i < count; i++) under(all[i], this.dustAt[i]);
+        this.dust.burst(Math.round(DUST_PUFFS[0] + (DUST_PUFFS[1] - DUST_PUFFS[0]) * thud), thud, this.dustAt, count);
       }
     }
+    if (this.smokeDt > 0) this.dustDue = 0;
     this.smoke.step(this.smokeDt, this.smokeAmount, this.smokeAt, Math.min(tyres.length, this.smokeAt.length));
+    this.dust.step(this.smokeDt, 0, this.dustAt, 0);
+    // The trail starts where the flame ends. Not in the lighter drawing: it is the one effect here that adds to the picture's fill.
+    const burning = this.flame.visible && this.player.visible && !this.lowDetail;
+    if (burning) {
+      this.flame.updateWorldMatrix(true, false);
+      this.flame.localToWorld(this.trailAt[0].set(0, 0, -TRAIL_BACK));
+    }
+    this.trail.step(this.smokeDt, burning ? 1 : 0, this.trailAt, 1);
     this.smokeDt = 0;
   }
 
@@ -889,13 +939,30 @@ export class Scene3D {
     this.viewCam = 'rings';
   }
   /** Switch between the default dark void theme and an environment-specific theme (e.g. glacier sky). */
-  setTheme(theme: { bg: number; fogNear: number; fogFar: number } | null) {
+  setTheme(theme: { bg: number; fogNear: number; fogFar: number; light?: LightRig } | null) {
+    this.setLight(theme?.light ?? ROOM_LIGHT);
     const key = theme ? `${theme.bg}:${theme.fogNear}:${theme.fogFar}` : 'default';
     if (key === this.themeKey) return;
     this.themeKey = key;
     const bg = theme?.bg ?? COLORS.bg;
     this.renderer.setClearColor(bg);
     this.scene.fog = new THREE.Fog(bg, theme?.fogNear ?? 40, theme?.fogFar ?? 130);
+  }
+
+  /**
+   * The colours and strengths of the three lights and the grade that goes with them (light-rig.ts). Only
+   * numbers the shaders already read change, so nothing is compiled and it may be called every frame,
+   * as the Gauntlet does while one world turns into the next.
+   */
+  setLight(l: LightRig) {
+    this.key.color.setHex(l.key);
+    this.key.intensity = l.keyPower;
+    this.fill.color.setHex(l.sky);
+    this.fill.groundColor.setHex(l.ground);
+    this.fill.intensity = l.fillPower;
+    this.rim.color.setHex(l.rim);
+    this.rim.intensity = l.rimPower;
+    setGrade(this.renderer, l);
   }
 
   /**
@@ -1006,13 +1073,18 @@ export class Scene3D {
     }
     r.setViewport(0, 0, w, h); r.setScissor(0, 0, w, h);
     r.clear();
-    // Tyre smoke belongs to the Rings drive only.
+    // Tyre smoke, the boost's trail and the dust of a landing belong to the Rings drive only.
     this.smoke.points.visible = false;
+    this.trail.points.visible = false;
+    this.dust.points.visible = false;
     for (const v of views) {
       if (v.el) continue;
       v.before?.();
       if (v.cam === 'rings') {
+        this.warmShaders();
         this.smoke.setScale(h * pr * 0.5);
+        this.trail.setScale(h * pr * 0.5);
+        this.dust.setScale(h * pr * 0.5);
         this.stepSmoke();
       }
       this.updateView(v.cam);

@@ -197,6 +197,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
     applyRolls();
     if (S.screen === 'practice') estimate();
   },
+  'screen-controls': (el) => { store.prefs.screenControls = el.checked; store.savePrefs(); applyRolls(); renderOverlay(); }, // hints name the rolls the device has
   hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
   effects: (el) => { store.prefs.effects = el.checked; store.savePrefs(); S.scene.effects = el.checked; },
   landscape: (el) => { store.prefs.landscape = el.checked; store.savePrefs(); }, // the Rings world reads it every frame

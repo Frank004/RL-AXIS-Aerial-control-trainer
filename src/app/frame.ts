@@ -11,12 +11,22 @@ import { updateShowcase } from './modes/showcase.ts';
 import { navigate } from './nav/pad-nav.ts';
 import { closeOverlay, pause } from './nav/screens.ts';
 import { buildViews } from './render-views.ts';
+import type { ScreenMode } from './screen-input.ts';
 import { S } from './state.ts';
 import { store } from './store.ts';
 import { $ } from './ui/dom-util.ts';
 import { placeBallTag } from './ui/hud.ts';
+import { syncScreenControls } from './ui/screen-controls.ts';
 import { updateSettingsDiag } from './ui/overlays.ts';
 import { NEUTRAL_RAW, isNeutral } from '../core/input.ts';
+
+/** Which on-screen controls the screen in front calls for: none over a menu, a review or a result. */
+function screenMode(): ScreenMode | null {
+  if (S.overlays.length || S.review) return null;
+  if (S.screen === 'rings') return S.rings.running ? 'drive' : null;
+  if (S.round) return S.round.phase === 'result' ? null : 'air';
+  return S.screen === 'practice' ? 'air' : null;
+}
 
 function frame(now: number) {
   const dt = Math.min(0.1, (now - S.lastFrame) / 1000 || 0);
@@ -59,8 +69,12 @@ function frame(now: number) {
   S.scene.setWheels(S.review || S.screen !== 'rings' || !S.rings.running ? null : S.rings.wheels(), S.overlays.length ? 0 : S.lastDt);
   S.audio.setBoost(boosting);
   S.audio.setDrive(driving);
+  // The map's background air plays only while a run is on screen and nothing covers it. It is the
+  // map the run started on: the setup can be opened from the pause and left on another one.
+  S.audio.setAmbient(S.overlays.length || S.review || S.screen !== 'rings' ? null : S.rings.mapId);
   S.scene.render(buildViews());
   placeBallTag();
+  syncScreenControls(screenMode());
   S.scope.frame(frame);
 }
 

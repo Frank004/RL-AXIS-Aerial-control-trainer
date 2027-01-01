@@ -26,6 +26,7 @@ export const STALL_MS = 20000;
 export interface RingsHooks {
   onRingHit?: (impactSpeed: number) => void;
   onCarAction?: (action: CarSoundAction) => void;
+  onLanding?: (strength: number) => void;
 }
 
 /** Makes the mode for a scene, once its code is in. */
@@ -106,6 +107,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     },
 
     get running() { return !!rt?.running; },
+    get mapId() { return rt?.mapId ?? null; },
     get lastRun() { return rt?.lastRun ?? null; },
     start() { rt?.start(); },
     stop() { rt?.stop(); },

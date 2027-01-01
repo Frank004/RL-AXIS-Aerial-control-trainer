@@ -120,6 +120,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 .carpick .vp { height: 190px; border: 1px solid var(--line); border-radius: 4px; background: rgba(10, 14, 28, .4); }
 .credits li { margin-bottom: 8px; line-height: 1.45; }
 .credits ul { padding-left: 18px; margin: 0; }
+.credits li .link { display: inline-block; max-width: 100%; }
 
 /* HUD */
 .hud-top { position: absolute; left: 0; right: 0; top: 0; display: flex; gap: 22px; align-items: flex-start; padding: 14px 18px; }
@@ -908,9 +909,9 @@ html.nopad .diag-note { display: none; }
   .btn { min-height: 44px; } .btn.small { min-height: 44px; min-width: 44px; padding: 8px 12px; }
   .hud-btn { min-width: 44px; min-height: 44px; }
   .link { min-height: 44px; display: inline-flex; align-items: center; }
-  /* a link in a sentence: room around it for a finger, and lines far enough apart that one link's room does not
-     reach into the next line (the D-pad goes by where the boxes are) */
-  .credits li { line-height: 2; } .credits li .link { display: inline; min-height: 0; padding: 6px 0; }
+  /* a link in a sentence: one box (a long address moves to the next line whole, and breaks inside its box if it
+     must), with room around it for a finger, and lines far enough apart that the room fits between them */
+  .credits li { line-height: 2; } .credits li .link { display: inline-block; min-height: 0; padding: 5px 0; line-height: 1.3; }
   input[type=checkbox] { width: 26px; height: 26px; }
   .field-check label { padding: 9px 0; }
   .field-check, #practice label.row { min-height: 44px; align-items: center; } /* the whole row is the target */
@@ -963,3 +964,56 @@ html.nopad .diag-note { display: none; }
 
 /* The readout `?diag` in the address asks for (diag.ts): what the picture is drawn with, for looking into a report on a phone. */
 .diag-readout { position: fixed; left: 6px; top: 42%; z-index: 9999; margin: 0; padding: 4px 6px; font: 10px/1.25 ui-monospace, monospace; color: #d8ffe8; background: rgba(0, 0, 0, .55); pointer-events: none; white-space: pre; }
+
+/* ---------- on-screen controls ----------
+   The setting is off by default and then none of this matches. `data-controls` names what is on screen:
+   `drive` (Rings, the stick and every button) or `air` (the stick and Air Roll), and what they would cover moves. */
+#screen-controls { position: absolute; inset: 0; }
+#ui .sc-zone, #ui .sc-btn { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+#ui .sc-zone { position: absolute; left: var(--sal); bottom: var(--sab); width: 48%; height: 55%; }
+.sc-base { position: absolute; left: 76px; top: calc(100% - 72px); width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .45); background: rgba(10, 14, 28, .4); opacity: .75; pointer-events: none; }
+.sc-base.on { opacity: 1; border-color: var(--ghost); }
+.sc-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(232, 236, 248, .82); border: 2px solid var(--void); }
+.sc-buttons { --sc-bottom: max(16px, calc(var(--sab) + 8px)); position: absolute; right: max(14px, var(--sar)); bottom: var(--sc-bottom); display: grid; grid-template-columns: 76px 76px; gap: 10px; }
+#ui .sc-btn { width: 76px; height: 76px; padding: 4px; display: grid; place-items: center; text-align: center; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .5); background: rgba(27, 36, 68, .74); color: var(--ink); font: 700 14px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+#ui .sc-btn.down { background: var(--amber); border-color: var(--amber); color: #1a1204; }
+html[data-controls=air] .sc-buttons { grid-template-columns: 76px; }
+
+/* Rings: the boost gauge sits above the buttons, the prompt to launch goes up under the HUD */
+html[data-controls=drive] .rings-boost-meter { bottom: calc(max(16px, calc(var(--sab) + 8px)) + 176px); }
+html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(152px, calc(var(--sat) + 142px)); bottom: auto; }
+
+@media (max-width: 860px) and (orientation: portrait) {
+  /* the guide rides above the stick, and what sat over the guide goes up with it */
+  html[data-controls=air] #padpanel { bottom: calc(max(8px, var(--sab)) + 138px); }
+  html[data-controls=air] #ui #padpanel .pad canvas { width: 72px; height: 72px; }
+  html[data-controls=air] #practice .panel { max-height: 34dvh; }
+  html[data-controls=air] #practice .panel.collapsed { max-height: none; }
+  html[data-controls=air] #practice .live { bottom: calc(max(8px, var(--sab)) + 278px); }
+  html[data-controls=air] #practice .demo { bottom: calc(max(8px, var(--sab)) + 272px); }
+}
+
+@media (max-width: 860px) and (orientation: portrait) and (max-height: 700px) {
+  html[data-controls=air] #ui #padpanel .pad .phase { display: none; } /* the guide keeps clear of the car */
+  html[data-controls=air] #practice .panel { max-height: 31dvh; } /* and the readout under the drawer keeps clear of it */
+  html[data-controls=air] #practice .panel.collapsed { max-height: none; }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  /* the corners belong to the thumbs: the guide is a low bar between them, whatever Settings says */
+  html[data-controls=air][data-guide] #ui #padpanel { top: auto; bottom: max(8px, var(--sab)); left: 50%; right: auto; transform: translateX(-50%); width: min(430px, calc(100vw - 340px)); display: block; }
+  html[data-controls=air][data-guide] #ui #padpanel .pad { flex-direction: row; width: 100%; gap: 10px; padding: 8px 10px; }
+  html[data-controls=air][data-guide] #ui #padpanel .pad canvas { width: 72px; height: 72px; }
+  html[data-controls=air][data-guide] #ui #padpanel .pad .text { min-height: 0; }
+  html[data-controls=air][data-guide] #ui #padpanel .pad .chips { flex-direction: row; flex-wrap: wrap; }
+  html[data-controls=air] #practice .panel { bottom: calc(max(8px, var(--sab)) + 140px); grid-auto-rows: max-content; }
+  html[data-controls=air] #practice .panel.collapsed { bottom: auto; }
+  html[data-controls=air] #practice .demo { left: auto; right: max(8px, var(--sar)); transform: none; bottom: calc(max(16px, calc(var(--sab) + 8px)) + 88px); }
+  html[data-controls=drive] .rings-boost-meter { width: 76px; height: 76px; left: auto; right: max(14px, var(--sar)); bottom: calc(max(16px, calc(var(--sab) + 8px)) + 170px); }
+  html[data-controls=drive] .rings-boost-meter b { font-size: 22px; }
+  html[data-controls=drive] .rings-boost-meter label { font-size: 7px; bottom: 6px; }
+  html[data-controls=drive] .rings-submeta { top: calc(max(6px, var(--sat)) + 46px); bottom: auto; }
+  /* every banner drops under the title and flip pills */
+  html[data-controls=drive] .rings-banner, html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(88px, calc(var(--sat) + 82px)); }
+  html[data-controls=drive] .rings-banner[data-kind="ready"] { left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
+}

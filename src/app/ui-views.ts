@@ -39,7 +39,7 @@ export function padName(id: string): string {
 export function deviceLine(): string {
   const k = controller.deviceKind();
   document.documentElement.classList.toggle('nopad', !k);
-  return k ? t(`dev.${k}` as Key) : t(touchOnly() ? 'dev.touchNone' : 'dev.none');
+  return k ? t(`dev.${k}` as Key) : t(touchOnly() ? (store.prefs.screenControls ? 'dev.screen' : 'dev.touchNone') : 'dev.none');
 }
 
 /** Face buttons that match T / X / back on the device in hand. Keyboard names stay in front. */
@@ -167,6 +167,8 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
   const deviceName = controller.deviceName();
   const controls = () => html`
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${deviceName ? html` — <span class="num">${padName(deviceName)}</span>` : ''}</p>
+    <div class="field field-check"><label for="set-screen-controls">${t('set.screenControls')}</label><div class="ctl">${check('screen-controls', p.screenControls)}</div></div>
+    <p class="msg">${t('set.screenControls.d')}</p>
     ${prof('steeringSensitivity', 'set.steerSens', 0.5, 5, 0.05)}
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>

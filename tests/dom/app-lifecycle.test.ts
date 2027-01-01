@@ -86,6 +86,7 @@ function fakeAudio() {
       unlock: () => {},
       setBoost: (v) => { calls.boost.push(v); },
       setDrive: (v) => { calls.drive.push(v); },
+      setAmbient: () => {},
       playCarAction: (a) => { calls.actions.push(a); },
       playRingHit: (speed) => { calls.ringHits.push(speed); },
       dispose: () => { calls.dispose++; },

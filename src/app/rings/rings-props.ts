@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { RingsMapId } from '../../core/rings/index.ts';
+import { gradedByMap } from '../grade.ts';
 
 /**
  * Procedural low-poly scenery for the Rings worlds.
@@ -1537,7 +1538,7 @@ export interface WorldKit {
 }
 
 function sceneryMaterial(mapId: RingsMapId): THREE.Material {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const mat = gradedByMap(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   if (mapId === 'ice') { mat.emissive.setHex(0x0a2a40); mat.emissiveIntensity = 0.5; }
   if (mapId === 'fire') {
     // Lava-coloured faces glow on their own, so rock and lava share one material and one draw call.

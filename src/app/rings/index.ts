@@ -16,18 +16,20 @@ import { FLIGHT, RL_SCALE, RingsSim, forwardSpeed, sideSpeed, wheelSteerAngle, t
 import { applyDeadzone, type Effective } from '../../core/input.ts';
 import { ringCamOn } from '../../core/rings/camera.ts';
 import { RESET_CONFIRM_SEC, ResetConfirm } from '../../core/rings/reset-confirm.ts';
-import type { Quat, Vec3 } from '../../core/math.ts';
+import { qRotate, type Quat, type Vec3 } from '../../core/math.ts';
 import type { CarSoundAction, DriveAudioState } from '../audio.ts';
+import type { LightRig } from '../light-rig.ts';
 import type { SuspensionView, WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
 import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
+import { landingDustStrength } from './landing-dust.ts';
 import { RingsWorld, type RingsCamSettings } from './rings-scene.ts';
 import type { TelemetryInput } from './dev-telemetry.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
 /** Sky and fog of a Rings map, for the scene that draws it. */
-export interface RingsTheme { bg: number; fogNear: number; fogFar: number }
+export interface RingsTheme { bg: number; fogNear: number; fogFar: number; light: LightRig }
 /** A finished course, as the summary shows it. */
 export interface RingsRunResult { mapId: RingsMapId; elapsedSec: number; deaths: number; ringsPassed: number; mode: RingsMode; route: RingsRoute; ranked: boolean; isNewBest: boolean }
 /** Where the car and the camera are this frame. */
@@ -35,6 +37,8 @@ export interface RingsFrame {
   playerPos: Vec3; playerQuat: Quat; susp?: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number;
   /** This frame did some of the work of making a level: it took longer than drawing alone would. */
   building?: boolean;
+  /** The light where the car is: the map's, or in the Gauntlet the blend of two worlds'. */
+  light?: LightRig;
 }
 /** What the driving controls read this frame. */
 /**
@@ -72,11 +76,15 @@ export interface RingsRuntimeParts {
   makeWorld?: (scene: THREE.Scene) => RingsWorldLike;
   onRingHit?: (impactSpeed: number) => void;
   onCarAction?: (action: CarSoundAction) => void;
+  /** The car came down hard enough on a deck to raise dust, at a strength in (0, 1]. */
+  onLanding?: (strength: number) => void;
 }
 
 export interface RingsRuntime {
   /** A run is in progress, or finished and not yet left. */
   readonly running: boolean;
+  /** The map of the run in progress: the one it started on, whatever the setup says since. Null with no run. */
+  readonly mapId: RingsMapId | null;
   /** The last finished course of this run, if it was finished. */
   readonly lastRun: RingsRunResult | null;
   /** Begin a run with the map, mode and start level chosen in the setup. */
@@ -124,7 +132,14 @@ function slideAmount(sideUps: number): number {
   return Math.min(1, Math.max(0, (uu - 120) / (700 - 120)));
 }
 
-interface RunCtx { sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number; confirm: ResetConfirm }
+interface RunCtx {
+  sim: RingsSim; alpha: number; banner: RingsBannerState | null; bannerT: number; lastRun: RingsRunResult | null; throttle: number; steer: number; confirm: ResetConfirm;
+  /**
+   * The car's velocity in the air before a wheel was in reach (u/s). On a tilted landing the springs take most
+   * of it before the wheels take the car, so the sim's record of the impact alone reads low.
+   */
+  fall: Vec3;
+}
 
 export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts = {}): RingsRuntime {
   const world: RingsWorldLike = parts.makeWorld ? parts.makeWorld(scene) : new RingsWorld(scene);
@@ -146,6 +161,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
   return {
     get running() { return !!ctx; },
+    get mapId() { return ctx?.sim.mapId ?? null; },
     get lastRun() { return ctx?.lastRun ?? null; },
 
     start() {
@@ -153,7 +169,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
       const startLevel = p.ringsRoute === 'endless' ? 1 : p.ringsStartLevel;
-      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel, boostTank: p.ringsBoostTank }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0, confirm: new ResetConfirm() };
+      ctx = { sim: makeSim({ mapId: p.ringsMap, mode: p.ringsMode, route: p.ringsRoute, startLevel, boostTank: p.ringsBoostTank }), alpha: 0, banner: null, bannerT: 0, lastRun: null, throttle: 0, steer: 0, confirm: new ResetConfirm(), fall: [0, 0, 0] };
     },
     stop() { ctx = null; },
 
@@ -228,6 +244,15 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
           parts.onRingHit?.(ev.impactSpeed);
         } else if (ev.type === 'jump_action') {
           parts.onCarAction?.(ev.action);
+          const s = run.sim.state;
+          // A landing that clears a level can put the car on the next one at once: that state has landed nowhere.
+          if (ev.action === 'land' && s.landSeq > 0) {
+            const up = qRotate([s.rot[0], s.rot[1], s.rot[2], s.rot[3]], [0, 1, 0]);
+            // Into the deck, not straight down: a car coming along a ramp falls without hitting it.
+            const into = -(run.fall[0] * up[0] + run.fall[1] * up[1] + run.fall[2] * up[2]);
+            const strength = landingDustStrength(Math.max(s.landImpactSpeed, into), up[1]);
+            if (strength > 0) parts.onLanding?.(strength);
+          }
         } else if (ev.type === 'level_clear') {
           run.banner = { text: ev.title[getLang()], sub: t('rings.levelClear', ev.completedLevel), kind: 'pass' };
           run.bannerT = 2.4;
@@ -251,6 +276,9 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
           return run.lastRun;
         }
       }
+      const now = run.sim.state;
+      if (now.grounded) run.fall = [0, 0, 0];
+      else if (now.wheels === 0) run.fall = [now.vel[0], now.vel[1], now.vel[2]];
       refreshHud();
       return null;
     },
