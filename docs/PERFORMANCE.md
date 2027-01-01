@@ -455,6 +455,15 @@ En vuelo, con gas y boost mantenidos (`LOOK_DRIVE=1`), por software, cuatro corr
 | Beach | 28,9 y 27,7 | 28,9 | 95 / 96 |
 | Fire | 29,9 y 29,3 | 29,6 | 135 / 136 |
 
-La llamada de más es la estela. El tiempo de la rama cae dentro de lo que separa a `main` de sí mismo.
+La llamada de más es la estela. El tiempo de la rama cae dentro de lo que separa a `main` de sí mismo. Esta medida no recoge el destello: dura un tercio de segundo y la mediana de 120 frames lo deja fuera.
 
-Sin medir: una gráfica integrada y un móvil. Los tiempos de Retro por software son de antes de preparar los shaders; con el coche quieto eso no cambia lo que se dibuja. Nadie ha escuchado todavía el ambiente ni el limitador: sus niveles salen de un render fuera de línea en Chromium y WebKit, no del oído.
+Preparar los shaders no quita trabajo, lo cambia de sitio: las dos compilaciones pasan del vuelo a la entrada al mapa, que ya es una parada. Entrada a Beach por software, un navegador nuevo por medida (el navegador guarda los shaders compilados de una página a la siguiente), seis corridas, desde el clic en «empezar» y durante tres segundos:
+
+| | `main` | `main` otra vez | Rama |
+| --- | --- | --- | --- |
+| Hueco más largo entre frames, ms | 1283 a 1767, mediana 1500 | 1367 a 1750, mediana 1560 | 1283 a 1783, mediana 1570 |
+| Suma de los huecos de más de 100 ms | 1900 a 3550, mediana 3000 | 2850 a 3900, mediana 3450 | 2900 a 3483, mediana 3200 |
+
+La entrada de la rama cae entre las dos medidas de `main`: lo que añaden las dos compilaciones no se distingue del ruido de la propia carga, y tampoco queda demostrado que sea cero.
+
+Sin medir: el coste del destello mientras se ve (una llamada de dibujo de una malla de 768 triángulos sin luz), una gráfica integrada y un móvil. Los tiempos de Retro por software son de antes de preparar los shaders; con el coche quieto eso no cambia lo que se dibuja. Nadie ha escuchado todavía el ambiente ni el limitador: sus niveles salen de un render fuera de línea en Chromium y WebKit, no del oído.
