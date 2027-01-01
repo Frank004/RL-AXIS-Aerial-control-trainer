@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, blurWindow, closeOverlays, expectSettled, openApp, openSettings, sampleText, startPractice, startRings } from '../helpers/app.ts';
+import { act, blurWindow, closeOverlays, expectSettled, menuReady, openApp, openSettings, sampleText, startPractice, startRings } from '../helpers/app.ts';
 import { frames } from '../helpers/gamepad.ts';
 
 /** The on-screen stick and buttons on an iPhone-sized touch screen. */
@@ -29,10 +29,10 @@ test.describe('on-screen controls', () => {
     await startRings(page);
     await expect(page.locator('#screen-controls')).toHaveCount(0);
     await page.reload();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await turnOn(page);
     await page.reload();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await expect(page.locator('#screen-controls')).toBeHidden();
     await startRings(page);
     for (const id of ['gas', 'jump', 'handbrake', 'roll', 'boost']) await expect(button(page, id)).toBeVisible();
@@ -92,6 +92,7 @@ test.describe('on-screen controls', () => {
     await expect(pill('left')).toHaveAttribute('aria-pressed', 'false');
     await closeOverlays(page);
     await page.reload();
+    await menuReady(page);
     await startPractice(page);
     await expect(button(page, 'roll')).toHaveText('Air Roll R');
     await frames(page, 3);

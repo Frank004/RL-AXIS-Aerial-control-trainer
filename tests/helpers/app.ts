@@ -1,10 +1,24 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { frames } from './gamepad.ts';
 
-/** Load the app and wait for the main menu. */
+/** Load the app and wait for the main menu, come to rest. */
 export async function openApp(page: Page): Promise<void> {
   await page.goto('/');
+  await menuReady(page);
+}
+
+/**
+ * The main menu is up and its entrance is over. The buttons come in one by one: each waits unseen
+ * and below its place (Settings 28 px, Credits 14 px), for up to a second, and then rises. Playwright
+ * finds a waiting button still and takes its centre; on a slow runner the press goes out after the
+ * button has risen and lands under it, so nothing opens and nothing fails until the next check
+ * (docs/CI.md, known failures). Wait here before the first pointer click on the menu, after a load,
+ * a reload or a return from another screen. The blinking NEW badge never ends and is left out.
+ */
+export async function menuReady(page: Page): Promise<void> {
   await expect(page.locator('#menu')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#menu, #menu *')]
+    .every((e) => e.getAnimations().every((a) => a.effect?.getComputedTiming().iterations === Infinity || a.playState === 'finished'))), { intervals: [100] }).toBe(true);
 }
 
 /** A `data-act` control inside one section. Hidden sections keep their old markup, so always scope. */
