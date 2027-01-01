@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OFF, cellSteps, cullCells, type Cell } from './rings-cells.ts';
-import { beyond, bringCopies, meets, partSlices, setCopies, unseen, type Part, type Sight } from './rings-stream.ts';
+import { behind, beyond, bringCopies, meets, partSlices, setCopies, unseen, type Part, type Sight } from './rings-stream.ts';
 import { drain, type Slices, type Step } from './rings-steps.ts';
 import { diagAsked } from '../diag.ts';
 import { blendCamera, stepCamBlend, stepFreeLook, type CamTurn, type FreeLook, CEILING_CAM, ceilingDrop, FACE_CAM, facePivotUp, facePitchWanted, RING_NUDGE, ringNudgeWanted, turnSight } from '../../core/rings/camera.ts';
@@ -310,6 +310,8 @@ export class RingsWorld {
     new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false }),
   );
   private lowDetail = false;
+  /** Left out of this frame's picture, as the fog or the far rows hide them. */
+  private readonly fogged: THREE.Object3D[] = [];
   private landscape = true;
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
@@ -1538,6 +1540,8 @@ export class RingsWorld {
       this.camPos.z += atCam.n[2] * push;
     }
 
+    for (const o of this.fogged) o.visible = true;
+    this.fogged.length = 0;
     // Keep camera sightline 100% clear: hide any obstacle/pillar/column that clips the camera or sits between camera and car
     this.updateCameraSightline(this.camPos.x, this.camPos.y, this.camPos.z, px, py, pz);
 
@@ -1547,9 +1551,17 @@ export class RingsWorld {
     const far = fog instanceof THREE.Fog ? fog.far : Infinity;
     // A ring is a shape against the far rows even where the fog has closed: it goes only behind the last of them.
     const last = fog instanceof THREE.Fog && this.landscape ? lastRow(fog.near, fog.far) : far;
+    // The Gauntlet's tall pieces still show against its far rows past the fog.
+    const hid = this.lowDetail && lvl.mapId !== 'gauntlet' ? far : last;
     for (const seg of this.segments.values()) {
       cullCells(seg.cells, this.camPos, this.ahead, far);
       cullCells(seg.rings, this.camPos, this.ahead, last);
+      // So with the rest of a level: what the far rows hide, or in low detail what the fog does, costs nothing.
+      for (const p of seg.parts) {
+        if (!p.on || !p.obj.visible || p.obj.userData[LANDSCAPE] === true || !behind(p, this.camPos, this.ahead, hid)) continue;
+        p.obj.visible = false;
+        this.fogged.push(p.obj);
+      }
     }
 
     // The game gives its field of view across a 16:9 picture; the renderer wants it top to bottom.

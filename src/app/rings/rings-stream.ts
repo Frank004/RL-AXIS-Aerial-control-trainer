@@ -134,6 +134,15 @@ export function unseen(part: Part, s: Sight): boolean {
   return true;
 }
 
+/** Whether all of `part` is deeper than `far` along the view. */
+export function behind(part: Part, pos: THREE.Vector3, ahead: THREE.Vector3, far: number): boolean {
+  const q = part.balls;
+  for (let i = 0; i < q.length; i += 4) {
+    if ((q[i] - pos.x) * ahead.x + (q[i + 1] - pos.y) * ahead.y + (q[i + 2] - pos.z) * ahead.z - q[i + 3] <= far) return false;
+  }
+  return true;
+}
+
 /** Room a car needs round its line (u). */
 const CAR = 8;
 

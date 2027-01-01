@@ -223,6 +223,38 @@ describe('RingsWorld on the Endless route', () => {
     world.dispose();
   });
 
+  it('what the far rows hide is not drawn, and is drawn again as the car comes up to it', () => {
+    const course = getEndlessCourse('beach');
+    const sim = new RingsSim({ mapId: 'beach', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { scene, world } = makeWorld();
+    const th = RingsWorld.themeFor(course[0]);
+    scene.fog = new THREE.Fog(th.bg, th.fogNear, th.fogFar);
+    const levels = scene.getObjectByName('rings-levels')!;
+    const pieces = () => levels.children.filter((g) => g.name.startsWith('level-')).flatMap((g) => g.children).filter((o) => o instanceof THREE.Mesh && o.userData[LANDSCAPE] !== true);
+    const ball = new THREE.Sphere(), ahead = new THREE.Vector3(), cam = new THREE.Vector3();
+    const left = new Set<THREE.Object3D>(), back = new Set<THREE.Object3D>();
+    const look = () => {
+      const f = world.sync(sim, 1, 'chase', 0, 1e-3);
+      cam.set(...f.camPos);
+      ahead.set(...f.camLook).sub(cam).normalize();
+      for (const o of pieces()) {
+        if (o.visible) { if (left.has(o)) back.add(o); continue; }
+        o.updateWorldMatrix(true, false);
+        const geo = (o as THREE.Mesh).geometry;
+        if (!geo.boundingSphere) geo.computeBoundingSphere();
+        ball.copy(geo.boundingSphere!).applyMatrix4(o.matrixWorld);
+        // Anything nearer is out for another reason: it stood between the camera and the car.
+        if (ball.center.sub(cam).dot(ahead) > th.fogFar) left.add(o);
+      }
+    };
+    frame(world, sim, course[0].spawnPos);
+    for (let l = 0; l < 2; l++) { flyRings(world, sim, 0, sim.currentLevel.rings.length, look); flyToPad(world, sim, look); }
+    expect(left.size).toBeGreaterThan(5);
+    // All but those of levels the car has not come to yet.
+    for (const g of levels.children) if (g.name === 'level-2') for (const o of g.children) if (left.has(o)) expect(back.has(o), o.name || o.type).toBe(true);
+    world.dispose();
+  });
+
   it('makes the next level ready from afar, keeps the one behind for the whole of the current one, and shares the pad', () => {
     const course = getEndlessCourse('jungle');
     const sim = new RingsSim({ mapId: 'jungle', mode: 'normal', route: 'endless', course, flightModel: carried });
