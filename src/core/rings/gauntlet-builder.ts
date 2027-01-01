@@ -255,7 +255,7 @@ export class LevelBuilder {
   floor(len: number, halfWidth: number = PIECE.slabHalfWidth): this {
     // The pad starts before the point where the line comes down to it, so a car arriving a little low still lands on it.
     const c = this.at(len / 2 - SPACE.padLead / 2);
-    this.floors.push({ kind: 'break', center: [c[0], this.p[1] - REST, c[2]], surfaceY: this.p[1] - REST, halfWidth, halfLength: len / 2 + SPACE.padLead / 2, yawDeg: this.h });
+    this.floors.push({ kind: 'break', center: [c[0], this.p[1] - REST, c[2]], surfaceY: this.p[1] - REST, halfWidth, halfLength: len / 2 + SPACE.padLead / 2, yawDeg: this.h, ringsBefore: this.rings.length });
     return this.go(len, 0, 0, false);
   }
 

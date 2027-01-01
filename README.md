@@ -9,7 +9,7 @@ the car never moves. The boost button behaves as in the game: it never changes t
 
 Besides the ten-round match there are an endless run, ball touches (meet an incoming ball with
 the named part of the car), free practice with a pose library and a review of each attempt, and
-Rings, the one mode with driving, jump and flight: seven maps of 20 levels each (six worlds of rings, and Retro, an obstacle course with ramps, walls to ride, barred rings, hammers and rotors), level by level or joined into one Endless run with a checkpoint on every pad.
+Rings, the one mode with driving, jump and flight: seven maps of 20 levels each (six worlds of rings, and Retro, an obstacle course with ramps, walls to ride, barred rings, hammers and rotors), level by level or joined into one Endless run where a pad is a checkpoint once every ring before it is passed.
 
 Made by **XL Studio**. English by default; switch to Spanish in Settings.
 

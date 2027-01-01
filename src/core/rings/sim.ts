@@ -207,7 +207,7 @@ export class RingsSim {
     this.pendingEvents.push({ type: 'jump_action', action: 'bounce' });
   }
 
-  /** Landing on a pad inside the level makes it the place a death returns to. */
+  /** Landing on a pad inside the level, with every ring before it passed, makes it the place a death returns to. */
   private noteCheckpoint(lvl: RingsLevel): void {
     const s = this.state;
     // The Gauntlet's rule: the older maps keep their pads as places to rest, and their records.
@@ -215,6 +215,9 @@ export class RingsSim {
     const pad = platformUnder(s.pos[0], s.pos[2], lvl.platforms);
     if (!pad || pad.kind !== 'break' || this.checkpoint?.pad === pad) return;
     if (Math.abs(s.pos[1] - (pad.surfaceY + FLIGHT.carRestHeight)) > 1) return;
+    // A pad reached with a ring before it not passed is no checkpoint: the car would come back on it
+    // with that ring behind it. It becomes one when the car is on it with those rings passed.
+    if (this.ringIndex < (pad.ringsBefore ?? 0)) return;
     this.checkpoint = { level: this.level, pad, ringIndex: Math.min(this.ringIndex, lvl.rings.length - 1) };
   }
 
