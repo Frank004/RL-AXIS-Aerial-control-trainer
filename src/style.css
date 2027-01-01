@@ -977,10 +977,11 @@ html.nopad .diag-note { display: none; }
 .sc-buttons { --sc-bottom: max(16px, calc(var(--sab) + 8px)); position: absolute; right: max(14px, var(--sar)); bottom: var(--sc-bottom); display: grid; grid-template-columns: 76px 76px; gap: 10px; }
 #ui .sc-btn { width: 76px; height: 76px; padding: 4px; display: grid; place-items: center; text-align: center; border-radius: 50%; border: 2px solid rgba(232, 236, 248, .5); background: rgba(27, 36, 68, .74); color: var(--ink); font: 700 14px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 #ui .sc-btn.down { background: var(--amber); border-color: var(--amber); color: #1a1204; }
+#ui .sc-btn[data-b=boost] { grid-column: span 2; width: auto; border-radius: 38px; }
 html[data-controls=air] .sc-buttons { grid-template-columns: 76px; }
 
 /* Rings: the boost gauge sits above the buttons, the prompt to launch goes up under the HUD */
-html[data-controls=drive] .rings-boost-meter { bottom: calc(max(16px, calc(var(--sab) + 8px)) + 176px); }
+html[data-controls=drive] .rings-boost-meter { bottom: calc(max(16px, calc(var(--sab) + 8px)) + 262px); }
 html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(152px, calc(var(--sat) + 142px)); bottom: auto; }
 
 @media (max-width: 860px) and (orientation: portrait) {
@@ -1009,6 +1010,8 @@ html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(152px, cal
   html[data-controls=air] #practice .panel { bottom: calc(max(8px, var(--sab)) + 140px); grid-auto-rows: max-content; }
   html[data-controls=air] #practice .panel.collapsed { bottom: auto; }
   html[data-controls=air] #practice .demo { left: auto; right: max(8px, var(--sar)); transform: none; bottom: calc(max(16px, calc(var(--sab) + 8px)) + 88px); }
+  /* a sideways phone is short: three buttons across, and Boost beside Gas in the row below */
+  html[data-controls=drive] .sc-buttons { grid-template-columns: repeat(3, 76px); }
   html[data-controls=drive] .rings-boost-meter { width: 76px; height: 76px; left: auto; right: max(14px, var(--sar)); bottom: calc(max(16px, calc(var(--sab) + 8px)) + 170px); }
   html[data-controls=drive] .rings-boost-meter b { font-size: 22px; }
   html[data-controls=drive] .rings-boost-meter label { font-size: 7px; bottom: 6px; }

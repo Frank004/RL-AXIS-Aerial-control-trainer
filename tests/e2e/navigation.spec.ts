@@ -18,6 +18,8 @@ test.describe('navigation between screens', () => {
     await expect(page.locator('#cap-status')).toHaveText(en('set.keys'));
     await expect(overlay.locator('.bindrow [data-act="bind-pad"]')).toHaveCount(11);
     await expect(page.locator('#diag-stick')).toBeVisible();
+    // The stick's diagnostics are part of the tab: they lie under the bindings and scroll with them.
+    await expect(overlay.locator('.diag')).toHaveCSS('position', 'static');
 
     await selectSettingsTab(page, 'interface');
     await expect(act(page, 'overlay', 'lang')).toHaveText(en('set.langSwitch'));

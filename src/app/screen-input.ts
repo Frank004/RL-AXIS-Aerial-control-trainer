@@ -7,15 +7,20 @@ import type { Key } from './i18n.ts';
 
 /** `drive`: Rings, the car is driven and flown. `air`: the car only turns in the air. */
 export type ScreenMode = 'drive' | 'air';
-export type ScreenButtonId = 'gas' | 'jump' | 'handbrake' | 'airRoll' | 'boost';
+export type ScreenButtonId = 'gas' | 'jump' | 'handbrake' | 'rollLeft' | 'boost';
 export interface ScreenButton { id: ScreenButtonId; label: Key; modes: readonly ScreenMode[] }
 
-/** The buttons, in the order they fill two columns from the top left. A button shows only where its action exists. */
+/**
+ * The buttons, in the order they fill the grid from the top left. A button shows only where its action exists.
+ * Boost is last: it takes the whole bottom row, under the thumb that holds it through a flight.
+ */
 export const SCREEN_BUTTONS: readonly ScreenButton[] = [
   { id: 'handbrake', label: 'pad.handbrake', modes: ['drive'] },
-  { id: 'airRoll', label: 'pad.airRoll', modes: ['drive', 'air'] },
+  // The roll on screen is Air Roll Left: it rolls by itself, and the stick keeps pitch and yaw.
+  { id: 'rollLeft', label: 'pad.rollLeft', modes: ['drive', 'air'] },
   { id: 'jump', label: 'pad.jump', modes: ['drive'] },
   { id: 'gas', label: 'pad.gas', modes: ['drive'] },
+  { id: 'boost', label: 'pad.boost', modes: ['drive'] },
 ];
 
 /** How far the thumb travels from where it landed to full deflection, in CSS pixels. */

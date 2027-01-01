@@ -35,8 +35,8 @@ test.describe('on-screen controls', () => {
     await expect(page.locator('#menu')).toBeVisible();
     await expect(page.locator('#screen-controls')).toBeHidden();
     await startRings(page);
-    for (const id of ['gas', 'jump', 'handbrake', 'airRoll']) await expect(button(page, id)).toBeVisible();
-    await expect(page.locator('#screen-controls [data-b]')).toHaveCount(4);
+    for (const id of ['gas', 'jump', 'handbrake', 'rollLeft', 'boost']) await expect(button(page, id)).toBeVisible();
+    await expect(page.locator('#screen-controls [data-b]')).toHaveCount(5);
     // Over the pause card there is nothing of them.
     await act(page, 'hud', 'pause').click();
     await expect(page.locator('#screen-controls')).toBeHidden();
@@ -62,20 +62,20 @@ test.describe('on-screen controls', () => {
     await expect(page.locator('.sc-base')).not.toHaveClass(/\bon\b/);
   });
 
-  test('stick and Air Roll held together reach the car, and pointercancel lets both go', async ({ page }) => {
+  test('stick and Air Roll Left held together reach the car, and pointercancel lets both go', async ({ page }) => {
     await turnOn(page);
     await startPractice(page);
-    await expect(button(page, 'airRoll')).toBeVisible();
+    await expect(button(page, 'rollLeft')).toBeVisible();
     await expect(button(page, 'gas')).toBeHidden();
     await frames(page, 3);
     const chip = page.locator('#g-chips .chip.on');
     await finger(page, '.sc-zone', 'pointerdown', 21);
     await finger(page, '.sc-zone', 'pointermove', 21, 52, 0);
-    await finger(page, '#screen-controls [data-b="airRoll"]', 'pointerdown', 22);
-    await expect(chip).toHaveCount(1); // the guide's Air Roll chip: the game reads the button
+    await finger(page, '#screen-controls [data-b="rollLeft"]', 'pointerdown', 22);
+    await expect(chip).toHaveCount(1); // the guide's Air Roll Left chip: the game reads the button
     const [a, b] = await sampleText(page, '#practice .live b');
     expect(b, 'the car turns under the stick').not.toBe(a);
-    await finger(page, '#screen-controls [data-b="airRoll"]', 'pointercancel', 22);
+    await finger(page, '#screen-controls [data-b="rollLeft"]', 'pointercancel', 22);
     await finger(page, '.sc-zone', 'pointercancel', 21);
     await expect(chip).toHaveCount(0);
     await expectSettled(page, '#practice .live b'); // the stick is back at the centre
