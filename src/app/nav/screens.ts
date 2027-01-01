@@ -60,7 +60,6 @@ export function openOverlay(id: OverlayId) {
   controller.clear(); // drop any held input while in a menu
   S.audio.setBoost(false);
   S.audio.setDrive(null);
-  S.audio.setAmbient(null);
   renderOverlay();
 }
 

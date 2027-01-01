@@ -135,8 +135,8 @@ export function createApp(parts: AppParts = {}): App {
       ui.dataset.screen = S.screen;
       bindUi(ui, run);
       // Losing focus, hiding the tab or unplugging the controller pauses and drops held inputs.
-      run.listen(window, 'blur', () => { controller.clear(); audio.setBoost(false); audio.setDrive(null); audio.setAmbient(null); pause('pause.lost'); });
-      run.listen(document, 'visibilitychange', () => { if (document.hidden) { controller.clear(); audio.setBoost(false); audio.setDrive(null); audio.setAmbient(null); pause('pause.lost'); } });
+      run.listen(window, 'blur', () => { controller.clear(); audio.setBoost(false); audio.setDrive(null); pause('pause.lost'); });
+      run.listen(document, 'visibilitychange', () => { if (document.hidden) { controller.clear(); audio.setBoost(false); audio.setDrive(null); pause('pause.lost'); } });
       warnOnSaveError(ui);
       controller.onDisconnect = () => pause('pause.disc');
       controller.onChange = () => {

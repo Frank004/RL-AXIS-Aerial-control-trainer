@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, type AmbientId, type SoundId } from '../src/app/audio.ts';
-import { AMBIENT_CONFIG, AMBIENT_FADE_IN_SEC, AMBIENT_FADE_OUT_SEC, AMBIENT_MAX_GAIN, limiterTrimGain } from '../src/app/audio-synth.ts';
+import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, type SoundId } from '../src/app/audio.ts';
+import { limiterTrimGain } from '../src/app/audio-synth.ts';
 
 interface FakeGainNode {
   gain: {
@@ -504,7 +504,6 @@ const playEverything = async (audio: ReturnType<typeof createAudio>) => {
   audio.playRingHit(30);
   audio.setDrive({ active: true, speedRatio: 0.7, throttle: 1, slide: 1 });
   for (const action of ['jump', 'double_jump', 'flip', 'land', 'bounce'] as const) audio.playCarAction(action);
-  audio.setAmbient('beach');
 };
 const loaded = async (url: string) => bytes(url.includes('Rocket') ? 'boost' : 'ringHit');
 
@@ -525,9 +524,9 @@ describe('output bus', () => {
       .toEqual([-1, 0, 20, 0.003, 0.25]);
     expect(trim.gain.value).toBeCloseTo(limiterTrimGain());
     expect(20 * Math.log10(limiterTrimGain())).toBeCloseTo(-0.57, 2);
-    // boost master, ring hit, engine, tyre, squeal, eleven sweeps, five bursts and the ambient bed
+    // boost master, ring hit, engine, tyre, squeal, eleven sweeps and five bursts
     const intoBus = [...fake.gains].filter((g) => g.connect.mock.calls.some(([dest]) => dest === input));
-    expect(intoBus).toHaveLength(1 + 1 + 3 + 11 + 5 + 1);
+    expect(intoBus).toHaveLength(1 + 1 + 3 + 11 + 5);
     audio.dispose();
   });
 
@@ -549,127 +548,5 @@ describe('output bus', () => {
     audio.unlock();
     audio.dispose();
     for (const node of [...fake.gains, ...fake.compressors]) expect(node.disconnect).toHaveBeenCalled();
-  });
-});
-
-describe('ambient bed', () => {
-  const ids: AmbientId[] = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle', 'gauntlet'];
-  const unlockedAudio = () => {
-    const fake = makeFakeAudioContext();
-    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
-    const setAmbient = (id: AmbientId | null) => audio.setAmbient(id);
-    audio.unlock();
-    return { fake, audio, setAmbient };
-  };
-
-  it('has a quiet, slowly breathing bed for every Rings map', () => {
-    expect(Object.keys(AMBIENT_CONFIG).sort()).toEqual([...ids].sort());
-    for (const id of ids) {
-      const spec = AMBIENT_CONFIG[id];
-      expect(spec.level).toBeLessThanOrEqual(AMBIENT_MAX_GAIN);
-      expect(spec.lfoHz).toBeLessThan(0.3);
-      expect(spec.swell).toBeGreaterThan(0);
-      expect(spec.swell).toBeLessThanOrEqual(1);
-      expect(spec.sweepHz).toBeLessThan(spec.freqHz);
-      if (spec.filter === 'lowpass') expect(spec.q).toBeLessThanOrEqual(0);
-
-      const { fake, audio, setAmbient } = unlockedAudio();
-      setAmbient(id);
-      const [swell, fade, depth] = fake.voiceGains();
-      // The swell tops out at unity, so the fade gain is the peak of the bed.
-      expect(swell.gain.value + depth.gain.value).toBeCloseTo(1);
-      expect(fade.gain.value).toBeLessThanOrEqual(AMBIENT_MAX_GAIN);
-      expect(fade.gain.linearRampToValueAtTime).toHaveBeenCalledWith(spec.level, 1.0 + AMBIENT_FADE_IN_SEC);
-      expect(fake.filters[0].type).toBe(spec.filter);
-      expect(fake.sources[0].loop).toBe(true);
-      expect(fake.sources[0].start).toHaveBeenCalled();
-      expect(fake.oscillators[0].start).toHaveBeenCalled();
-      audio.dispose();
-    }
-  });
-
-  it('waits for unlock and for sound to be on, then starts', () => {
-    const fake = makeFakeAudioContext();
-    const audio = createAudio({ createContext: () => fake.ctx, fetchBuffer: loaded });
-    audio.setAmbient('ice');
-    expect(fake.sources).toHaveLength(0);
-
-    audio.setEnabled(false);
-    audio.unlock();
-    audio.setAmbient('ice');
-    expect(fake.sources).toHaveLength(0);
-
-    audio.setEnabled(true);
-    audio.unlock();
-    audio.setAmbient('ice');
-    expect(fake.sources).toHaveLength(1);
-    audio.dispose();
-  });
-
-  it('builds nothing new while the same map goes on, and fades out and releases on null', () => {
-    const { fake, audio, setAmbient } = unlockedAudio();
-    setAmbient('forest');
-    const built = fake.gains.length;
-    setAmbient('forest');
-    setAmbient('forest');
-    expect(fake.sources).toHaveLength(1);
-    expect(fake.gains).toHaveLength(built);
-
-    const nodes = [...fake.voiceGains(), ...fake.filters, ...fake.sources, ...fake.oscillators];
-    fake.raw.currentTime = 5;
-    setAmbient(null);
-    setAmbient(null);
-    expect(fake.voiceGains()[1].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.0001, 5 + AMBIENT_FADE_OUT_SEC);
-    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
-    expect(fake.oscillators[0].stop).toHaveBeenCalledTimes(1);
-    for (const node of nodes) expect(node.disconnect).not.toHaveBeenCalled();
-    fake.sources[0].onended?.();
-    for (const node of nodes) expect(node.disconnect).toHaveBeenCalled();
-    audio.dispose();
-  });
-
-  it('never fades out from above its own level, even where the automated value cannot be read back', () => {
-    const { fake, audio, setAmbient } = unlockedAudio();
-    setAmbient('caves');
-    const fade = fake.voiceGains()[1];
-    fade.gain.value = 1;
-    setAmbient(null);
-    expect(fade.gain.setValueAtTime).toHaveBeenLastCalledWith(AMBIENT_CONFIG.caves.level, 1.0);
-    audio.dispose();
-  });
-
-  it('crossfades to another map', () => {
-    const { fake, audio, setAmbient } = unlockedAudio();
-    setAmbient('beach');
-    setAmbient('caves');
-    expect(fake.sources).toHaveLength(2);
-    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
-    expect(fake.sources[1].stop).not.toHaveBeenCalled();
-    audio.dispose();
-  });
-
-  it('stops when sound is turned off and comes back when it is on again', () => {
-    const { fake, audio, setAmbient } = unlockedAudio();
-    setAmbient('fire');
-    audio.setEnabled(false);
-    expect(fake.sources[0].stop).toHaveBeenCalledTimes(1);
-    setAmbient('fire');
-    expect(fake.sources).toHaveLength(1);
-    audio.setEnabled(true);
-    setAmbient('fire');
-    expect(fake.sources).toHaveLength(2);
-    audio.dispose();
-  });
-
-  it('is released at once on dispose, a bed still fading out included, and stays silent after', () => {
-    const { fake, audio, setAmbient } = unlockedAudio();
-    setAmbient('jungle');
-    setAmbient('gauntlet');
-    audio.dispose();
-    for (const node of [...fake.gains, ...fake.filters, ...fake.sources, ...fake.oscillators]) {
-      expect(node.disconnect).toHaveBeenCalled();
-    }
-    setAmbient('beach');
-    expect(fake.sources).toHaveLength(2);
   });
 });
