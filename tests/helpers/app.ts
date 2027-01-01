@@ -13,7 +13,8 @@ export async function openApp(page: Page): Promise<void> {
  * finds a waiting button still and takes its centre; on a slow runner the press goes out after the
  * button has risen and lands under it, so nothing opens and nothing fails until the next check
  * (docs/CI.md, known failures). Wait here before the first pointer click on the menu, after a load,
- * a reload, a restart or a return from another screen. The blinking NEW badge never ends and is left out.
+ * a reload, a restart or a return from another screen; the helpers below that begin with a click on
+ * the menu do it themselves. The blinking NEW badge never ends and is left out.
  *
  * Two things must hold: no entrance animation is left, and the buttons are in the same place on two
  * frames running. The second is not a luxury: WebKit on CI's Linux calls an animation finished up to
@@ -41,6 +42,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 /** Open Settings from the main menu or from the pause overlay, on the given tab. */
 export async function openSettings(page: Page, tab: SettingsTab = 'gameplay'): Promise<void> {
   const fromPause = await act(page, 'overlay', 'settings').count();
+  if (!fromPause) await menuReady(page);
   await act(page, fromPause ? 'overlay' : 'menu', 'settings').click();
   await selectSettingsTab(page, tab);
 }
@@ -102,6 +104,7 @@ export async function sampleText(page: Page, selector: string, n = 20): Promise<
 
 /** Free practice from the main menu. */
 export async function startPractice(page: Page): Promise<void> {
+  await menuReady(page);
   await act(page, 'menu', 'practice').click();
   await expect(page.locator('#practice .panel')).toBeVisible();
   await expect(page.locator('#padpanel .pad')).toBeVisible();
@@ -109,6 +112,7 @@ export async function startPractice(page: Page): Promise<void> {
 
 /** Pick a fixed timer in Settings › Gameplay (2 s is the shortest), from the main menu. */
 export async function setTimer(page: Page, seconds: 2 | 2.5 | 3 | 4 | 5 | 6): Promise<void> {
+  await menuReady(page);
   await act(page, 'menu', 'settings').click();
   await act(page, 'overlay', 'set-timer', String(seconds)).click();
   await expect(act(page, 'overlay', 'set-timer', String(seconds))).toHaveAttribute('aria-pressed', 'true');
@@ -119,6 +123,7 @@ export const setShortTimer = (page: Page) => setTimer(page, 2);
 
 /** Start a ten-round match from the main menu. */
 export async function startMatch(page: Page): Promise<void> {
+  await menuReady(page);
   await act(page, 'menu', 'start').click();
   await expect(page.locator('#hud .hud-top')).toBeVisible();
   await expect(page.locator('#h-round')).toHaveText('1/10');
@@ -126,6 +131,7 @@ export async function startMatch(page: Page): Promise<void> {
 
 /** Open Rings setup, optionally pick a map, and launch. */
 export async function startRings(page: Page, map?: string): Promise<void> {
+  await menuReady(page);
   await act(page, 'menu', 'rings').click();
   if (map) {
     await act(page, 'overlay', 'rings-map', map).click();
