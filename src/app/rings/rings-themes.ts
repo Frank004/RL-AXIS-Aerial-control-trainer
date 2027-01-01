@@ -167,7 +167,7 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
     particleColor: 0xff8a33,
     particleRise: 7.5,
     // The lava lights everything from below and from ahead.
-    light: { key: 0xffe6cc, keyPower: 2.2, sky: 0xf2cdb8, ground: 0x5a1c0a, fillPower: 1.5, rim: 0xff7a3a, rimPower: 1, exposure: 0.96, saturation: 0.14, contrast: 0.18, tintDark: 0xffe4d8, tintBright: 0xffeccc },
+    light: { key: 0xffe6cc, keyPower: 2.2, sky: 0xf2cdb8, ground: 0x5a1c0a, fillPower: 1.5, rim: 0xff7a3a, rimPower: 1, exposure: 0.96, saturation: 0.1, contrast: 0.14, tintDark: 0xffe4d8, tintBright: 0xffeccc },
   },
   caves: {
     id: 'caves',
