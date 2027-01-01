@@ -252,6 +252,45 @@ describe('Settings', () => {
     expect(document.activeElement).toBe(opt(2)); // from above: the chosen option is on the line met first
   });
 
+  describe('the bar with Back and the tabs', () => {
+    const bar = () => {
+      document.body.innerHTML = '<div class="card"><header><button data-act="close"></button><div class="tabs">'
+        + ['gameplay', 'camera', 'controls', 'interface'].map((k) => `<button data-act="set-tab" data-v="${k}"${k === 'camera' ? ' class="sel"' : ''}></button>`).join('')
+        + '</div></header><div class="row"><button data-act="first"></button><button data-act="second"></button></div></div>';
+      const items = [...document.body.querySelectorAll<HTMLElement>('button')];
+      const tab = (k: string) => items.find((b) => b.dataset.v === k)!;
+      return { items, back: items[0], tab, first: items[5] };
+    };
+
+    it('on one line (a phone on its side) is one row: Back is beside the first tab, and down from Back goes to the page', () => {
+      const { items, back, tab, first } = bar();
+      place(back, 10, 10, 90, 44);
+      ['gameplay', 'camera', 'controls', 'interface'].forEach((k, i) => place(tab(k), 110 + i * 110, 12, 100, 40));
+      place(first, 10, 80, 200, 44); place(items[6], 220, 80, 200, 44);
+      expect(moveSettings(items, back, 0, 1)).toBe(tab('gameplay'));
+      expect(moveSettings(items, tab('gameplay'), 0, -1)).toBe(back);
+      expect(moveSettings(items, tab('camera'), 0, 1)).toBe(tab('controls'));
+      expect(moveSettings(items, back, 1, 0)).toBe(first); // not sideways to a tab
+      expect(moveSettings(items, first, -1, 0)).toBe(tab('camera')); // up into the bar: the tab that is open
+    });
+
+    it('on two lines stays two rows: Back has nothing beside it and the tabs are under it', () => {
+      const { items, back, tab, first } = bar();
+      place(back, 300, 10, 90, 44);
+      ['gameplay', 'camera', 'controls', 'interface'].forEach((k, i) => place(tab(k), 10 + i * 100, 64, 90, 40));
+      place(first, 10, 120, 200, 44); place(items[6], 220, 120, 200, 44);
+      expect(moveSettings(items, back, 0, 1)).toBe(back);
+      expect(moveSettings(items, tab('gameplay'), 0, -1)).toBe(tab('interface')); // round the tabs, as before
+      expect(moveSettings(items, back, 1, 0)).toBe(tab('camera'));
+      expect(moveSettings(items, tab('camera'), -1, 0)).toBe(back);
+    });
+
+    it('with nothing laid out stays two rows', () => {
+      const { items, back, tab } = bar();
+      expect(moveSettings(items, back, 1, 0)).toBe(tab('camera'));
+    });
+  });
+
   it('a row with one control that left and right do not change keeps the focus: nothing is beside it', () => {
     document.body.innerHTML = '<div class="field"><input type="number" id="n" value="1" step="0.1"></div><div class="field field-check"><input type="checkbox" id="c"></div><div class="field"><input type="range" id="r" value="5"></div>';
     const items = [...document.body.querySelectorAll<HTMLElement>('input')];

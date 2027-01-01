@@ -123,6 +123,8 @@ Things to know about the defaults:
   whose options took two lines on a phone is crossed line by line. Left and right on a row with a single
   checkbox or button do nothing. In Settings › Controls the stick does not move the menu while its
   calibrator is on screen, so it can be pushed and watched there: the D-pad moves.
+  Where the bar of Settings is one line (a phone held sideways), Back and the tabs are one row: right
+  of Back is the first tab, and down from Back goes into the page.
   The other menus are crossed by where their buttons are on the screen: on a phone held sideways the
   main menu has two columns, and down keeps the column. Up and down go round at the ends; left of the
   first control and right of the last there is nothing, and focus stays.

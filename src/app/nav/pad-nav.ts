@@ -71,7 +71,29 @@ export function settingGroups(items: HTMLElement[]): HTMLElement[][] {
     if (next !== key) { groups.push([]); key = next; }
     groups[groups.length - 1].push(el);
   }
-  return groups;
+  return joinBar(groups);
+}
+
+/**
+ * The bar of Settings on a phone held sideways: Back and the tabs share one line, so they are one row, crossed
+ * in the order they are seen. Where the bar has two lines (Back over the tabs) nothing is joined, and neither
+ * where nothing is laid out.
+ */
+function joinBar(groups: HTMLElement[][]): HTMLElement[][] {
+  const ti = groups.findIndex((g) => !!g[0].closest('.tabs'));
+  const before = ti > 0 ? groups[ti - 1] : null;
+  if (!before || before.length !== 1) return groups;
+  const back = before[0], bar = back.closest('.card > header');
+  if (!bar || bar !== groups[ti][0].closest('.card > header')) return groups;
+  const a = back.getBoundingClientRect();
+  if (!(a.width > 0 && a.height > 0)) return groups;
+  const sameLine = groups[ti].every((tab) => {
+    const b = tab.getBoundingClientRect();
+    return b.height > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= Math.min(a.height, b.height) / 2;
+  });
+  if (!sameLine) return groups;
+  const line = [back, ...groups[ti]].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left);
+  return [...groups.slice(0, ti - 1), line, ...groups.slice(ti + 1)];
 }
 
 export function groupFocus(group: HTMLElement[]): HTMLElement {

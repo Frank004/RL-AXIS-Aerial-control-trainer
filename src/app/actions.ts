@@ -114,7 +114,12 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rev-play': (el) => { const v = S.review!; if (v.t >= v.rec.length) v.t = 0; v.playing = !v.playing; el.textContent = t(v.playing ? 'rev.pause' : 'rev.play'); },
   'rev-prev': () => stepReview(-1), 'rev-next': () => stepReview(1),
   'rev-from': () => branchFromHere(),
-  'p-capture': () => { const e = pyrFromQ(stateQuat(S.prac.state)); setTarget([e.pitch, e.yaw, e.roll]); renderPractice(); estimate(); },
+  // The panel is drawn again with the captured pose: the button keeps the focus it had, as the list of poses does.
+  'p-capture': (el) => {
+    const had = document.activeElement === el;
+    const e = pyrFromQ(stateQuat(S.prac.state)); setTarget([e.pitch, e.yaw, e.roll]); renderPractice(); estimate();
+    if (had) document.querySelector<HTMLElement>('#practice [data-act="p-capture"]')?.focus({ preventScroll: true });
+  },
   'p-toggle': (el) => { S.prac.collapsed = !S.prac.collapsed; el.closest('.panel')!.classList.toggle('collapsed', S.prac.collapsed); el.textContent = S.prac.collapsed ? '▾' : '▴'; el.setAttribute('aria-expanded', String(!S.prac.collapsed)); },
   'p-reset': () => { S.prac.state = makeState(); S.prac.prev = makeState(); resetGuide(); estimate(); },
   'p-demo': (el) => { if (S.prac.demo) S.prac.demo = null; else startDemo(); el.textContent = t(S.prac.demo ? 'prac.demoStop' : 'prac.demo'); },

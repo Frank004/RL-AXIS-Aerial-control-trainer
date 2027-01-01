@@ -304,8 +304,9 @@ describe('what the views still look like', () => {
   it('marks the texts a small screen can do without, and leaves the ones that warn', () => {
     expect(attach(menuView()).querySelector('.menu-hint')!.textContent).toBe(t('menu.hint'));
     expect(settings('camera').querySelector('.hint')!.textContent).toBe(t('set.cam.d'));
-    const hints = [...settings('controls').querySelectorAll('.hint')];
-    expect(hints.map((h) => h.textContent)).toEqual([t('set.rolls.d')]);
+    // What ticking a roll does to the hints and the rounds is a consequence, not a repeat of the control: it stays.
+    expect([...settings('controls').querySelectorAll('.hint')]).toEqual([]);
+    expect([...settings('controls').querySelectorAll('p.msg')].map((h) => h.textContent)).toContain(t('set.rolls.d'));
     for (const tab of ['gameplay', 'camera', 'controls', 'interface'] as const) expect(settings(tab).querySelector('.hint.warn')).toBeNull();
     expect(settings('gameplay', true).querySelector('.msg.warn')!.classList.contains('hint')).toBe(false);
   });

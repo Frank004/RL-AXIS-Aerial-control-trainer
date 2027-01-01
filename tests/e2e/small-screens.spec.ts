@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.ts';
 import type { Page } from '@playwright/test';
-import { act, openApp, openSettings, setShortTimer, startMatch, startRings, waitForResult } from '../helpers/app.ts';
+import { act, openApp, openSettings, selectSettingsTab, setShortTimer, startMatch, startRings, waitForResult } from '../helpers/app.ts';
 import { BTN, frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
@@ -498,6 +498,34 @@ test.describe('a controller in the menus', () => {
       expect(cut).toEqual([]);
     });
 
+    test('the bar of Settings is one row for the controller: Back is beside the tabs, and down from Back goes to the page', async ({ page, pad }) => {
+      await openSettings(page, 'gameplay');
+      await act(page, 'overlay', 'close').focus();
+      await pad.tap(BTN.RIGHT);
+      expect(await focusedAct(page)).toBe('set-tab=gameplay');
+      await pad.tap(BTN.LEFT);
+      expect(await focusedAct(page)).toBe('close');
+      await pad.tap(BTN.DOWN);
+      const under = await focusedAct(page);
+      expect(under).not.toMatch(/^(set-tab|close)/);
+      expect(await page.evaluate(() => !!document.activeElement?.closest('.tabpage')), 'down from Back lands in the page').toBe(true);
+      await pad.tap(BTN.UP);
+      expect(await focusedAct(page)).toBe('set-tab=gameplay'); // up into the bar: the tab that is open
+      await act(page, 'overlay', 'set-tab', 'camera').focus();
+      await pad.tap(BTN.LEFT);
+      expect(await focusedAct(page)).toBe('set-tab=gameplay'); // the tab beside it, not the far end
+    });
+
+    test('free practice: Capture keeps the focus when it is pressed, so the next press goes on from it', async ({ page, pad }) => {
+      await act(page, 'menu', 'practice').click();
+      await expect(page.locator('#practice .panel')).toBeVisible();
+      await act(page, 'practice', 'p-capture').focus();
+      await pad.tap(BTN.A);
+      await expect(act(page, 'practice', 'p-capture')).toBeFocused();
+      await pad.tap(BTN.DOWN);
+      await expect(act(page, 'practice', 'p-reset')).toBeFocused();
+    });
+
     test('the result card shows its three buttons at rest, and the review all of itself', async ({ page }) => {
       await setShortTimer(page);
       await startMatch(page);
@@ -518,6 +546,71 @@ test.describe('a controller in the menus', () => {
       expect(await page.evaluate(() => { const r = document.getElementById('review')!; return r.scrollHeight - r.clientHeight; })).toBeLessThanOrEqual(1);
       const views = await page.evaluate(() => [...document.querySelectorAll('#review .rev-col .vp')].map((e) => e.getBoundingClientRect().height));
       for (const h of views) expect(h).toBeGreaterThanOrEqual(78);
+    });
+  });
+
+  for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 412, height: 915 }]) {
+    test.describe(`an Endless run on an upright phone, ${viewport.width}x${viewport.height}`, () => {
+      test.use({ viewport });
+      test('the longest level name (Intermedio) stays clear of the lives beside it', async ({ page }) => {
+        await openSettings(page, 'gameplay');
+        await act(page, 'overlay', 'set-level', 'medium').click();
+        await selectSettingsTab(page, 'interface');
+        await act(page, 'overlay', 'lang').click();
+        await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+        await page.locator('#overlay [data-act="close"]').click();
+        await act(page, 'menu', 'endless').click();
+        await expect(page.locator('#hud .hud-top')).toBeVisible();
+        await hudSettled(page);
+        await expect(page.locator('#h-level')).toHaveText('Intermedio');
+        const words = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#hud .hud-top .stat b')].filter((e) => e.getClientRects().length && e.textContent).map((e) => {
+          const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect();
+          return { name: e.id, left: q.left, top: q.top, right: q.right, bottom: q.bottom };
+        }));
+        expect(words.map((w) => w.name)).toContain('h-lives');
+        expect(overlaps(words)).toEqual([]);
+        const level = words.find((w) => w.name === 'h-level')!, lives = words.find((w) => w.name === 'h-lives')!;
+        expect(lives.left - level.right, 'a gap between the level and the lives').toBeGreaterThanOrEqual(3);
+      });
+    });
+  }
+
+  for (const viewport of [{ width: 440, height: 956 }, { width: 468, height: 900 }, { width: 320, height: 568 }]) {
+    test.describe(`the stick calibrator on an upright phone, ${viewport.width}x${viewport.height}`, () => {
+      test.use({ viewport });
+      test('every reading is on one line and inside its frame, with the stick pushed to the corner', async ({ page, pad }) => {
+        await openSettings(page, 'controls');
+        await pad.setAxis(0, -1); await pad.setAxis(1, -1);
+        await frames(page, 6);
+        const bad = await page.evaluate(() => {
+          const frame = document.querySelector('#overlay .stick-diag')!.getBoundingClientRect();
+          return [...document.querySelectorAll<HTMLElement>('#overlay .stick-diag dt, #overlay .stick-diag dd')].filter((e) => {
+            const r = document.createRange(); r.selectNodeContents(e);
+            const lines = new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top / 8))).size;
+            const q = r.getBoundingClientRect();
+            return lines > 1 || q.right > frame.right || q.left < frame.left;
+          }).map((e) => e.textContent);
+        });
+        await pad.setAxis(0, 0); await pad.setAxis(1, 0);
+        expect(bad).toEqual([]);
+      });
+    });
+  }
+
+  test.describe('the Rings page in the narrowest window that shows it in two columns', () => {
+    test.use({ viewport: { width: 600, height: 521 } });
+    test('no word of a map card runs past the card', async ({ page }) => {
+      await act(page, 'menu', 'rings').click();
+      await expect(act(page, 'overlay', 'rings-go')).toBeFocused();
+      const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#overlay .rings-map-btn')].flatMap((card) => {
+        const c = card.getBoundingClientRect();
+        return [...card.querySelectorAll<HTMLElement>('.rings-map-head, .rings-map-count')].filter((e) => e.getClientRects().length > 0).filter((e) => {
+          const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect();
+          return q.right > c.right + 0.5 || q.left < c.left - 0.5;
+        }).map((e) => e.textContent);
+      }));
+      expect(cut).toEqual([]);
+      await expect(page.locator('#overlay .rings-map-detail-count')).toBeVisible(); // how many rings and levels: said once, under the maps
     });
   });
 

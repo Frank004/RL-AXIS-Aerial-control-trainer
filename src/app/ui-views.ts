@@ -178,7 +178,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field"><label>${t('set.stick')}</label><div class="ctl"><select data-in="stick"><option value="left" ?selected="${pr.axisX === 0}">${t('set.stick.left')}</option><option value="right" ?selected="${pr.axisX === 2}">${t('set.stick.right')}</option></select>
       <span class="msg">${t('set.axisX')}</span>${axisSel('axisX')}<span class="msg">${t('set.axisY')}</span>${axisSel('axisY')}</div></div>
     <h3>${t('set.rolls')}</h3>
-    <p class="msg hint">${t('set.rolls.d')}</p>
+    <p class="msg">${t('set.rolls.d')}</p>
     <div class="field field-check"><label for="set-roll-left">${t('act.rollLeft')}</label><div class="ctl">${useRoll('left')}</div></div>
     <div class="field field-check"><label for="set-roll-right">${t('act.rollRight')}</label><div class="ctl">${useRoll('right')}</div></div>
     <div class="field field-check"><label for="set-roll-mod">${t('set.rolls.mod')}</label><div class="ctl">${useRoll('mod')}</div></div>
