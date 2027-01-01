@@ -35,10 +35,14 @@ export const TOUCHDOWN = {
    */
   catchCos: Math.cos((75 * Math.PI) / 180),
   /**
-   * An assist, not the game's: lying on its side or roof on a pad the car rolls back onto its wheels
-   * by itself. The game waits for a press of jump. The rate is the game's (`CAR_AUTOFLIP_TORQUE`,
-   * rad/s², under the car's top spin), and it starts past this lean, where the car's weight no
-   * longer brings it down onto its wheels.
+   * Leaning past this on a pad the car is on its roof (cos 120°): it stays there, as in the game, until
+   * the player rolls it over. Short of it the car's own weight brings it down toward its wheels.
+   */
+  roofCos: Math.cos((120 * Math.PI) / 180),
+  /**
+   * An assist, not the game's: on its side, nose or tail on a pad the car comes down onto its wheels
+   * faster than its weight alone would bring it. The rate is the game's (`CAR_AUTOFLIP_TORQUE`, rad/s²,
+   * under the car's top spin), and it starts past this lean and ends at `roofCos`.
    */
   rightingCos: Math.cos((80 * Math.PI) / 180),
   rightingTorque: 50,

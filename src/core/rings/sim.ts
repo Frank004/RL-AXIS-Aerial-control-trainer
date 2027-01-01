@@ -14,12 +14,12 @@ import {
 } from './constants.ts';
 import { getRingsCourse, type RingGate, type RingPlatform, type RingsLevel } from './course.ts';
 import { getEndlessCourse } from './endless.ts';
+import { touchesDeck } from './solid.ts';
 import { HAZARD_RESTITUTION, hazardTouch, type HazardTouch } from './hazards.ts';
 import {
   RocketFlightModel,
   cloneFlightState,
   makeFlightState,
-  platformUnder,
   speedOf,
   type FlightInput,
   type FlightModel,
@@ -207,14 +207,13 @@ export class RingsSim {
     this.pendingEvents.push({ type: 'jump_action', action: 'bounce' });
   }
 
-  /** Landing on a pad inside the level, with every ring before it passed, makes it the place a death returns to. */
+  /** Touching a pad inside the level with any part of the car, with every ring before it passed, makes it the place a death returns to. */
   private noteCheckpoint(lvl: RingsLevel): void {
     const s = this.state;
     // The Gauntlet's rule: the older maps keep their pads as places to rest, and their records.
-    if (this.mapId !== 'gauntlet' || !s.grounded || s.contact) return;
-    const pad = platformUnder(s.pos[0], s.pos[2], lvl.platforms);
-    if (!pad || pad.kind !== 'break' || this.checkpoint?.pad === pad) return;
-    if (Math.abs(s.pos[1] - (pad.surfaceY + FLIGHT.carRestHeight)) > 1) return;
+    if (this.mapId !== 'gauntlet') return;
+    const pad = lvl.platforms.find((p) => p.kind === 'break' && touchesDeck(s, p));
+    if (!pad || this.checkpoint?.pad === pad) return;
     // A pad reached with a ring before it not passed is no checkpoint: the car would come back on it
     // with that ring behind it. It becomes one when the car is on it with those rings passed.
     if (this.ringIndex < (pad.ringsBefore ?? 0)) return;
@@ -410,8 +409,9 @@ export class RingsSim {
     if (this.landedOnPad(lvl)) this.resolvePadLanding();
   }
 
+  /** The car is on the level's pad with any part of it: on its wheels, its roof, its side or its nose. */
   private landedOnPad(lvl: RingsLevel): boolean {
-    return this.state.grounded && !this.state.contact && platformUnder(this.state.pos[0], this.state.pos[2], [lvl.endPlatform]) !== null;
+    return touchesDeck(this.state, lvl.endPlatform);
   }
 
   /**
