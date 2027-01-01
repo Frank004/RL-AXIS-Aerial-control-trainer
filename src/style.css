@@ -632,5 +632,7 @@ html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(152px, cal
   html[data-controls=drive] .rings-boost-meter b { font-size: 22px; }
   html[data-controls=drive] .rings-boost-meter label { font-size: 7px; bottom: 6px; }
   html[data-controls=drive] .rings-submeta { top: calc(max(6px, var(--sat)) + 46px); bottom: auto; }
-  html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(82px, calc(var(--sat) + 76px)); left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
+  /* every banner drops under the title and flip pills */
+  html[data-controls=drive] .rings-banner, html[data-controls=drive] .rings-banner[data-kind="ready"] { top: max(88px, calc(var(--sat) + 82px)); }
+  html[data-controls=drive] .rings-banner[data-kind="ready"] { left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
 }

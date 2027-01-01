@@ -50,6 +50,7 @@ class Controller {
   private mouseBoost = false;
   /** The on-screen stick and buttons, fed by ui/screen-controls.ts. */
   readonly screen = new ScreenInput();
+  private coarsePointer: MediaQueryList | null = null;
   private edges = new Set<Edge>();
   /** Analog stick. Kept apart from the D-pad so a stick still tilted after an aerial cannot swallow the pad. */
   private navHeld = { up: false, down: false, left: false, right: false };
@@ -243,7 +244,8 @@ class Controller {
 
   /** A touch screen played with its on-screen controls alone: there are no keys or pad buttons to name. */
   onScreenOnly(): boolean {
-    return store.prefs.screenControls && !this.pad() && typeof matchMedia !== 'undefined' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+    if (!store.prefs.screenControls || this.pad() || typeof matchMedia === 'undefined') return false;
+    return (this.coarsePointer ??= matchMedia('(hover: none) and (pointer: coarse)')).matches;
   }
 
   /** True once per press. */
