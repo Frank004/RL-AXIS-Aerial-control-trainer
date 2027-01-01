@@ -114,7 +114,12 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   'rev-play': (el) => { const v = S.review!; if (v.t >= v.rec.length) v.t = 0; v.playing = !v.playing; el.textContent = t(v.playing ? 'rev.pause' : 'rev.play'); },
   'rev-prev': () => stepReview(-1), 'rev-next': () => stepReview(1),
   'rev-from': () => branchFromHere(),
-  'p-capture': () => { const e = pyrFromQ(stateQuat(S.prac.state)); setTarget([e.pitch, e.yaw, e.roll]); renderPractice(); estimate(); },
+  // The panel is drawn again with the captured pose: the button keeps the focus it had, as the list of poses does.
+  'p-capture': (el) => {
+    const had = document.activeElement === el;
+    const e = pyrFromQ(stateQuat(S.prac.state)); setTarget([e.pitch, e.yaw, e.roll]); renderPractice(); estimate();
+    if (had) document.querySelector<HTMLElement>('#practice [data-act="p-capture"]')?.focus({ preventScroll: true });
+  },
   'p-toggle': (el) => { S.prac.collapsed = !S.prac.collapsed; el.closest('.panel')!.classList.toggle('collapsed', S.prac.collapsed); el.textContent = S.prac.collapsed ? '▾' : '▴'; el.setAttribute('aria-expanded', String(!S.prac.collapsed)); },
   'p-reset': () => { S.prac.state = makeState(); S.prac.prev = makeState(); resetGuide(); estimate(); },
   'p-demo': (el) => { if (S.prac.demo) S.prac.demo = null; else startDemo(); el.textContent = t(S.prac.demo ? 'prac.demoStop' : 'prac.demo'); },
@@ -128,7 +133,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     const a = choice(el, ACTIONS), st = $('cap-status'), scope = S.scope;
     if (!a) return;
     st.className = 'msg warn';
-    const b = await controller.capturePad((ph) => { st.textContent = controller.pad() ? t(`set.capture.${ph}` as Key) : `${t('dev.none')} (Esc)`; }, scope.signal);
+    const b = await controller.capturePad((ph) => { st.textContent = controller.pad() ? t(`set.capture.${ph}` as Key) : `${t('dev.none')} (${t('set.capture.cancel')})`; }, scope.signal);
     if (scope.disposed) return; // the app stopped while waiting: there is no settings screen to redraw
     if (b !== undefined) { store.profile.pad[a] = b; store.saveProfile(); }
     renderOverlay();
@@ -220,7 +225,9 @@ const selects: Record<string, (el: HTMLSelectElement) => void> = {
   'cam-preset': (el) => { if (el.value === 'default') { Object.assign(store.prefs, defaultCamPrefs()); store.savePrefs(); } renderOverlay(); },
   stick: (el) => { const right = el.value === 'right'; store.profile.axisX = right ? 2 : 0; store.profile.axisY = right ? 3 : 1; store.saveProfile(); renderOverlay(); },
   axis: (el) => { const k = el.dataset.k; if (k !== 'axisX' && k !== 'axisY') return; store.profile[k] = +el.value; store.saveProfile(); },
-  lib: (el) => { setTarget([...POSE_LIBRARY[+el.value].pyr] as [number, number, number]); const keep = el.value; renderPractice(); $<HTMLSelectElement>('p-lib').value = keep; estimate(); },
+  // The panel is drawn again with the new pose: the list keeps its choice, and the focus if it had it (a controller
+  // changes it with left and right, and goes on from there).
+  lib: (el) => { setTarget([...POSE_LIBRARY[+el.value].pyr] as [number, number, number]); const keep = el.value, had = document.activeElement === el; renderPractice(); const lib = $<HTMLSelectElement>('p-lib'); lib.value = keep; if (had) lib.focus({ preventScroll: true }); estimate(); },
   'p-speed': (el) => { S.prac.demoSpeed = +el.value; },
   'rv-speed': (el) => { S.review!.speed = +el.value; },
 };
@@ -237,7 +244,14 @@ export function bindUi(ui: HTMLElement, scope: Scope) {
   scope.listen(ui, 'click', (e) => {
     const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-act]') : null;
     const name = el?.dataset.act;
-    if (el && name && !controller.capturing) actions[name]?.(el);
+    // Waiting for a button or a key: a tap or a click anywhere gives it up, the way Escape does. Without a
+    // keyboard there is no Escape, and with no controller in hand the wait would never end.
+    if (controller.capturing) { controller.stopCapture(); return; }
+    if (!el || !name) return;
+    // Safari does not give the focus to a button that is clicked or tapped. The focus is where a redraw and the
+    // controller go on from, so it is given here: every browser then behaves the same.
+    if (el instanceof HTMLButtonElement && document.activeElement !== el) el.focus({ preventScroll: true });
+    actions[name]?.(el);
   });
   const onInput = (e: Event) => {
     const el = e.target;

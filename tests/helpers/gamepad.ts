@@ -96,8 +96,14 @@ export class FakePad {
    * (queued earlier) has read the button. A longer hold would not be "one press" on a slow
    * machine: with software WebGL two frames can be more than 420 ms apart, and the D-pad repeat
    * would step twice.
+   *
+   * It first lets one frame of the app go by with the button up. A menu that has just opened takes
+   * every button as already held until it has seen it released, so that one kept down from before
+   * does not act again: a press that lands before the app's next frame would be taken for that and
+   * dropped. No hand is that fast, but a test on a loaded machine is.
    */
   async tap(button: number): Promise<void> {
+    await frames(this.page, 1);
     await this.page.evaluate(([index, b]) => new Promise<void>((resolve, reject) => {
       const p = (window as unknown as HostWindow).__fakePads.slots[index];
       if (!p) { reject(new Error('fake gamepad is not connected')); return; }

@@ -19,8 +19,8 @@ export function renderReview(v: ReviewCtx) {
     <div class="rev-views">${col('a', t('rev.attempt'))}${col('b', t('rev.correction'), 'corr')}</div>
     <div class="rev-bar"><input type="range" id="rv-time" min="0" max="${v.rec.length}" step="1" value="0" data-in="rv-time" aria-label="${t('rev.tick')}">
       <div class="row"><button class="btn small primary" data-act="rev-play" id="rv-play" data-focus>${t('rev.play')}</button>
-        <button class="btn small" data-act="rev-prev">−1 ${t('rev.step')}</button><button class="btn small" data-act="rev-next">+1 ${t('rev.step')}</button>
-        <label class="row">${t('rev.speed')} <select data-in="rv-speed">${[1, 0.5, 0.25, 0.1].map((v) => html`<option value="${v}" ?selected="${v === 0.5}">${v}×</option>`)}</select></label>
+        <button class="btn small" data-act="rev-prev" aria-label="−1 ${t('rev.step')}">−1 <span class="rev-word">${t('rev.step')}</span></button><button class="btn small" data-act="rev-next" aria-label="+1 ${t('rev.step')}">+1 <span class="rev-word">${t('rev.step')}</span></button>
+        <label class="row"><span class="rev-word">${t('rev.speed')}</span> <select data-in="rv-speed" aria-label="${t('rev.speed')}">${[1, 0.5, 0.25, 0.1].map((v) => html`<option value="${v}" ?selected="${v === 0.5}">${v}×</option>`)}</select></label>
         <span class="num" id="rv-tick"></span>
         <button class="btn small" data-act="rev-from">${t('rev.from')}</button><span class="msg" id="rv-from"></span></div></div>`);
   show('review', true);
