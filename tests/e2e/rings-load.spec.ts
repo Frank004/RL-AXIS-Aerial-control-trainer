@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, openApp } from '../helpers/app.ts';
+import { act, menuReady, openApp } from '../helpers/app.ts';
 import { en } from '../helpers/i18n.ts';
 import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
 
@@ -121,7 +121,7 @@ test.describe('Rings is fetched after the menu', () => {
     await act(page, 'menu', 'rings').click();
     await expect(page.locator('#overlay .rings-load')).toHaveAttribute('data-state', 'loading');
     await page.evaluate(() => { const axis = (window as unknown as { __axis: { init(): void; dispose(): void } }).__axis; axis.dispose(); axis.init(); });
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await expect(page.locator('#overlay')).toBeHidden();
     release = true;
     for (const route of held) await route.continue();

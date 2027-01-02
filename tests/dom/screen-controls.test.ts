@@ -4,7 +4,7 @@ import { Scope } from '../../src/app/lifecycle.ts';
 import { STICK_TRAVEL } from '../../src/app/screen-input.ts';
 import { initState } from '../../src/app/state.ts';
 import { store } from '../../src/app/store.ts';
-import { decodePrefs } from '../../src/app/store-decode.ts';
+import { decodePrefs, defaultPrefs } from '../../src/app/store-decode.ts';
 import { syncScreenControls } from '../../src/app/ui/screen-controls.ts';
 
 /** The on-screen controls in a real DOM event loop (happy-dom), and how they merge with the keyboard. */
@@ -28,7 +28,7 @@ beforeEach(() => {
   store.prefs.screenControls = true;
   controller.clear();
 });
-afterEach(() => { scope.dispose(); store.prefs.screenControls = false; store.prefs.screenRoll = 'left'; });
+afterEach(() => { scope.dispose(); store.prefs.screenControls = false; store.prefs.screenRoll = 'left'; store.prefs.screenMirror = false; store.prefs.screenLayout = {}; store.prefs.screenSizes = defaultPrefs().screenSizes; });
 
 describe('the setting', () => {
   it('is off from the factory and for stored prefs that never had it', () => {
@@ -124,5 +124,31 @@ describe('into the controller', () => {
     expect(controller.pollRingsControls().gas).toBe(0);
     expect(btn('gas').classList.contains('down')).toBe(false);
     expect(q('.sc-knob').style.transform).toBe('');
+  });
+});
+
+describe('the layout the player chose', () => {
+  it('draws the controls again when it changes, and lets go of what was held', () => {
+    syncScreenControls('drive');
+    const factory = btn('gas').style.left;
+    expect(document.documentElement.dataset.hand).toBeUndefined();
+    pointer(btn('gas'), 'pointerdown', 2);
+    store.prefs.screenMirror = true;
+    syncScreenControls('drive');
+    expect(btn('gas').style.left).not.toBe(factory);
+    expect(q('.sc-zone').style.right).toBe('var(--sar)');
+    expect(document.documentElement.dataset.hand).toBe('left');
+    expect(controller.pollRingsControls().gas).toBe(0);
+    syncScreenControls(null);
+    expect(document.documentElement.dataset.hand).toBeUndefined();
+  });
+
+  it('asks a longer push of a larger stick', () => {
+    store.prefs.screenSizes = { ...store.prefs.screenSizes, stick: 1.5 };
+    syncScreenControls('air');
+    expect(q('.sc-base').style.width).toBe('198px');
+    pointer(q('.sc-zone'), 'pointerdown', 1, 100, 100);
+    pointer(q('.sc-zone'), 'pointermove', 1, 100 + STICK_TRAVEL * 0.75, 100);
+    expect(controller.poll().sx).toBeCloseTo(0.5);
   });
 });

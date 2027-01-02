@@ -16,6 +16,7 @@ import { TIMER_SECONDS } from '../core/rounds.ts';
 import { RINGS_CAMERAS, RINGS_MAPS, RINGS_MODES, RINGS_ROUTES, type RingsCamera, type RingsMapId, type RingsMode, type RingsRoute } from '../core/rings/constants.ts';
 import { RING_CAM_MODES, type RingCamMode } from '../core/rings/camera.ts';
 import type { RollSet } from '../core/guide.ts';
+import { LAYOUT_ITEMS, LAYOUT_KEYS, SIZE_LIMITS, defaultSizes, type ScreenLayout, type ScreenSizes } from './screen-layout.ts';
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 
@@ -104,6 +105,12 @@ export interface Prefs {
   screenControls: boolean;
   /** The way the on-screen Air Roll button rolls. */
   screenRoll: ScreenRoll;
+  /** The on-screen controls mirrored for a left-handed player: stick on the right, buttons on the left. */
+  screenMirror: boolean;
+  /** Where the player moved the on-screen controls; empty while all are in their factory places. */
+  screenLayout: ScreenLayout;
+  /** How big each on-screen control is, 1 being the factory size. */
+  screenSizes: ScreenSizes;
   /** What is printed on the ball's hexagons. */
   ballSkin: BallSkin;
   /** Endless runs and ball touches: misses that end the run, or 0 to keep going until the player stops. */
@@ -173,7 +180,7 @@ export const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', showHitbox: false, effects: true, realistic: false, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', screenMirror: false, screenLayout: {}, screenSizes: defaultSizes(), showHitbox: false, effects: true, realistic: false, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
   ...defaultCamPrefs(),
 });
@@ -256,6 +263,28 @@ function decodeRolls(raw: unknown): RollSet | undefined {
   return { left, right, mod };
 }
 
+/** Only the controls and arrangements the app knows, and only places on the screen: anything else stays where the factory puts it. */
+function decodeLayout(raw: unknown): ScreenLayout {
+  const out: ScreenLayout = {};
+  if (!isObj(raw)) return out;
+  for (const key of LAYOUT_KEYS) {
+    const spots = get(raw, key);
+    if (!isObj(spots)) continue;
+    for (const item of LAYOUT_ITEMS) {
+      const s = get(spots, item);
+      if (!isObj(s)) continue;
+      const x = get(s, 'x'), y = get(s, 'y');
+      if (inRange(x, 0, 1) && inRange(y, 0, 1)) (out[key] ??= {})[item] = { x, y };
+    }
+  }
+  return out;
+}
+function decodeSizes(raw: unknown, d: ScreenSizes): ScreenSizes {
+  const out = { ...d };
+  if (isObj(raw)) for (const item of LAYOUT_ITEMS) out[item] = ranged(get(raw, item), SIZE_LIMITS, d[item]);
+  return out;
+}
+
 // ---- Prefs ----
 export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
   if (!isObj(raw)) return d;
@@ -285,6 +314,9 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     guidePos: pick(GUIDE_POS, get(raw, 'guidePos'), d.guidePos),
     screenControls: bool(get(raw, 'screenControls'), d.screenControls),
     screenRoll: pick(SCREEN_ROLLS, get(raw, 'screenRoll'), d.screenRoll),
+    screenMirror: bool(get(raw, 'screenMirror'), d.screenMirror),
+    screenLayout: decodeLayout(get(raw, 'screenLayout')),
+    screenSizes: decodeSizes(get(raw, 'screenSizes'), d.screenSizes),
     ballSkin: pick(BALL_SKINS, get(raw, 'ballSkin'), d.ballSkin),
     endlessLives: pick(LIVES_VALUES, get(raw, 'endlessLives'), d.endlessLives),
     ringsMap: pick(RINGS_MAPS, get(raw, 'ringsMap'), d.ringsMap),

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, blurWindow, closeOverlays, expectSettled, openApp, openSettings, sampleText, startPractice, startRings } from '../helpers/app.ts';
+import { act, blurWindow, closeOverlays, expectSettled, menuReady, openApp, openSettings, sampleText, startPractice, startRings } from '../helpers/app.ts';
 import { frames } from '../helpers/gamepad.ts';
 
 /** The on-screen stick and buttons on an iPhone-sized touch screen. */
@@ -29,10 +29,10 @@ test.describe('on-screen controls', () => {
     await startRings(page);
     await expect(page.locator('#screen-controls')).toHaveCount(0);
     await page.reload();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await turnOn(page);
     await page.reload();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await expect(page.locator('#screen-controls')).toBeHidden();
     await startRings(page);
     for (const id of ['gas', 'jump', 'handbrake', 'roll', 'boost']) await expect(button(page, id)).toBeVisible();
@@ -92,6 +92,7 @@ test.describe('on-screen controls', () => {
     await expect(pill('left')).toHaveAttribute('aria-pressed', 'false');
     await closeOverlays(page);
     await page.reload();
+    await menuReady(page);
     await startPractice(page);
     await expect(button(page, 'roll')).toHaveText('Air Roll R');
     await frames(page, 3);
@@ -126,5 +127,51 @@ test.describe('on-screen controls', () => {
     await touch('touchEnd', []);
     await expect(button(page, 'gas')).not.toHaveClass(/\bdown\b/);
     await expect(page.locator('.sc-base')).not.toHaveClass(/\bon\b/);
+  });
+
+  test('Edit layout: a control dragged, resized and mirrored is played that way, also after a reload', async ({ page }) => {
+    await openSettings(page, 'controls');
+    await page.locator('#overlay [data-in="screen-controls"]').check();
+    await act(page, 'overlay', 'layout-edit').click();
+    const gas = page.locator('.le-piece[data-piece="gas"]');
+    await expect(gas).toBeVisible();
+    await expect(page.locator('#menu')).toBeHidden();
+    await expect.poll(() => page.locator('.le-shot').evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0);
+    await finger(page, '.le-piece[data-piece="gas"]', 'pointerdown', 51);
+    await finger(page, '.le-piece[data-piece="gas"]', 'pointermove', 51, -60, -200);
+    await finger(page, '.le-piece[data-piece="gas"]', 'pointerup', 51);
+    await expect(page.locator('[data-in="layout-pick"]')).toHaveValue('gas');
+    await page.locator('[data-in="layout-size"]').fill('1.5');
+    await act(page, 'overlay', 'layout-mirror').click();
+    const centre = async (l: ReturnType<Page['locator']>) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2, b.width].map(Math.round); };
+    const arranged = await centre(gas), stick = await centre(page.locator('.le-piece[data-piece="stick"]')), gauge = await centre(page.locator('.le-piece[data-piece="meter"]'));
+    expect(arranged[2]).toBe(114);
+    expect(arranged[0]).toBeLessThan(195);
+    expect(stick[0]).toBeGreaterThan(195);
+    await act(page, 'overlay', 'close').click();
+    await expect(page.locator('#overlay [data-in="screen-mirror"]')).toBeChecked();
+    await closeOverlays(page);
+    await page.reload();
+    await startRings(page);
+    await expect(button(page, 'gas')).toBeVisible();
+    expect(await centre(button(page, 'gas'))).toEqual(arranged);
+    expect(await centre(page.locator('#screen-controls .sc-base'))).toEqual(stick);
+    expect(await centre(page.locator('#r-meter'))).toEqual(gauge);
+    await finger(page, '#screen-controls [data-b="gas"]', 'pointerdown', 52);
+    await expect(page.locator('#r-time')).not.toHaveClass(/\bheld\b/, { timeout: 20_000 });
+  });
+
+  test('Reset puts the controls back', async ({ page }) => {
+    await openSettings(page, 'controls');
+    await page.locator('#overlay [data-in="screen-controls"]').check();
+    await act(page, 'overlay', 'layout-edit').click();
+    const box = () => page.locator('.le-piece[data-piece="jump"]').boundingBox();
+    const factory = await box();
+    await finger(page, '.le-piece[data-piece="jump"]', 'pointerdown', 61);
+    await finger(page, '.le-piece[data-piece="jump"]', 'pointermove', 61, -90, -120);
+    await finger(page, '.le-piece[data-piece="jump"]', 'pointerup', 61);
+    expect(await box()).not.toEqual(factory);
+    await act(page, 'overlay', 'layout-reset').click();
+    expect(await box()).toEqual(factory);
   });
 });

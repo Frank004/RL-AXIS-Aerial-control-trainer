@@ -1,6 +1,6 @@
 import type { Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures.ts';
-import { act, openApp } from '../helpers/app.ts';
+import { act, menuReady, openApp } from '../helpers/app.ts';
 import { en } from '../helpers/i18n.ts';
 
 const MODELS = '**/models/*.glb';
@@ -43,7 +43,7 @@ test.describe('failed model load and retry', () => {
 
     await page.unroute(MODELS);
     await retry.click();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     await expect(page.locator('#loading')).toBeHidden();
     await expect(act(page, 'menu', 'start')).toBeFocused();
     // The game is usable after a recovered load.
@@ -83,7 +83,7 @@ test.describe('failed model load and retry', () => {
 
     await page.unroute('**/models/rally.glb');
     await page.locator('#load-retry').click();
-    await expect(page.locator('#menu')).toBeVisible();
+    await menuReady(page);
     expect(requested).toEqual(['rally.glb', 'box.glb', 'rally.glb']);
     await act(page, 'menu', 'cars').click();
     await expect(page.locator('#overlay [data-car]')).toHaveCount(2);

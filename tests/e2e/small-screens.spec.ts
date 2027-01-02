@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.ts';
 import type { Page } from '@playwright/test';
-import { act, openApp, openSettings, selectSettingsTab, setShortTimer, startMatch, startRings, waitForResult } from '../helpers/app.ts';
+import { act, menuReady, openApp, openSettings, selectSettingsTab, setShortTimer, startMatch, startRings, waitForResult } from '../helpers/app.ts';
 import { BTN, frames } from '../helpers/gamepad.ts';
 import { en } from '../helpers/i18n.ts';
 import { RINGS_MAPS } from '../../src/core/rings/constants.ts';
@@ -138,7 +138,7 @@ for (const [name, viewport] of Object.entries(SIZES)) {
 
       await act(page, 'hud', 'pause').click();
       await act(page, 'overlay', 'menu').click();
-      await expect(page.locator('#menu')).toBeVisible();
+      await menuReady(page);
 
       // Ball touches: the run with the most counters on screen.
       await act(page, 'menu', 'touch').click();

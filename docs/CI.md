@@ -118,24 +118,43 @@ Anotados el 2027-01-01 sobre `7c3b1b2` ([ejecución 53106572106](https://github.
 
 Corregidos el 2027-01-01 y borrados de aquí: el piloto de Retro en Linux x64 (ver [El piloto de Retro y la plataforma](#el-piloto-de-retro-y-la-plataforma)) y `tests/puffs.test.ts`, que repartía sus partículas con `Math.random()` y fallaba por azar 6 de cada 100 veces (la prueba fija ahora el azar).
 
-### 1. Pruebas de WebKit que fallan una vez y pasan al reintentar — causa sin probar
+### 1. WebKit: el primer clic sobre el menú no abre nada — causa probada para `navigation.spec.ts:46`, espera añadida, en observación
 
-- `navigation.spec.ts:46`: no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en el PR #13; en el PR #11 también falló esta prueba.
+- `navigation.spec.ts:46` (hoy `:47`, «credits, ball touches and rings setup open and go back»): no encuentra el título «Credits» (13,8 s; no es tiempo agotado). Visto en los PR #11, #13 y #15.
 - `small-screens.spec.ts:160` y `:309`: un `click` se queda esperando hasta agotar el minuto. La primera suele tardar menos de 20 s, así que no es solo lentitud.
 - En `b385df1` ([ejecución 53129637661](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53129637661)) `small-screens.spec.ts:309` a 667x375 falló las dos veces, el intento y el reintento, y dejó el job en rojo. En un Mac, sobre ese mismo commit, pasó 9 de 9.
 - Del mismo tipo, vistas una vez cada una: `headers-flows.spec.ts:207` (Credits, 13,9 s) y `small-screens.spec.ts:68` (13,3 s).
 
-**Lo que se sabe (2027-01-01):**
+Todas fallan igual: el primer clic tras abrir la app, sobre Settings o Credits del menú principal, termina sin error y el overlay no se abre. Lo que agota el tiempo es el paso siguiente, que espera algo dentro del overlay.
 
-- Las tres fallan igual: el primer clic tras abrir la app, sobre Settings o Credits del menú principal, termina sin error y el overlay no se abre. Lo que agota el tiempo es el paso siguiente, que espera algo dentro del overlay.
-- No había trazas: la acción de subida dejaba fuera `tests/.artifacts/` por empezar con punto («No files were found with the provided path» en todos los jobs). Corregido con `include-hidden-files: true`; desde ese cambio cada fallo deja su traza en el artefacto `playwright-report-webkit`.
-- Candidata, sin probar: el clic cae durante la entrada del menú (`.enter.intro`, 1,8 s). En ese tiempo Settings sube 28 px (mide 48; 36 en 667x375) y Credits 14 px (mide 21). Apretar donde está el botón al aparecer y soltar con el menú ya quieto no abre nada (comprobado en WebKit). Con el `click()` de Playwright no se reprodujo en un Mac: 0 perdidos de 520 (160 tal cual y 360 con cuadros de 60 a 200 ms).
+**La causa, vista en la primera traza** (`navigation.spec.ts:46`, PR #15, [ejecución 53159687514](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53159687514), los dos intentos iguales):
 
-**Siguiente paso:** con la traza del próximo fallo, mirar dónde cayó el clic y qué había debajo. Si es la entrada del menú, esperar a que termine antes del primer clic (`#menu` sin la clase `enter`) o decidir si la app debe contar ese clic. No subir el límite para esconderlas.
+- Al entrar el menú (`.enter.intro`), cada botón espera invisible y por debajo de su sitio, y luego sube: Credits espera 1 s y sube 14 px (mide 21); Settings sube 28 px en total (mide 48; 36 en 667x375).
+- Playwright encuentra el botón quieto mientras espera y guarda su centro: (1210,96, 787,5) para Credits a 1280x800. Con el menú en reposo el botón ocupa de y 763 a 784; ese punto queda 3,5 px por debajo, sobre el canvas.
+- En el runner el clic salió 1,07 s después de verse el menú (0,67 s en dar el botón por quieto, 0,19 s en el desplazamiento, 0,19 s más hasta apretar), con el botón ya subiendo. La captura del fallo muestra el foco en Credits, lo que indica que apretó sobre el botón cuando aún pasaba por ese punto y soltó cuando ya estaba arriba, y un clic así no cuenta para el botón (en WebKit de Linux apretar da el foco; en Safari no). En un Mac el `click()` termina entre 30 y 57 ms después, dentro de la espera, y por eso no se reproducía: 0 perdidos de 520.
+- Comprobado en un Mac, en WebKit: un clic en ese punto hasta 0,95 s después de verse el menú abre Credits; desde 1,1 s no abre nada.
+
+**Qué se hizo (2027-01-01):** las pruebas esperan a que termine la entrada del menú antes del primer clic. `menuReady` (`tests/helpers/app.ts`) espera a que no quede ninguna animación de entrada en `#menu` y a que los botones estén en el mismo sitio dos cuadros seguidos; la usan `openApp` y los ayudantes que empiezan con un clic en el menú (`startRings`, `startMatch`, `startPractice`, `setTimer`, `openSettings`), y también las pruebas que recargan la página, reinician la app o vuelven al menú desde otra pantalla y hacen ese clic ellas mismas. Una prueba nueva que recargue y haga clic en el menú sin pasar por un ayudante tiene que llamarla. La prueba «the menu at rest» (`navigation.spec.ts`) comprueba que tras esas esperas ningún botón se mueve más: sin la espera falla en Chromium, Firefox y WebKit, a 1280x800 y a 667x375. No se subió ningún límite.
+
+Los dos cuadros seguidos hacen falta: en el WebKit del runner una animación se da por terminada hasta un cuadro antes de que el botón se dibuje en su sitio. En la primera ejecución del PR #16 ([53191515012](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53191515012)), con solo la primera condición, «the menu at rest» encontró botones a entre 1 y 14 px de su sitio, y solo en WebKit.
+
+- **Coste:** cerca de 1,4 s por prueba que abre la app (la entrada acaba a los 1,4 s). Con unas 150 pruebas y 2 workers, unos 2 minutos más por job de navegador.
+- **Sin probar:** que las demás pruebas de la lista fallen por lo mismo; tienen la misma forma, pero ninguna tiene traza propia todavía. Tampoco se reprodujo la falla con el `click()` de Playwright en un Mac (0 de 520, y 0 de 42 más empezados entre 0 y 1,3 s después de verse el menú, con cuadros de 120 ms).
+- **En observación:** el job de WebKit ya salía verde a veces sin la espera (en `main` tras el PR #15 pasó a la primera), así que unos pocos verdes no prueban nada. Si vuelve a fallar un primer clic, su traza queda en el artefacto `playwright-report-webkit`: mirar dónde cayó el clic y qué había debajo. Borrar este apartado cuando lleve un tiempo sin verse.
+- **Del lado del jugador, abierto:** mientras espera, el botón no se ve, así que nadie apunta a él; pero una pulsación que empieza mientras sube (0,4 s) y termina con el botón ya arriba se pierde igual. La espera de las pruebas no cambia eso. Cambiar la entrada en la app es decisión del propietario.
+
+### 2. Chromium: `rings.spec.ts:60` no ve la muerte en 30 s — vista una vez, causa sin probar
+
+- En `main` tras el PR #15 ([ejecución 53163665705](https://github.com/Frank004/RL-AXIS-Aerial-control-trainer/actions/runs/53163665705), primer intento) la prueba de la ruta Endless falló las dos veces: con W apretada, `#r-deaths` siguió en 0 los 30 s del límite de ese paso. El aviso de salida sí se había quitado, así que la corrida empezó.
+- El mismo árbol había pasado esa prueba en el PR 50 minutos antes, y volvió a pasarla al repetir el job.
+- Ese job tardó 39,8 min; al repetirlo, 19,8. Apunta a un runner lento, pero no está probado: la traza solo dice que el contador no cambió.
+- En un Mac, en Chromium, la muerte llega 4,5 s después de apretar W, y la prueba entera dura 15,5 s; en el runner, cuando pasa, dura unos 46 s.
+
+**Siguiente paso:** si se repite, mirar en la traza (artefacto `playwright-report-chromium`) qué hace el carro en esos 30 s. No subir el límite sin saberlo.
 
 ### Con arreglo en curso
 
-- **Pruebas de WebKit que tardan casi lo mismo que su límite**: `rings.spec.ts:99`, `small-screens.spec.ts:367` y `:389` rondan de 45 a 60 s en el runner cuando pasan, con un límite de 60. En el PR #11 el runner iba un 29 % más lento (mediana de 107 pruebas) y cayeron las tres. La rama `fix/endless-scenery` sube el límite a 120 s solo en CI. Si alguna agota también ese margen, ya no es lentitud: hay que investigarla.
+- **Pruebas de WebKit que tardan casi lo mismo que su límite**: `rings.spec.ts:99` (hoy `:100`), `small-screens.spec.ts:367` y `:389` rondan de 45 a 60 s en el runner cuando pasan, con un límite de 60. En el PR #11 el runner iba un 29 % más lento (mediana de 107 pruebas) y cayeron las tres. La rama `fix/endless-scenery` sube el límite a 120 s solo en CI. Si alguna agota también ese margen, ya no es lentitud: hay que investigarla.
 - **Dos avisos altos de `ws`** (`GHSA-25qv-j4h4-x525`, `GHSA-8862-65x6-997w`), job `Dependency audit`: los corrige el PR #11.
 - **`tests/rings-scene.test.ts`, «gives the making of the next level a few milliseconds of each frame…»**: agotaba los 5 s en el runner. La rama `fix/endless-scenery` le da 30 s.
 

@@ -168,9 +168,13 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
   const deviceName = controller.deviceName();
   const controls = () => html`
     <p class="msg" id="set-device">${t('set.device')}: ${deviceLine()}${deviceName ? html` — <span class="num">${padName(deviceName)}</span>` : ''}</p>
+    <h3>${t('set.digital')}</h3>
     <div class="field field-check"><label for="set-screen-controls">${t('set.screenControls')}</label><div class="ctl">${check('screen-controls', p.screenControls)}</div></div>
     <p class="msg">${t('set.screenControls.d')}</p>
-    ${p.screenControls ? html`<div class="field"><label>${t('set.screenRoll')}</label><div class="ctl">${SCREEN_ROLLS.map((v) => html`<button class="btn small pill${p.screenRoll === v ? ' sel' : ''}" data-act="screen-roll" data-v="${v}" aria-pressed="${p.screenRoll === v}">${t(v === 'left' ? 'pad.rollLeft' : 'pad.rollRight')}</button>`)}</div></div>` : ''}
+    ${p.screenControls ? html`<div class="field"><label>${t('set.screenRoll')}</label><div class="ctl">${SCREEN_ROLLS.map((v) => html`<button class="btn small pill${p.screenRoll === v ? ' sel' : ''}" data-act="screen-roll" data-v="${v}" aria-pressed="${p.screenRoll === v}">${t(v === 'left' ? 'pad.rollLeft' : 'pad.rollRight')}</button>`)}<button class="btn small" data-act="layout-edit">${t('set.editLayout')}</button></div></div>
+    <div class="field field-check"><label for="set-screen-mirror">${t('set.screenMirror')}</label><div class="ctl">${check('screen-mirror', p.screenMirror)}</div></div>
+    <p class="msg">${t('set.editLayout.d')}</p>` : ''}
+    <h3>${t('set.stickGroup')}</h3>
     ${prof('steeringSensitivity', 'set.steerSens', 0.5, 5, 0.05)}
     <div class="field"><label>${t('set.sens')}</label><div class="ctl">${pair('sensitivity', 0.5, 5, 0.05)}</div></div>
     <div class="field"><label>${t('set.dead')}</label><div class="ctl">${pair('deadzone', 0, 0.5, 0.01)}</div></div>
