@@ -418,8 +418,8 @@ describe('RingsWorld on the Endless route', () => {
   });
 
   it('has the world cast and take shadows only under the realistic picture, and gives the flags back after it', () => {
-    const course = getEndlessCourse('forest');
-    const sim = new RingsSim({ mapId: 'forest', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const course = getEndlessCourse('jungle');
+    const sim = new RingsSim({ mapId: 'jungle', mode: 'normal', route: 'endless', course, flightModel: carried });
     const { scene, world } = makeWorld();
     frame(world, sim, course[0].spawnPos);
     const flags = (): string[] => {

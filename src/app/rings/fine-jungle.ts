@@ -141,19 +141,7 @@ function fernMound(seed: number): THREE.BufferGeometry {
   }, SHADE));
 }
 
-/** The lianas a clump of the canopy hangs by, going up into the trees. Each ends in a point where it meets the clump. */
-function hanger(): THREE.BufferGeometry {
-  const f = new Form();
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.1 + 0.4, d = 0.3, c = i % 2 ? J.vine : J.vineDark;
-    tube(f, [[Math.cos(a) * d, -0.012, Math.sin(a) * d], [Math.cos(a) * d, -0.01, Math.sin(a) * d], [Math.cos(a + 0.6) * d * 0.5, 1, Math.sin(a + 0.6) * d * 0.5]], (t) => (t < 0.25 ? 0 : 0.07 - 0.02 * (t - 0.5) * 2), 4, c, { faceted: true });
-  }
-  const g = plain(f.build());
-  g.userData.shared = true;
-  return g;
-}
-
-/** The Jungle's kit: three pieces and the hanger made again, everything else as it stood. */
+/** The Jungle's kit: three pieces made again, everything else as it stood. What hangs goes up into the mist (canopy-mist.ts): nothing holds it that is seen. */
 export const jungleKit = (): KitSpec => {
   const old = worldKit('jungle');
   return {
@@ -167,8 +155,6 @@ export const jungleKit = (): KitSpec => {
     obstacles: old.obstacles.map((g) => () => g),
     heads: old.heads!.map((g) => () => g),
     hangingObstacles: old.hangingObstacles!.map((g) => () => g),
-    hanger,
-    hangerOver: old.hangerOver,
     ropes: old.ropes,
     material: () => old.material,
   };

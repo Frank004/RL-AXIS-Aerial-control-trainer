@@ -41,6 +41,8 @@ import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
 import { buildBackdrop, lastRow, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
 import { sceneryDetail } from './scenery-detail.ts';
 import { GroundMist } from './ground-mist.ts';
+import { TideMist } from './tide-mist.ts';
+import { moveSurf } from './shore-surf.ts';
 import { showCavernHaze } from './rings-cavern.ts';
 import { buildRanges, hasRanges } from './rings-ranges.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
@@ -329,6 +331,7 @@ export class RingsWorld {
   private landscape = true;
   private misty = false;
   private readonly mist = new GroundMist();
+  private readonly tide = new TideMist();
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
   /** Time a frame may give to a level being made in the background (ms); at 0 it is one whole step a frame, however long. */
@@ -415,7 +418,7 @@ export class RingsWorld {
     this.flash.visible = false;
     this.flash.userData.warm = true; // its shader is made ready on the way into Rings, not at the first ring (scene.ts)
     this.flash.renderOrder = 3;
-    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact, this.flash, this.mist.mesh);
+    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact, this.flash, this.mist.mesh, this.tide.mesh);
     this.scene.add(this.root);
   }
 
@@ -1387,6 +1390,8 @@ export class RingsWorld {
     this.floorGroup.position.set(Math.round(px / 25) * 25, 0, Math.round(pz / 25) * 25);
 
     this.mist.update(lvl.mapId, this.misty, timeSec);
+    this.tide.update(lvl.mapId, this.misty, timeSec);
+    moveSurf(timeSec);
 
     // Subtle ambient particles wrapped in a box around the car (1 draw call)
     const pAttr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1701,6 +1706,7 @@ export class RingsWorld {
     this.backdrops.clear();
     if (this.ranges) { this.root.remove(this.ranges); this.ranges.geometry.dispose(); (this.ranges.material as THREE.Material).dispose(); this.ranges = null; }
     this.mist.dispose();
+    this.tide.dispose();
     disposeObject(this.root);
     this.wallDiscMat.dispose();
     this.wallBoltMat.dispose();

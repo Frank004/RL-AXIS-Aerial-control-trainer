@@ -1,12 +1,12 @@
 import type * as THREE from 'three';
 import { mix, rgb, type RGB, type V3 } from './rings-props.ts';
-import { darken, geo, lathe, type Form } from './gauntlet-forms.ts';
-import { chunkPlan, hash } from './gauntlet-meadow.ts';
+import { darken, geo, type Form } from './gauntlet-forms.ts';
+import { hash } from './gauntlet-meadow.ts';
 import { TAU, model, rock, timber, type KitSpec } from './fine-base.ts';
 import { farModel, type LandLook } from './gauntlet-land.ts';
 import { cliff, fullPalm, keep, pebbles, smooth, tuft } from './mid-shapes.ts';
-import { bar, beachKit } from './fine-beach.ts';
-import { lowGround, shallows, type GroundLook, type IsleSpec } from './rings-isles.ts';
+import { beachKit } from './fine-beach.ts';
+import { lowGround, type GroundLook, type IsleSpec } from './rings-isles.ts';
 
 /**
  * The Beach in mid poly: dunes with a long side to the wind and a steep one behind the crest, grass that holds
@@ -62,7 +62,7 @@ function stackSpire(seed: number): THREE.BufferGeometry {
 /** The Beach's models in mid poly, in the places of the first ones. */
 export function midBeachKit(): KitSpec {
   const kit = beachKit(), [a, b, c, d] = kit.props;
-  return { ...kit, isles: ISLES, scatter: () => bar(14, (f) => lathe(f, [{ r: 7, y: -0.5, c: LAP }, { r: 6.8, y: 0.12, c: LAP, hard: true }, { r: 5, y: 0.14, c: LAP }], 11, { turn: 14, shape: (a) => chunkPlan(14)(a) * 1.1 })), props: [a, b, { ...c, make: () => seaStacks(18) }, d], obstacles: [() => stackSpire(6), () => stackSpire(25)] };
+  return { ...kit, isles: ISLES, props: [a, b, { ...c, make: () => seaStacks(18) }, d], obstacles: [() => stackSpire(6), () => stackSpire(25)] };
 }
 
 // ───────────────────────── Its country ─────────────────────────
@@ -130,9 +130,8 @@ export function* midBeachLand(base: LandLook): Generator<void, LandLook> {
 
 // ───────────────────────── Its islets ─────────────────────────
 
-/** A rock that stands out of the water, 25 high: beds the sea has cut, grass on its top, its foot in foam. */
+/** A rock that stands out of the water, 25 high: beds the sea has cut, grass on its top, its foot in the sea. */
 function crag(f: Form, seed: number): void {
-  shallows(f, WATER, 46, seed);
   cliff(f, {
     o: [0, 0, 0], r: 46, h: 21, sides: 15, beds: 3, seed, top: 0.74, ledge: 0.14, cleft: 0.24,
     wall: (b, i, deep) => mix(b === 0 ? mix(B.dark, B.rock, 0.35) : mix(B.rock, b % 2 ? B.pale : B.dark, 0.2 + 0.3 * hash(seed + b)), B.dark, deep ? 0.45 : 0.14 * hash(seed + i)),
@@ -169,12 +168,10 @@ function shells(seed: number): THREE.BufferGeometry {
     pebbles(f, 2, 1.3, seed, B.dark, B.pale);
   }, { occlusion: 0.3 });
 }
-/** The thin edge of water round a bar of sand. */
-const LAP = rgb(0xa9dcd9);
 const WATER = [rgb(0xe9fbf6), rgb(0x35a9b6)] as const;
 const BOAT = keep('beach-boat', boat), SHELLS = keep('beach-shells', () => shells(4));
 
-const GROUND: GroundLook = { foot: darken(B.wet, 0.25), side: B.wet, shore: B.sand, top: mix(B.sand, B.light, 0.5), topHi: mix(B.grass, B.grassDry, 0.25), water: WATER };
+const GROUND: GroundLook = { foot: mix(B.wet, rgb(0x1f7f8c), 0.55), side: B.wet, shore: B.sand, top: mix(B.sand, B.light, 0.5), topHi: mix(B.grass, B.grassDry, 0.25), wet: B.wet };
 /** Palms, bushes, stones and driftwood on sand or on a rock, and stacks in the water. */
 const ISLES: IsleSpec = {
   pieces: [
@@ -185,15 +182,24 @@ const ISLES: IsleSpec = {
     { prop: 2, tall: 72 / 50 }, { make: BOAT }, { make: SHELLS },
   ],
   scenes: [
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [2, 4], d: [4, 25], size: [32, 54] }, { of: [5], n: [1, 2], d: [16, 30], size: [11, 17] }, { of: [7, 8, 11], n: [2, 4], d: [14, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 1], d: [0, 8], size: [46, 60] }, { of: [6], n: [1, 2], d: [16, 26], size: [20, 34] }, { of: [10], n: [0, 1], d: [26, 34], size: [22, 27] }, { of: [5, 7, 11], n: [2, 4], d: [12, 30], size: [7, 12] }] },
-    { ground: [2], parts: [{ of: [3, 4], n: [1, 3], d: [2, 18], size: [30, 46] }, { of: [5], n: [1, 3], d: [8, 23], size: [10, 16] }, { of: [7], n: [1, 2], d: [6, 22], size: [5, 7] }] },
-    { ground: [2], parts: [{ of: [6], n: [1, 2], d: [2, 14], size: [26, 42] }, { of: [5], n: [2, 3], d: [12, 23], size: [10, 15] }] },
-    { parts: [{ of: [9], n: [2, 3], d: [12, 26], size: [15, 27] }, { of: [6], n: [1, 2], d: [20, 36], size: [20, 34] }] },
-    { ground: [0, 1], parts: [{ of: [5], n: [2, 4], d: [6, 28], size: [12, 20] }, { of: [6], n: [0, 1], d: [6, 20], size: [18, 28] }, { of: [7, 8], n: [2, 4], d: [10, 32], size: [6, 9] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 2], d: [4, 18], size: [44, 66] }, { of: [10], n: [0, 1], d: [27, 34], size: [20, 25] }, { of: [7, 8, 11], n: [1, 3], d: [16, 30], size: [7, 10] }] },
-    { ground: [2], parts: [{ of: [3, 4], n: [1, 1], d: [2, 10], size: [40, 58] }, { of: [5], n: [1, 2], d: [10, 22], size: [12, 18] }] },
+    // A grove of palms, the tallest in the middle.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [3, 5], d: [3, 21], size: [34, 62] }, { of: [5], n: [1, 2], d: [20, 27], size: [12, 17] }, { of: [7, 11], n: [1, 1], d: [27, 31], size: [6, 8] }] },
+    // Rocks with a palm or two behind them, and now and then a boat drawn up.
+    { ground: [0, 1], parts: [{ of: [6], n: [1, 2], d: [5, 20], size: [24, 46] }, { of: [3, 4], n: [1, 2], d: [12, 20], size: [42, 56] }, { of: [10], n: [0, 1], d: [28, 33], size: [22, 26] }] },
+    // A crag with palms on it.
+    { ground: [2], parts: [{ of: [3, 4], n: [2, 3], d: [2, 15], size: [34, 52] }, { of: [5], n: [1, 2], d: [14, 21], size: [11, 16] }] },
+    // A crag with a stack on it and bushes at its foot.
+    { ground: [2], parts: [{ of: [6], n: [1, 1], d: [2, 7], size: [36, 50] }, { of: [5], n: [2, 3], d: [12, 21], size: [10, 16] }] },
+    // Stacks of rock in the water.
+    { parts: [{ of: [9], n: [2, 3], d: [6, 24], size: [14, 30] }, { of: [6], n: [1, 1], d: [26, 32], size: [24, 36] }] },
+    // A dune under bushes.
+    { ground: [0, 1], parts: [{ of: [5], n: [2, 4], d: [5, 24], size: [12, 24] }, { of: [6], n: [1, 1], d: [15, 20], size: [18, 26] }] },
+    // Great: a wood of palms, rocks across from it, and a boat.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [6, 8], d: [5, 29], size: [24, 52] }, { of: [6], n: [2, 3], d: [15, 27], size: [16, 38] }, { of: [10], n: [1, 1], d: [29, 32], size: [15, 17] }, { of: [5], n: [2, 3], d: [21, 30], size: [8, 13] }] },
+    // Great: a crag with a wood on it.
+    { ground: [2], parts: [{ of: [3, 4], n: [4, 6], d: [3, 21], size: [26, 48] }, { of: [6], n: [1, 2], d: [13, 20], size: [15, 27] }, { of: [5], n: [2, 3], d: [14, 22], size: [8, 12] }] },
   ],
   places: [{ scenes: [0, 1, 2], own: 0 }, { scenes: [1, 0, 3, 2], own: 0 }, { scenes: [4, 3], own: 0.4 }, { scenes: [5, 1, 3], own: 0 }],
-  small: [6, 6, 7, 5, 4, 3],
+  grand: [6, 7, 6],
+  sea: true,
 };

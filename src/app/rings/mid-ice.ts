@@ -143,15 +143,25 @@ const ISLES: IsleSpec = {
     { prop: 0, tall: 92 / 50 }, { prop: 2, tall: 39 / 50 },
   ],
   scenes: [
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [3, 5], d: [3, 28], size: [26, 50] }, { of: [7, 8], n: [2, 3], d: [12, 31], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [5], n: [1, 1], d: [0, 8], size: [44, 66] }, { of: [5, 6], n: [1, 2], d: [17, 27], size: [18, 30] }, { of: [8, 7], n: [1, 3], d: [14, 31], size: [5, 8] }] },
-    { ground: [2], parts: [{ of: [3, 4], n: [2, 4], d: [3, 22], size: [20, 40] }, { of: [5], n: [0, 1], d: [6, 18], size: [18, 30] }, { of: [7], n: [1, 2], d: [8, 22], size: [5, 7] }] },
-    { ground: [2], parts: [{ of: [5], n: [1, 2], d: [3, 16], size: [30, 52] }, { of: [6], n: [0, 1], d: [12, 20], size: [18, 28] }] },
-    { parts: [{ of: [9], n: [2, 3], d: [14, 25], size: [19, 29] }, { of: [6], n: [1, 2], d: [26, 36], size: [24, 38] }, { of: [5], n: [0, 1], d: [30, 38], size: [22, 34] }] },
-    { parts: [{ of: [10], n: [1, 2], d: [6, 22], size: [20, 32] }, { of: [6, 5], n: [1, 2], d: [24, 36], size: [22, 36] }] },
-    { ground: [0, 1], parts: [{ of: [6], n: [1, 2], d: [4, 18], size: [36, 56] }, { of: [3, 4], n: [1, 2], d: [14, 28], size: [26, 42] }, { of: [7, 8], n: [1, 2], d: [16, 31], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 2], d: [3, 18], size: [44, 64] }, { of: [8, 7], n: [1, 2], d: [16, 30], size: [7, 10] }] },
+    // Firs in the snow, the tallest in the middle.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [3, 5], d: [3, 22], size: [28, 58] }, { of: [8], n: [1, 1], d: [24, 30], size: [6, 9] }] },
+    // A great crystal and its lesser ones.
+    { ground: [0, 1], parts: [{ of: [5], n: [2, 3], d: [2, 20], size: [20, 66] }, { of: [6], n: [1, 1], d: [18, 24], size: [18, 28] }] },
+    // A shelf of ice with firs on it.
+    { ground: [2], parts: [{ of: [3, 4], n: [2, 4], d: [3, 19], size: [24, 44] }, { of: [5], n: [0, 1], d: [14, 20], size: [18, 26] }] },
+    // A shelf of ice with crystals on it.
+    { ground: [2], parts: [{ of: [5], n: [1, 3], d: [2, 17], size: [20, 54] }] },
+    // A mountain with its shoulder.
+    { parts: [{ of: [9], n: [2, 3], d: [8, 26], size: [17, 32] }, { of: [6], n: [1, 1], d: [28, 34], size: [24, 34] }] },
+    // A berg with a crag by it.
+    { parts: [{ of: [10], n: [1, 2], d: [4, 22], size: [20, 34] }, { of: [6], n: [1, 1], d: [26, 33], size: [22, 32] }] },
+    // A crag with firs at its side.
+    { ground: [0, 1], parts: [{ of: [6], n: [1, 2], d: [3, 18], size: [28, 58] }, { of: [3, 4], n: [2, 3], d: [15, 26], size: [26, 42] }] },
+    // Great: a shelf with crystals on a snowfield, firs across from it.
+    { ground: [0, 1], upper: { size: 54, d: 13, scene: { ground: [2], parts: [{ of: [5], n: [2, 4], d: [2, 18], size: [30, 86] }] } }, parts: [{ of: [3, 4], n: [4, 6], d: [8, 28], size: [20, 42] }, { of: [6], n: [1, 2], d: [20, 27], size: [16, 26] }] },
+    // Great: a wood of firs round a crag.
+    { ground: [0, 1], parts: [{ of: [6], n: [1, 2], d: [4, 17], size: [30, 58] }, { of: [3, 4], n: [5, 7], d: [11, 30], size: [22, 44] }, { of: [8], n: [1, 2], d: [24, 31], size: [6, 9] }] },
   ],
   places: [{ scenes: [4, 6], own: 0.55 }, { scenes: [4, 0, 6], own: 0.5 }, { scenes: [5, 2, 3], own: 0.3 }, { scenes: [1, 0, 3, 2], own: 0.15 }],
-  small: [7, 7, 1, 3, 6, 2],
+  grand: [7, 8], low: 'shore',
 };
