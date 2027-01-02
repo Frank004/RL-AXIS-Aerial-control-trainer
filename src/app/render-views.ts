@@ -61,7 +61,7 @@ export function buildViews(): View[] {
   if (S.screen === 'menu' || S.screen === 'loading' || S.screen === 'summary') {
     views.push({ el: null, cam: 'menu', shiftX: sideways() ? 0.2 : 0, shiftY: upright() ? 0.3 : 0, before: () => sceneState({ player: stateQuat(S.showcase.state), ghost: { q: S.showcase.target, pos: [-4.8, 0, 0] } }) });
   } else if (S.screen === 'rings' && S.rings.running) {
-    const f = S.rings.frame(S.spin, S.lastDt, S.scene.lowDetail);
+    const f = S.rings.frame(S.spin, S.lastDt, S.scene.lowDetail, S.scene.realisticOn);
     if (f?.building) S.scene.excuseFrame();
     if (f) views.push({
       el: null,

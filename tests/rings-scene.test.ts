@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { RL_CAM_DEFAULT, RingsWorld } from '../src/app/rings/rings-scene.ts';
-import { LANDSCAPE } from '../src/app/rings/rings-themes.ts';
+import { LANDSCAPE, LOW } from '../src/app/rings/rings-themes.ts';
 import { FLOOR_SHADOW } from '../src/app/rings/gauntlet-forms.ts';
 import { HORIZON } from '../src/app/rings/rings-backdrop.ts';
 import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
@@ -410,6 +410,44 @@ describe('RingsWorld on the Endless route', () => {
       expect(m.transparent && !m.depthWrite && m.depthTest).toBe(true);
       expect(s.geometry.getAttribute('position').getY(0)).toBeGreaterThan(grids[0].position.y);
     }
+    world.dispose();
+  });
+
+  it('has the world cast and take shadows only under the realistic picture, and gives the flags back after it', () => {
+    const course = getEndlessCourse('forest');
+    const sim = new RingsSim({ mapId: 'forest', mode: 'normal', route: 'endless', course, flightModel: carried });
+    const { scene, world } = makeWorld();
+    frame(world, sim, course[0].spawnPos);
+    const flags = (): string[] => {
+      const out: string[] = [];
+      scene.traverse((o) => { if (o instanceof THREE.Mesh) out.push(`${o.castShadow ? 'c' : '-'}${o.receiveShadow ? 'r' : '-'}`); });
+      return out;
+    };
+    const plain = flags();
+    // As it has always been: nothing of the world is drawn into the shadow map, and only the decks look it up.
+    expect(plain.some((f) => f[0] === 'c')).toBe(false);
+    expect(plain.filter((f) => f === '-r').length).toBeGreaterThan(0);
+
+    world.setRealistic(true);
+    const lit = (o: THREE.Mesh): boolean => {
+      const m: THREE.Material = Array.isArray(o.material) ? o.material[0] : o.material;
+      return (m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) && !m.transparent && m.depthWrite;
+    };
+    let solid = 0, casting = 0, low = 0;
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!lit(o)) { expect(o.castShadow || o.receiveShadow).toBe(false); return; } // signals, glows and see-through things stay out
+      solid++;
+      expect(o.receiveShadow).toBe(true);
+      if (o.castShadow) casting++;
+      if (o.userData[LOW] === true) { low++; expect(o.castShadow).toBe(false); } // the clutter on the floor is too low to be worth the pass
+    });
+    expect(solid).toBeGreaterThan(10);
+    expect(low).toBeGreaterThan(0);
+    expect(casting).toBe(solid - 1 - low); // all but the clutter and the floor, which lies under everything
+
+    world.setRealistic(false);
+    expect(flags()).toEqual(plain);
     world.dispose();
   });
 

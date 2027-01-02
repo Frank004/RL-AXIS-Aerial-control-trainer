@@ -66,6 +66,7 @@ export interface RingsWorldLike {
   setLowDetail(low: boolean): void;
   /** Shows or hides the far landscape (the player's setting). */
   setLandscape(on: boolean): void;
+  setRealistic(on: boolean): void;
   sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings, look?: { x: number; y: number }): RingsFrame;
   dispose(): void;
 }
@@ -109,8 +110,8 @@ export interface RingsRuntime {
   /** Put the car back on the current level's platform. */
   reset(): void;
   toggleCamera(): void;
-  /** Car and camera for this frame. `lowDetail` drops the decorative clutter. Null with no run. */
-  frame(timeSec: number, dtSec: number, lowDetail: boolean): RingsFrame | null;
+  /** Car and camera for this frame. `lowDetail` drops the decorative clutter; `realistic` says the frame is drawn with the world's shadows. Null with no run. */
+  frame(timeSec: number, dtSec: number, lowDetail: boolean, realistic?: boolean): RingsFrame | null;
   /** The boost flame is on. */
   boosting(): boolean;
   /** Whether to show the supersonic streaks off the rear wheels: supersonic with the wheels on something. */
@@ -286,11 +287,12 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     reset() { ctx?.sim.triggerReset('manual'); },
     toggleCamera() { toggleCamera(); refreshHud(); },
 
-    frame(timeSec, dtSec, lowDetail) {
+    frame(timeSec, dtSec, lowDetail, realistic = false) {
       if (!ctx) return null;
       world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
       const p = store.prefs;
       world.setLandscape(p.landscape);
+      world.setRealistic(realistic);
       return world.sync(ctx.sim, ctx.alpha, cameraNow(), timeSec, dtSec, {
         fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness,
         swivel: p.camSwivel, transition: p.camTransition, invertSwivel: p.camInvertSwivel,

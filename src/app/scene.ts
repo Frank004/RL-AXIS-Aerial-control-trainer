@@ -1,4 +1,4 @@
-import { DynamicResolution, LowDetail } from './dynres.ts';
+import { DynamicResolution, HeavyLook, LowDetail } from './dynres.ts';
 import { diagAsked, diagNote, diagReadout } from './diag.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -9,6 +9,7 @@ import { CAR_KINDS, type CarKind } from './cars.ts';
 import { FLIGHT } from '../core/rings/constants.ts';
 import { installGrade, setGrade } from './grade.ts';
 import { ROOM_LIGHT, type LightRig } from './light-rig.ts';
+import type { RealisticPass } from './realistic.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
 import { BOOST_TRAIL, LAND_DUST, Puffs, TYRE_SMOKE } from './puffs.ts';
@@ -27,6 +28,23 @@ const KEY_DIR = new THREE.Vector3(4, 9, -6).normalize();
 const KEY_DISTANCE = 20;
 /** Half the side of the area the shadow map covers: the car in any pose. What the car shades lies inside it too, however far below. */
 const SHADOW_HALF = 2.9;
+/**
+ * The shadow of the realistic picture: the map covers the world round the car, and whatever is solid in it is drawn
+ * into it. `half` is half the side of that square (u), `lead` how far ahead of the car along the view its middle lies,
+ * as a share of `half`: more of it falls where the camera looks, and its far edge, where shadows begin with no fade, is
+ * some 320 u ahead, where a tree's shadow is a sliver a pixel or two tall. At 11 cm to a point of the map, `radius` blurs the
+ * edge about as much as the small map does the car's.
+ */
+const WORLD_SHADOW = { half: 220, size: 4096, lead: 0.45, distance: 320, near: 1, far: 760, radius: 1.3, bias: -0.00005, normalBias: 0.16 };
+/**
+ * How much stronger the sun and weaker the sky's light are with the world's shadows, so that shade reads as shade.
+ * The two are balanced on level ground in the sun, which stays as bright as it was: a pale floor does not burn out.
+ */
+const SUNLIT = { key: 1.1, fill: 0.85 };
+const CAR_SHADOW = { size: 512, near: 8, far: 70, radius: 7, bias: -0.0004, normalBias: 0.03 };
+/** The shadow map's own right and up, across the light: its points are laid along them. */
+const KEY_RIGHT = new THREE.Vector3(0, 1, 0).cross(KEY_DIR).normalize();
+const KEY_UP = KEY_DIR.clone().cross(KEY_RIGHT);
 /** Layer of the shapes only the shadow pass draws. */
 const SHADOW_LAYER = 1;
 /** How far behind the car's middle the boost's trail starts: the end of the flame. */
@@ -198,6 +216,7 @@ export class Scene3D {
   private themeKey = 'default';
   private dynRes = new DynamicResolution();
   private detail = new LowDetail();
+  private budget = new HeavyLook();
   private lastRenderAt = 0;
   /** WebGL runs on the processor: the lighter drawing from the first frame, since it always ends there. */
   private software = false;
@@ -206,6 +225,10 @@ export class Scene3D {
   motion = true;
   /** Off (Settings): the lighter drawing a struggling machine falls back to on its own. */
   effects = true;
+  /** On (Settings): the Rings drive is drawn with the effects of realistic.ts over it. Never in the lighter drawing. */
+  realistic = false;
+  private post: RealisticPass | null = null;
+  private postAsked = false;
   private fly: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; start: number; dur: number; intro: boolean } | null = null;
 
   private envTarget: THREE.WebGLRenderTarget;
@@ -246,13 +269,13 @@ export class Scene3D {
     const key = this.key;
     key.position.copy(KEY_DIR).multiplyScalar(KEY_DISTANCE);
     key.castShadow = false; // render() turns it on: until then no shader carries the shadow code
-    key.shadow.mapSize.set(512, 512);
-    key.shadow.radius = 7;
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.03;
+    key.shadow.mapSize.set(CAR_SHADOW.size, CAR_SHADOW.size);
+    key.shadow.radius = CAR_SHADOW.radius;
+    key.shadow.bias = CAR_SHADOW.bias;
+    key.shadow.normalBias = CAR_SHADOW.normalBias;
     const sc = key.shadow.camera;
     sc.left = sc.bottom = -SHADOW_HALF; sc.right = sc.top = SHADOW_HALF;
-    sc.near = 8; sc.far = 70;
+    sc.near = CAR_SHADOW.near; sc.far = CAR_SHADOW.far;
     sc.layers.set(SHADOW_LAYER);
     this.scene.add(key, key.target);
     this.rim.position.set(-6, 2, 8);
@@ -973,10 +996,12 @@ export class Scene3D {
    */
   setLight(l: LightRig) {
     this.key.color.setHex(l.key);
-    this.key.intensity = l.keyPower;
+    // With the world's shadows the sun is stronger and the light of the sky weaker: what is in the shade reads as shaded.
+    this.lightNow = l;
+    this.key.intensity = l.keyPower * (this.wideShadow ? SUNLIT.key : 1);
     this.fill.color.setHex(l.sky);
     this.fill.groundColor.setHex(l.ground);
-    this.fill.intensity = l.fillPower;
+    this.fill.intensity = l.fillPower * (this.wideShadow ? SUNLIT.fill : 1);
     this.rim.color.setHex(l.rim);
     this.rim.intensity = l.rimPower;
     setGrade(this.renderer, l);
@@ -1045,6 +1070,47 @@ export class Scene3D {
     if (!on) s.matrix.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1);
   }
 
+  private wideShadow = false;
+  /** Whether the last frame was drawn as the realistic picture: the setting is on and nothing stood in its way. The Rings world has its meshes cast and take shadows by it. */
+  get realisticOn(): boolean {
+    return this.wideShadow;
+  }
+  private lightNow: LightRig = ROOM_LIGHT;
+  private readonly vAhead = new THREE.Vector3();
+  /**
+   * The shadow map for the car alone (as ever) or for the world round it (the realistic picture). Only numbers and
+   * the size of the map change: no shader is compiled. three.js makes the map again at its new size on the next frame.
+   */
+  private setShadowReach(wide: boolean) {
+    if (wide === this.wideShadow) return;
+    this.wideShadow = wide;
+    const s = this.key.shadow, c = s.camera, to = wide ? WORLD_SHADOW : CAR_SHADOW;
+    const half = wide ? WORLD_SHADOW.half : SHADOW_HALF;
+    c.left = c.bottom = -half; c.right = c.top = half;
+    c.near = to.near; c.far = to.far;
+    c.updateProjectionMatrix();
+    // The world's own meshes are on the first layer: they are drawn into the map only while they cast.
+    if (wide) c.layers.enable(0); else c.layers.set(SHADOW_LAYER);
+    s.mapSize.set(to.size, to.size);
+    s.radius = to.radius; s.bias = to.bias; s.normalBias = to.normalBias;
+    this.setLight(this.lightNow);
+  }
+
+  /**
+   * Stand the wide shadow map over the world ahead of the car, as `cam` looks. It moves by whole points of the map,
+   * along the map's own right and up, so a shadow's edge does not crawl while the car moves.
+   */
+  private aimWorldShadow(cam: THREE.Camera) {
+    const ahead = cam.getWorldDirection(this.vAhead);
+    ahead.y = 0;
+    if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, 1);
+    const at = ahead.normalize().multiplyScalar(WORLD_SHADOW.half * WORLD_SHADOW.lead).add(this.player.position);
+    const step = (2 * WORLD_SHADOW.half) / WORLD_SHADOW.size;
+    const x = Math.round(at.dot(KEY_RIGHT) / step) * step, y = Math.round(at.dot(KEY_UP) / step) * step, z = at.dot(KEY_DIR);
+    this.key.target.position.set(0, 0, 0).addScaledVector(KEY_RIGHT, x).addScaledVector(KEY_UP, y).addScaledVector(KEY_DIR, z);
+    this.key.position.copy(this.key.target.position).addScaledVector(KEY_DIR, WORLD_SHADOW.distance);
+  }
+
   /**
    * The frame about to be drawn was held up by work that is not drawing (a level being made): it is left out of the
    * count that sets the resolution. Fewer pixels would not have made it any shorter.
@@ -1067,6 +1133,13 @@ export class Scene3D {
     this.detail.update(this.dynRes.scale, views.every((v) => v.cam === 'menu'));
     this.diag?.frame(now, now - this.lastRenderAt, this.dynRes.scale, this.lowDetail, building);
     this.lastRenderAt = now;
+    // The realistic picture is for a frame that is the Rings drive and nothing else: a small preview drawn in the same
+    // frame (the car picker, opened from the pause) is lit by the room's light and must look as it always has.
+    const drive = views.length > 0 && views.every((v) => !v.el && v.cam === 'rings');
+    this.budget.update(this.dynRes.scale, this.wideShadow, views.every((v) => v.cam === 'menu'));
+    this.setShadowReach(this.realistic && !this.lowDetail && !this.budget.shed && drive);
+    // The setting was turned off: its buffers, as large as the screen and several times over, are given back.
+    if (!this.realistic && this.post) { this.post.dispose(); this.post = null; this.postAsked = false; }
     this.setShadow(!this.lowDetail);
     if (this.key.shadow.autoUpdate) this.ensureCaster();
     this.updateFx();
@@ -1115,8 +1188,19 @@ export class Scene3D {
         : Math.min(1, Math.max(0.5, cam.aspect / 1.5)); // keep the horizontal framing on narrow screens
       if (v.shiftX || v.shiftY) cam.setViewOffset(w, h, -Math.round((v.shiftX ?? 0) * w), -Math.round((v.shiftY ?? 0) * h), w, h); else if (cam.view?.enabled) cam.clearViewOffset();
       cam.updateProjectionMatrix();
-      r.render(this.scene, cam);
+      if (this.wideShadow) this.aimWorldShadow(cam);
+      const post = v.cam === 'rings' && this.wideShadow ? this.realisticPass() : null;
+      if (post) post.render(r, this.scene, cam); else r.render(this.scene, cam);
     }
+  }
+
+  /** The effects of the realistic picture, fetched the first time they are wanted: until they arrive the picture is the plain one. */
+  private realisticPass(): RealisticPass | null {
+    if (!this.postAsked) {
+      this.postAsked = true;
+      void import('./realistic.ts').then((m) => { if (!this.disposed) this.post = new m.RealisticPass(this.renderer); }, () => { this.postAsked = false; });
+    }
+    return this.post;
   }
 
   private disposed = false;
@@ -1148,6 +1232,8 @@ export class Scene3D {
     for (const m of mats) if (!keep(m)) m.dispose();
     for (const t of texs) if (!keep(t)) t.dispose();
     this.key.dispose(); // and with it the shadow map
+    this.post?.dispose();
+    this.post = null;
     this.envTarget.dispose(); // the reflections map: a render target, not freed by its texture alone
     this.scene.environment = null;
     this.scene.clear();

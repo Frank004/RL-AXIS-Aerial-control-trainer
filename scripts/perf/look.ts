@@ -10,6 +10,8 @@
 //
 //   LOOK_GL=gpu|swiftshader   graphics card (default) or WebGL on the processor
 //   LOOK_EFFECTS=off          the «Graphics effects» setting off (the lighter drawing)
+//   LOOK_REALISTIC=after      builds (by name, comma-separated) opened with the «Realistic picture» setting on
+//   LOOK_QUERY=after:kit=fine builds (by name) opened with more in the address, as `name:key=value&key=value`
 //   LOOK_SCENES=menu,beach    which scenes (default: menu and every Rings map); `gauntlet@6` starts a map at a level
 //   LOOK_ROUNDS=3             rounds per scene and build
 //   LOOK_DRIVE=1              hold gas and boost while timing: the car leaves the pad, flies, falls and respawns, with its flame, trail and ring flashes
@@ -28,12 +30,15 @@ if (!builds.length || builds.some((b) => !b.name || !/^https?:/.test(b.url))) {
 }
 const gl = process.env.LOOK_GL === 'swiftshader' ? 'swiftshader' : 'gpu';
 const effects = process.env.LOOK_EFFECTS !== 'off';
+/** Builds named here (comma-separated) are opened with the «Realistic picture» setting on. */
+const realistic = new Set((process.env.LOOK_REALISTIC ?? '').split(',').filter(Boolean));
 const scenes = (process.env.LOOK_SCENES ?? SCENES.join(',')).split(',').filter((s) => SCENES.includes(s.split('@')[0]));
 const rounds = Number(process.env.LOOK_ROUNDS) || 3;
 const [width, height] = (process.env.LOOK_SIZE ?? '1280x800').split('x').map(Number);
 const dpr = Number(process.env.LOOK_DPR) || 1;
 const shots = process.env.LOOK_SHOTS ? path.resolve(process.env.LOOK_SHOTS) : null;
 const drive = !!process.env.LOOK_DRIVE;
+const query = new Map((process.env.LOOK_QUERY ?? '').split(',').filter(Boolean).map((q) => { const i = q.indexOf(':'); return [q.slice(0, i), q.slice(i + 1)] as const; }));
 const WARM = 40, FRAMES = 120;
 
 const GL_ARGS = gl === 'gpu'
@@ -42,13 +47,15 @@ const GL_ARGS = gl === 'gpu'
 
 interface Cost { ms: number; calls: number; triangles: number; renderer: string; programs: number }
 
-async function open(browser: Browser, url: string, scene: string, diag: boolean): Promise<Page> {
+async function open(browser: Browser, build: { name: string; url: string }, scene: string, diag: boolean): Promise<Page> {
+  const url = build.url;
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
   // A real controller on this machine must not press anything.
   await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, writable: true, value: () => [null, null, null, null] }); });
   const [map, level] = scene.split('@');
-  await page.addInitScript((prefs) => { localStorage.setItem('axis.prefs.v1', JSON.stringify(prefs)); }, { effects, ...(level ? { ringsStartLevel: Number(level) } : {}) });
-  await page.goto(url + (diag ? '/?diag=fixres' : '/'));
+  await page.addInitScript((prefs) => { localStorage.setItem('axis.prefs.v1', JSON.stringify(prefs)); }, { effects, realistic: realistic.has(build.name), ...(level ? { ringsStartLevel: Number(level) } : {}) });
+  const extra = query.get(build.name);
+  await page.goto(url + (diag ? '/?diag=fixres' : '/') + (extra ? (diag ? '&' : '?') + extra : ''));
   await page.locator('#menu').waitFor({ state: 'visible' });
   if (scene !== 'menu') {
     await page.locator('#menu [data-act="rings"]').click();
@@ -89,7 +96,7 @@ try {
   for (const scene of scenes) {
     rows[scene] = {};
     for (let r = 0; r < rounds; r++) for (const b of builds) {
-      const page = await open(browser, b.url, scene, true);
+      const page = await open(browser, b, scene, true);
       if (drive && scene !== 'menu') { await page.keyboard.down('KeyW'); await page.keyboard.down('KeyF'); }
       const c = await cost(page);
       await page.close();
@@ -100,7 +107,7 @@ try {
     }
     if (shots) for (const b of builds) {
       mkdirSync(shots, { recursive: true });
-      const page = await open(browser, b.url, scene, false);
+      const page = await open(browser, b, scene, false);
       await page.screenshot({ path: path.join(shots, `${scene.replace('@', '-')}-${b.name}.png`) });
       await page.close();
     }

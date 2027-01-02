@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DynamicResolution, LowDetail } from '../src/app/dynres.ts';
+import { DynamicResolution, HeavyLook, LowDetail } from '../src/app/dynres.ts';
 
 const run = (d: DynamicResolution, ms: number, seconds: number) => {
   for (let t = 0; t < seconds * 1000; t += ms) d.update(ms);
@@ -81,5 +81,28 @@ describe('low detail', () => {
     expect(d.low).toBe(false);
     d.update(0.7, false);
     expect(d.low).toBe(false);
+  });
+});
+
+describe('the realistic picture gives way before the resolution does', () => {
+  it('is shed at the first step down of the resolution while it is drawn, and not for a step taken without it', () => {
+    const h = new HeavyLook();
+    h.update(1, true, false);
+    expect(h.shed).toBe(false);
+    h.update(0.85, false, false); // the setting is off: the slow frames are not its doing
+    expect(h.shed).toBe(false);
+    h.update(0.85, true, false);
+    expect(h.shed).toBe(true);
+  });
+
+  it('stays shed for the rest of what is played, and is tried again from a menu', () => {
+    const h = new HeavyLook();
+    h.update(0.85, true, false);
+    for (const scale of [0.85, 1, 1]) {
+      h.update(scale, false, false);
+      expect(h.shed).toBe(true);
+    }
+    h.update(1, false, true);
+    expect(h.shed).toBe(false);
   });
 });

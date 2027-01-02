@@ -137,7 +137,7 @@ export function createLazyRings(scene: THREE.Scene, loader: RingsLoader, onChang
     update(dt, stick, controls) { return rt ? rt.update(dt, stick, controls) : null; },
     reset() { rt?.reset(); },
     toggleCamera() { rt?.toggleCamera(); },
-    frame(timeSec, dtSec, lowDetail) { return rt ? rt.frame(timeSec, dtSec, lowDetail) : null; },
+    frame(timeSec, dtSec, lowDetail, realistic) { return rt ? rt.frame(timeSec, dtSec, lowDetail, realistic) : null; },
     boosting() { return !!rt && rt.boosting(); },
     supersonic() { return !!rt && rt.supersonic(); },
     driving(): DriveAudioState | null { return rt ? rt.driving() : null; },
