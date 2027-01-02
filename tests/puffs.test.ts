@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOOST_TRAIL, LAND_DUST, Puffs, TYRE_SMOKE } from '../src/app/puffs.ts';
+import { BOOST_TRAIL, JUMP_FIRE, JUMP_SMOKE, LAND_DUST, Puffs, TYRE_SMOKE } from '../src/app/puffs.ts';
 
 const alive = (p: Puffs): number[] => {
   const a = p.points.geometry.getAttribute('aAlpha'), out: number[] = [];
@@ -123,5 +123,50 @@ describe('Puffs the car leaves behind', () => {
     trail.clear();
     expect(alive(trail).length).toBe(0);
     expect(trail.points.visible).toBe(false);
+  });
+
+  it('disperses jump thruster fire and smoke radially across any surface plane (flat pad or vertical wall)', () => {
+    const fire = new Puffs(JUMP_FIRE);
+    const smoke = new Puffs(JUMP_SMOKE);
+    expect((fire.points.material as THREE.ShaderMaterial).blending).toBe(THREE.AdditiveBlending);
+    expect((smoke.points.material as THREE.ShaderMaterial).blending).toBe(THREE.NormalBlending);
+    expect(JUMP_FIRE.rate).toBe(0);
+    expect(JUMP_SMOKE.rate).toBe(0);
+
+    // Flat horizontal pad (normal = +Y): puffs disperse radially in X and Z, staying low over Y = 0.
+    fire.burstRing(14, 1, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
+    fire.step(0.05, 0, [], 0);
+    const fireAlive = alive(fire);
+    expect(fireAlive).toHaveLength(14);
+    const posF = fire.points.geometry.getAttribute('position');
+    const xs = fireAlive.map((i) => posF.getX(i));
+    const zs = fireAlive.map((i) => posF.getZ(i));
+    expect(xs.some((x) => x > 0.3)).toBe(true);
+    expect(xs.some((x) => x < -0.3)).toBe(true);
+    expect(zs.some((z) => z > 0.3)).toBe(true);
+    expect(zs.some((z) => z < -0.3)).toBe(true);
+    for (const i of fireAlive) expect(posF.getY(i)).toBeLessThan(0.5);
+
+    // Vertical wall (normal = +X): smoke disperses radially in Y and Z along the wall plane.
+    smoke.burstRing(12, 1, new THREE.Vector3(10, 5, 0), new THREE.Vector3(1, 0, 0));
+    smoke.step(0.06, 0, [], 0);
+    const smokeAlive = alive(smoke);
+    expect(smokeAlive).toHaveLength(12);
+    const posS = smoke.points.geometry.getAttribute('position');
+    const wy = smokeAlive.map((i) => posS.getY(i) - 5);
+    const wz = smokeAlive.map((i) => posS.getZ(i));
+    expect(wy.some((y) => y > 0.25)).toBe(true);
+    expect(wy.some((y) => y < -0.25)).toBe(true);
+    expect(wz.some((z) => z > 0.25)).toBe(true);
+    expect(wz.some((z) => z < -0.25)).toBe(true);
+    for (const i of smokeAlive) expect(posS.getX(i)).toBeGreaterThan(10);
+
+    // Both vanish cleanly within ~0.65 s.
+    for (let i = 0; i < 40; i++) {
+      fire.step(1 / 60, 0, [], 0);
+      smoke.step(1 / 60, 0, [], 0);
+    }
+    expect(alive(fire)).toHaveLength(0);
+    expect(alive(smoke)).toHaveLength(0);
   });
 });

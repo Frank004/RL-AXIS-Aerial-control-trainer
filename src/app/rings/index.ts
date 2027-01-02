@@ -17,7 +17,7 @@ import { applyDeadzone, type Effective } from '../../core/input.ts';
 import { ringCamOn } from '../../core/rings/camera.ts';
 import { RESET_CONFIRM_SEC, ResetConfirm } from '../../core/rings/reset-confirm.ts';
 import { qRotate, type Quat, type Vec3 } from '../../core/math.ts';
-import type { CarSoundAction, DriveAudioState } from '../audio.ts';
+import { touchdownIntensity, type CarSoundAction, type DriveAudioState } from '../audio.ts';
 import type { LightRig } from '../light-rig.ts';
 import type { SuspensionView, WheelState } from '../scene.ts';
 import { controller } from '../controller.ts';
@@ -77,7 +77,7 @@ export interface RingsRuntimeParts {
   makeSim?: (cfg: RingsConfig) => RingsSim;
   makeWorld?: (scene: THREE.Scene) => RingsWorldLike;
   onRingHit?: (impactSpeed: number) => void;
-  onCarAction?: (action: CarSoundAction) => void;
+  onCarAction?: (action: CarSoundAction, intensity?: number) => void;
   /** The car came down hard enough on a deck to raise dust, at a strength in (0, 1]. */
   onLanding?: (strength: number) => void;
 }
@@ -255,13 +255,21 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
         if (ev.type === 'ring_hit') {
           parts.onRingHit?.(ev.impactSpeed);
         } else if (ev.type === 'jump_action') {
-          parts.onCarAction?.(ev.action);
           const s = run.sim.state;
+          const up = qRotate([s.rot[0], s.rot[1], s.rot[2], s.rot[3]], [0, 1, 0]);
+          // Into the deck, not straight down: a car coming along a ramp falls without hitting it.
+          const into = -(run.fall[0] * up[0] + run.fall[1] * up[1] + run.fall[2] * up[2]);
+          if (ev.action === 'land' || ev.action === 'screech') {
+            const fallUps = ev.action === 'land' ? Math.max(s.landImpactSpeed, into) : s.touchImpactSpeed;
+            const v = ev.action === 'land' && s.landSeq > 0 ? s.vel : run.fall;
+            const speedSq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+            const tangSpeed = ev.action === 'land' && s.landSeq > 0 ? Math.sqrt(speedSq) : Math.sqrt(Math.max(0, speedSq - fallUps * fallUps));
+            parts.onCarAction?.(ev.action, touchdownIntensity(fallUps, tangSpeed));
+          } else {
+            parts.onCarAction?.(ev.action);
+          }
           // A landing that clears a level can put the car on the next one at once: that state has landed nowhere.
           if (ev.action === 'land' && s.landSeq > 0) {
-            const up = qRotate([s.rot[0], s.rot[1], s.rot[2], s.rot[3]], [0, 1, 0]);
-            // Into the deck, not straight down: a car coming along a ramp falls without hitting it.
-            const into = -(run.fall[0] * up[0] + run.fall[1] * up[1] + run.fall[2] * up[2]);
             const strength = landingDustStrength(Math.max(s.landImpactSpeed, into), up[1]);
             if (strength > 0) parts.onLanding?.(strength);
           }

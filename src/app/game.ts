@@ -123,7 +123,11 @@ export function createApp(parts: AppParts = {}): App {
         renderOverlay();
       }, {
         onRingHit: (speed) => audio.playRingHit(speed),
-        onCarAction: (action) => audio.playCarAction(action),
+        onCarAction: (action, intensity) => {
+          audio.playCarAction(action, intensity);
+          if (action === 'jump') scene.jumpThrust(true);
+          else if (action === 'double_jump') scene.jumpThrust(false);
+        },
         onLanding: (strength) => scene.landDust(strength),
       });
       initState(run, scene, rings, audio);

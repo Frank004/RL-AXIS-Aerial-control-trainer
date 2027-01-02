@@ -11,7 +11,14 @@
  * Original synthesis inspired by Rocket League's tactile RC-car feel (no external audio assets needed).
  */
 
-export type CarSoundAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce';
+export type CarSoundAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce' | 'screech';
+
+export interface CarActionOptions {
+  /** Normalized impact/speed intensity in [0, 1] for touchdown cues (`land`, `screech`). Defaults to 1. */
+  intensity?: number;
+  /** Whether `land` includes the rubber tyre chirp layer (suppressed if `screech` just played). Defaults to true. */
+  chirp?: boolean;
+}
 
 export interface DriveAudioState {
   active: boolean;
@@ -138,6 +145,39 @@ export const SYNTH_CONFIG = {
     slapHoldSec: 0.012,
     slapGain: 0.35,
   },
+  /** Shared crisp rubber tyre chirp ("toque de goma chillada") when wheels hit with weight and speed. */
+  tireChirp: {
+    lowStartHz: 1180,
+    lowEndHz: 1520,
+    lowQ: 7.5,
+    lowDurSec: 0.105,
+    lowHoldSec: 0.022,
+    lowGain: 0.88,
+    highStartHz: 2600,
+    highEndHz: 2020,
+    highQ: 10,
+    highDurSec: 0.088,
+    highHoldSec: 0.016,
+    highGain: 0.62,
+    minGainScale: 0.35,
+    minPitchScale: 0.92,
+    pitchSpan: 0.14,
+  },
+  /** 1-2 wheel touchdown: weighted rubber tire drop thump + crisp rubber chirp. */
+  screech: {
+    thumpStartHz: 148,
+    thumpEndHz: 54,
+    thumpDurSec: 0.125,
+    thumpHoldSec: 0.022,
+    thumpGain: 0.42,
+    slapStartHz: 265,
+    slapEndHz: 92,
+    slapDurSec: 0.085,
+    slapHoldSec: 0.014,
+    slapGain: 0.28,
+  },
+  /** Minimum gain scale for weighted landing/touchdown thumps at low drop speeds. */
+  touchdownMinWeightScale: 0.55,
   drive: {
     baseFreqHz: 58,
     speedFreqSpanHz: 108,
@@ -339,8 +379,23 @@ function playNoiseBurst(
   src.stop(t0 + durSec + 0.015);
 }
 
-/** Synthesize a single car mechanical cue (`jump`, `double_jump`, `flip`, `land`, or `bounce`). */
-export function playCarAction(ctx: AudioContext, out: AudioNode, noiseBuf: AudioBuffer | null, action: CarSoundAction): void {
+/** Short, taut dual-band rubber tyre chirp shared by 1-2 wheel (`screech`) and 3-4 wheel (`land`) touchdowns. */
+function playTireChirp(ctx: AudioContext, out: AudioNode, noiseBuf: AudioBuffer | null, intensity: number): void {
+  const c = SYNTH_CONFIG.tireChirp;
+  const gainScale = c.minGainScale + (1 - c.minGainScale) * intensity;
+  const pitch = c.minPitchScale + c.pitchSpan * intensity;
+  playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.lowStartHz * pitch, c.lowEndHz * pitch, c.lowEndHz * pitch, c.lowQ, c.lowDurSec, c.lowGain * gainScale, c.lowHoldSec);
+  playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.highStartHz * pitch, c.highEndHz * pitch, c.highEndHz * pitch, c.highQ, c.highDurSec, c.highGain * gainScale, c.highHoldSec);
+}
+
+/** Synthesize a single car mechanical cue (`jump`, `double_jump`, `flip`, `land`, `bounce`, or `screech`). */
+export function playCarAction(
+  ctx: AudioContext,
+  out: AudioNode,
+  noiseBuf: AudioBuffer | null,
+  action: CarSoundAction,
+  options: CarActionOptions = {},
+): void {
   if (action === 'jump') {
     const c = SYNTH_CONFIG.jump;
     playSweep(ctx, out, 'triangle', c.sweepStartHz, c.sweepEndHz, c.sweepDurSec, c.sweepGain, c.sweepHoldSec);
@@ -369,11 +424,21 @@ export function playCarAction(ctx: AudioContext, out: AudioNode, noiseBuf: Audio
     playNoiseBurst(ctx, out, noiseBuf, 'bandpass', c.slapHz, c.slapHz, c.slapHz, c.slapQ, c.slapDurSec, c.slapGain, c.slapHoldSec);
     return;
   }
+  const level = clamp01(options.intensity ?? 1);
+  const weight = SYNTH_CONFIG.touchdownMinWeightScale + (1 - SYNTH_CONFIG.touchdownMinWeightScale) * level;
+  if (action === 'screech') {
+    const c = SYNTH_CONFIG.screech;
+    playSweep(ctx, out, 'sine', c.thumpStartHz, c.thumpEndHz, c.thumpDurSec, c.thumpGain * weight, c.thumpHoldSec);
+    playSweep(ctx, out, 'triangle', c.slapStartHz, c.slapEndHz, c.slapDurSec, c.slapGain * weight, c.slapHoldSec);
+    playTireChirp(ctx, out, noiseBuf, level);
+    return;
+  }
   const c = SYNTH_CONFIG.land;
-  playSweep(ctx, out, 'sine', c.thudStartHz, c.thudEndHz, c.thudDurSec, c.thudGain, c.thudHoldSec);
-  playSweep(ctx, out, 'triangle', c.smackStartHz, c.smackEndHz, c.smackDurSec, c.smackGain, c.smackHoldSec);
-  playNoiseBurst(ctx, out, noiseBuf, 'lowpass', c.noiseStartHz, c.noiseStartHz, c.noiseEndHz, c.noiseQ, c.noiseDurSec, c.noiseGain, c.noiseHoldSec);
-  playSweep(ctx, out, 'sine', c.settleStartHz, c.settleEndHz, c.settleDurSec, c.settleGain, c.settleHoldSec, c.settleDelaySec);
+  playSweep(ctx, out, 'sine', c.thudStartHz, c.thudEndHz, c.thudDurSec, c.thudGain * weight, c.thudHoldSec);
+  playSweep(ctx, out, 'triangle', c.smackStartHz, c.smackEndHz, c.smackDurSec, c.smackGain * weight, c.smackHoldSec);
+  playNoiseBurst(ctx, out, noiseBuf, 'lowpass', c.noiseStartHz, c.noiseStartHz, c.noiseEndHz, c.noiseQ, c.noiseDurSec, c.noiseGain * weight, c.noiseHoldSec);
+  playSweep(ctx, out, 'sine', c.settleStartHz, c.settleEndHz, c.settleDurSec, c.settleGain * weight, c.settleHoldSec, c.settleDelaySec);
+  if (options.chirp !== false) playTireChirp(ctx, out, noiseBuf, level);
 }
 
 interface ActiveDriveGraph {

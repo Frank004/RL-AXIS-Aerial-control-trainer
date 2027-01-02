@@ -12,7 +12,7 @@ import { ROOM_LIGHT, type LightRig } from './light-rig.ts';
 import type { RealisticPass } from './realistic.ts';
 import { installPerfProbe } from './perf-probe.ts';
 import { roughnessMap } from './surface-maps.ts';
-import { BOOST_TRAIL, LAND_DUST, Puffs, TYRE_SMOKE } from './puffs.ts';
+import { BOOST_TRAIL, JUMP_FIRE, JUMP_SMOKE, LAND_DUST, Puffs, TYRE_SMOKE } from './puffs.ts';
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
@@ -51,6 +51,8 @@ const SHADOW_LAYER = 1;
 const TRAIL_BACK = 2;
 /** Puffs in the dust of a landing: from the faintest one to the hardest. */
 const DUST_PUFFS = [12, 32] as const;
+/** Subtle under-car jump thruster jet duration and radial surface fire/smoke puff counts. */
+const JUMP_THRUST = { durSec: 0.16, firePuffs: 14, smokePuffs: 12 } as const;
 /** Grid the shadow's stand-in car is snapped to: finer than the blur. */
 const SHADOW_CELL = 0.09;
 /** Names browsers give a WebGL that draws on the processor, with no graphics card behind it. */
@@ -163,6 +165,7 @@ export class Scene3D {
   private readonly qBack = new THREE.Quaternion();
   private sprung = false;
   private readonly flameBase = new THREE.Vector3();
+  private readonly jumpFlameBase = new THREE.Vector3();
   private readonly qPitch = new THREE.Quaternion();
   private readonly vPivot = new THREE.Vector3();
   private wheelRoll = 0;
@@ -178,6 +181,13 @@ export class Scene3D {
   private dust = new Puffs(LAND_DUST);
   private dustDue = 0;
   private dustAt = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** Subtle radial fire wash and smoke dispersing along the surface when jumping off it. */
+  private jumpFire = new Puffs(JUMP_FIRE);
+  private jumpSmoke = new Puffs(JUMP_SMOKE);
+  private jumpAt = new THREE.Vector3();
+  private jumpBurstDue = false;
+  private jumpFlameT = 0;
+  private jumpFlameMats: { mat: THREE.Material; baseOpacity: number }[] = [];
   private readonly qSteer = new THREE.Quaternion();
   private readonly qRoll = new THREE.Quaternion();
   private readonly vUp = new THREE.Vector3();
@@ -199,6 +209,8 @@ export class Scene3D {
   private car: CarKind = 'rally';
   /** Boost flame: two cones out of the back of the player's car, shown only while the boost fires. */
   private flame = new THREE.Group();
+  /** Subtle downward thruster jet under the belly of the player's car, shown briefly on jump. */
+  private jumpFlame = new THREE.Group();
   /** Supersonic streaks: two pale trails off the rear wheels, shown only at supersonic speed. */
   private sonic = new THREE.Group();
   /** Ball that comes in with the ghost, and the copy that flies off after contact. */
@@ -304,7 +316,23 @@ export class Scene3D {
     this.flame.add(glow);
     this.flame.visible = false;
     this.player.add(this.flame);
-    for (const o of [this.flame, this.smoke.points, this.trail.points, this.dust.points]) o.userData.warm = true;
+    for (const [r, len, color, op] of [[0.3, 0.92, 0xff7d1e, 0.58], [0.15, 0.58, 0xfff1ba, 0.85]] as const) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending });
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, len, 16), mat);
+      cone.rotation.x = Math.PI; // apex points -Y, straight down out of the car's belly
+      cone.position.y = -len / 2;
+      this.jumpFlame.add(cone);
+      this.jumpFlameMats.push({ mat, baseOpacity: op });
+    }
+    const jGlowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xff9a38, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
+    const jGlow = new THREE.Sprite(jGlowMat);
+    jGlow.scale.set(1.35, 0.9, 1);
+    jGlow.position.y = -0.18;
+    this.jumpFlame.add(jGlow);
+    this.jumpFlameMats.push({ mat: jGlowMat, baseOpacity: 0.72 });
+    this.jumpFlame.visible = false;
+    this.player.add(this.jumpFlame);
+    for (const o of [this.flame, this.jumpFlame, this.smoke.points, this.trail.points, this.dust.points, this.jumpFire.points, this.jumpSmoke.points]) o.userData.warm = true;
     for (const side of [-1, 1]) {
       const streak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 6.5, 8), new THREE.MeshBasicMaterial({ color: 0xd8f2ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
       streak.rotation.x = -Math.PI / 2; // apex points -Z, out of the back
@@ -316,7 +344,7 @@ export class Scene3D {
     const ballBody = this.ball.children[0];
     ballBody.castShadow = true;
     ballBody.layers.enable(SHADOW_LAYER);
-    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points, this.trail.points, this.dust.points);
+    this.scene.add(this.player, this.ghost, this.ball, this.ballOut, this.smoke.points, this.trail.points, this.dust.points, this.jumpFire.points, this.jumpSmoke.points);
     const zb = new THREE.BoxGeometry(2, 2, 2);
     const zm = new THREE.Mesh(zb, this.zoneFill);
     zm.renderOrder = 4;
@@ -549,7 +577,12 @@ export class Scene3D {
         this.smoke.clear();
         this.trail.clear();
         this.dust.clear();
+        this.jumpFire.clear();
+        this.jumpSmoke.clear();
       }
+      this.jumpFlame.visible = false;
+      this.jumpFlameT = 0;
+      this.jumpBurstDue = false;
       this.wheelRoll = this.wheelRollRate = this.smokeAmount = this.smokeDt = this.dustDue = 0;
       return;
     }
@@ -572,6 +605,12 @@ export class Scene3D {
   /** Raise the dust of a landing, at a strength in (0, 1]: it goes out from under the wheels with the next frame drawn. */
   landDust(strength: number) { this.dustDue = Math.max(this.dustDue, strength); }
 
+  /** Fire the subtle under-car jump thruster jet, and when jumping from a surface disperse radial fire & smoke across it. */
+  jumpThrust(onSurface = true) {
+    this.jumpFlameT = JUMP_THRUST.durSec;
+    if (onSurface) this.jumpBurstDue = true;
+  }
+
   /**
    * Pose the player's car on its suspension: the body leans and dips, the wheels stay with the
    * ground or hang. Null puts the model back as it was built. With reduced motion there is no lean.
@@ -588,6 +627,8 @@ export class Scene3D {
       }
       this.flame.position.copy(this.flameBase);
       this.flame.quaternion.identity();
+      this.jumpFlame.position.copy(this.jumpFlameBase);
+      this.jumpFlame.quaternion.identity();
       this.sonic.position.copy(this.flame.position);
       this.sonic.quaternion.identity();
       return;
@@ -610,12 +651,18 @@ export class Scene3D {
       this.flame.quaternion.copy(chassis.quaternion);
       this.flame.position.copy(this.flameBase).applyQuaternion(chassis.quaternion);
       this.flame.position.y += heave;
+      this.jumpFlame.quaternion.copy(chassis.quaternion);
+      this.jumpFlame.position.copy(this.jumpFlameBase).applyQuaternion(chassis.quaternion);
+      this.jumpFlame.position.y += heave;
       this.sonic.position.copy(this.flame.position);
       this.sonic.quaternion.copy(this.flame.quaternion);
     }
-    // The wheels take the whole lift: they stay on the ground whether or not the body has stopped.
+    // Each wheel moves independently within its suspension travel: compressing upward when `droop < 0`
+    // and extending downward when `droop > 0`.
     const rest = this.restDrop[this.car] ?? 0;
-    for (const p of this.wheelParts[this.car] ?? []) p.node.position.y = p.baseY + Math.max(-p.hang, -rest - s.droop[p.wheel]) + s.lift;
+    for (const p of this.wheelParts[this.car] ?? []) {
+      p.node.position.y = p.baseY + Math.min(p.hang, Math.max(-p.hang, -rest - s.droop[p.wheel])) + s.lift;
+    }
     this.poseLinks(this.car);
   }
 
@@ -638,9 +685,10 @@ export class Scene3D {
     const tyres = this.rearTyres[this.car] ?? [];
     // A landing raises its dust on the first frame in which time passes: a pause holds it back.
     const thud = this.smokeDt > 0 ? this.dustDue : 0, dusty = thud > 0 && this.player.visible && !this.lowDetail;
-    if ((this.smokeAmount > 0 && tyres.length) || dusty) {
+    const jumpBurst = this.smokeDt > 0 && this.jumpBurstDue && this.player.visible && !this.lowDetail;
+    if ((this.smokeAmount > 0 && tyres.length) || dusty || jumpBurst) {
       this.player.updateMatrixWorld(true);
-      this.vUp.set(0, 1, 0).applyQuaternion(this.player.quaternion);
+      this.vUp.set(0, 1, 0).applyQuaternion(this.player.quaternion).normalize();
       const r = this.wheelRadius[this.car] ?? 0.4;
       const under = (tyre: THREE.Object3D, out: THREE.Vector3) => tyre.getWorldPosition(out).addScaledVector(this.vUp, -r * 0.75);
       for (let i = 0; i < Math.min(tyres.length, this.smokeAt.length); i++) under(tyres[i], this.smokeAt[i]);
@@ -649,10 +697,32 @@ export class Scene3D {
         for (let i = 0; i < count; i++) under(all[i], this.dustAt[i]);
         this.dust.burst(Math.round(DUST_PUFFS[0] + (DUST_PUFFS[1] - DUST_PUFFS[0]) * thud), thud, this.dustAt, count);
       }
+      if (jumpBurst) {
+        this.player.getWorldPosition(this.jumpAt).addScaledVector(this.vUp, -FLIGHT.carRestHeight);
+        this.jumpFire.burstRing(JUMP_THRUST.firePuffs, 1, this.jumpAt, this.vUp);
+        this.jumpSmoke.burstRing(JUMP_THRUST.smokePuffs, 1, this.jumpAt, this.vUp);
+      }
     }
-    if (this.smokeDt > 0) this.dustDue = 0;
+    if (this.smokeDt > 0) {
+      this.dustDue = 0;
+      this.jumpBurstDue = false;
+      if (this.jumpFlameT > 0) this.jumpFlameT = Math.max(0, this.jumpFlameT - this.smokeDt);
+    }
+    if (this.jumpFlameT > 0 && this.player.visible) {
+      const p = this.jumpFlameT / JUMP_THRUST.durSec;
+      const flick = 0.9 + 0.1 * Math.sin(performance.now() * 0.08);
+      const sXZ = (0.45 + 0.55 * p) * flick;
+      const sY = Math.pow(p, 0.65) * flick;
+      this.jumpFlame.visible = true;
+      this.jumpFlame.scale.set(sXZ, sY, sXZ);
+      for (const m of this.jumpFlameMats) m.mat.opacity = m.baseOpacity * p;
+    } else {
+      this.jumpFlame.visible = false;
+    }
     this.smoke.step(this.smokeDt, this.smokeAmount, this.smokeAt, Math.min(tyres.length, this.smokeAt.length));
     this.dust.step(this.smokeDt, 0, this.dustAt, 0);
+    this.jumpFire.step(this.smokeDt, 0, this.dustAt, 0);
+    this.jumpSmoke.step(this.smokeDt, 0, this.dustAt, 0);
     // The trail starts where the flame ends. Not in the lighter drawing: it is the one effect here that adds to the picture's fill.
     const burning = this.flame.visible && this.player.visible && !this.lowDetail;
     if (burning) {
@@ -731,8 +801,13 @@ export class Scene3D {
 
   setCar(kind: CarKind) {
     this.car = kind;
-    if (this.halfExtents[kind]) this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
+    if (this.halfExtents[kind]) {
+      this.flame.position.set(this.middle[kind].x, this.middle[kind].y, this.middle[kind].z - this.halfExtents[kind].z - 0.05);
+      const bellyY = -FLIGHT.carRestHeight + (this.bodyClear[kind] ?? 0.25) + 0.02;
+      this.jumpFlame.position.set(this.middle[kind].x, bellyY, this.middle[kind].z);
+    }
     this.flameBase.copy(this.flame.position);
+    this.jumpFlameBase.copy(this.jumpFlame.position);
     this.sonic.position.copy(this.flame.position);
     for (const k of CAR_KINDS) if (this.hulls[k]) this.hulls[k].visible = this.outline !== 'out' && k === kind;
     for (const k of CAR_KINDS) if (this.ghostSolid[k]) this.ghostSolid[k].visible = k === kind && this.solidAmount > 0.02;
@@ -1170,6 +1245,8 @@ export class Scene3D {
     this.smoke.points.visible = false;
     this.trail.points.visible = false;
     this.dust.points.visible = false;
+    this.jumpFire.points.visible = false;
+    this.jumpSmoke.points.visible = false;
     for (const v of views) {
       if (v.el) continue;
       v.before?.();
@@ -1178,6 +1255,8 @@ export class Scene3D {
         this.smoke.setScale(h * pr * 0.5);
         this.trail.setScale(h * pr * 0.5);
         this.dust.setScale(h * pr * 0.5);
+        this.jumpFire.setScale(h * pr * 0.5);
+        this.jumpSmoke.setScale(h * pr * 0.5);
         this.stepSmoke();
       }
       this.updateView(v.cam);

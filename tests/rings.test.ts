@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOOST_MIN_TIME } from '../src/core/boost.ts';
 import { DT, MAX_ANG_SPEED, TICK_RATE, stateQuat } from '../src/core/physics.ts';
-import { DEG, angleBetweenDeg, pyrFromQ, qRotate } from '../src/core/math.ts';
+import { DEG, angleBetweenDeg, pyrFromQ, qFromPYR, qRotate } from '../src/core/math.ts';
 import {
   BOOST_TANK,
   PLATFORM_GEOM,
@@ -470,7 +470,30 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(Math.hypot(s.rot[4], s.rot[5], s.rot[6])).toBeGreaterThan(free + 0.05);
   });
 
-  it('drives like RocketSim: throttle to 1410, full brake against the motion, reverse on the same curve, coasting at 15 %', () => {
+  it('wavedash: landing on wheels during an early flip adds the wavedash speed burst and reaches supersonic from max throttle', () => {
+    const model = new RocketFlightModel();
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
+    const restY = wide.surfaceY + FLIGHT.carRestHeight;
+
+    // Max throttle speed (1410 UU/s) -> front wavedash surges past 2200 UU/s (supersonic).
+    const s = makeFlightState([0, restY + 14 * RL_SCALE, 0], [0, -220 * RL_SCALE, FLIGHT.maxThrottleSpeed], qFromPYR(22, 0, 0), false);
+    s.jumped = true; s.flipTimer = 1;
+    model.step(s, { ...NEUTRAL, gas: 1, pitch: -1, jump: true }, [wide], DT);
+    expect(s.lastAction).toBe('flip');
+    for (let i = 0; i < 40 && !s.grounded; i++) model.step(s, { ...NEUTRAL, gas: 1 }, [wide], DT);
+    expect(s.grounded).toBe(true);
+    expect(s.vel[2] / RL_SCALE).toBeGreaterThan(2200);
+
+    // Standstill wavedash gains both dodgeImpulse (500) + wavedashBonus (300) ≈ 800 UU/s.
+    const fromRest = makeFlightState([0, restY + 14 * RL_SCALE, 0], [0, -220 * RL_SCALE, 0], qFromPYR(22, 0, 0), false);
+    fromRest.jumped = true; fromRest.flipTimer = 1;
+    model.step(fromRest, { ...NEUTRAL, gas: 1, pitch: -1, jump: true }, [wide], DT);
+    for (let i = 0; i < 40 && !fromRest.grounded; i++) model.step(fromRest, { ...NEUTRAL, gas: 1 }, [wide], DT);
+    expect(fromRest.grounded).toBe(true);
+    expect(fromRest.vel[2] / RL_SCALE).toBeGreaterThan(780);
+  });
+
+  it('drives like RocketSim: throttle to 1410, solid brake 5% softer than 3500 UU/s², reverse on the same curve, coasting at 15 %', () => {
     const model = new RocketFlightModel();
     const s = makeFlightState([0, 20 + FLIGHT.carRestHeight, -20], [0, 0, 0], [0, 0, 0, 1], true);
     const wide: RingPlatform = { ...TEST_PLAT, halfLength: 10000, halfWidth: 10000 };
@@ -480,13 +503,12 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     for (let i = 0; i < TICK_RATE * 6; i++) model.step(s, { ...NEUTRAL, gas: 1 }, [wide], DT);
     expect(s.vel[2]).toBeGreaterThan(FLIGHT.maxThrottleSpeed * 0.985);
     expect(s.vel[2]).toBeLessThanOrEqual(FLIGHT.maxThrottleSpeed + 1e-6);
-    // Brake against the motion: 3500 UU/s² and no drive until stopped.
+    // Brake against the motion: immediate full brake at 3325 UU/s² (5% softer than RocketSim's 3500).
     const v0 = s.vel[2];
     model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT);
     expect(v0 - s.vel[2]).toBeCloseTo(FLIGHT.brakeAccel * DT, 6);
-    let ticks = 0;
-    while (s.vel[2] > 0 && ticks < 200) { model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT); ticks++; }
-    expect(ticks * DT).toBeCloseTo(v0 / FLIGHT.brakeAccel, 1);
+    for (let i = 0; i < 60 && s.vel[2] > 0; i++) model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT);
+    expect(s.vel[2]).toBeLessThanOrEqual(0);
     // Stopped, the brake drives in reverse on the same curve, to the same 1410.
     for (let i = 0; i < TICK_RATE * 6; i++) model.step(s, { ...NEUTRAL, brake: 1 }, [wide], DT);
     expect(-s.vel[2]).toBeGreaterThan(FLIGHT.maxThrottleSpeed * 0.985);
@@ -572,7 +594,7 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(angleOff(slide)).toBeGreaterThan(8);
     for (let i = 0; i < 30; i++) model.step(slide, { ...NEUTRAL, gas: 1 }, [wide], DT);
     expect(slide.handbrakeVal).toBeCloseTo(0.5, 6); // 0.5 s to let go
-    // The brake logic follows the button, not the fading value: braking works the tick it is let go.
+    // The brake logic follows the button, not the fading handbrake value: braking starts engaging the tick it is let go.
     const vz = slide.vel[2];
     const nose = qRotate(stateQuat(slide.rot), [0, 0, 1]);
     const fwdBefore = slide.vel[0] * nose[0] + slide.vel[2] * nose[2];

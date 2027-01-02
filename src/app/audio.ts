@@ -57,6 +57,15 @@ export const AUDIO_CONFIG = {
   ringHitMaxSpeed: 36,
   /** Cooldown (ms) between ring hits so rim scrapes do not trigger rapid overlapping copies. */
   ringHitCooldownMs: 110,
+  /** Cooldown (ms) between rubber tyre touchdown chirps so 1-2 wheel -> 4-wheel slap does not double-chirp. */
+  screechCooldownMs: 110,
+  /** Drop speed and surface speed bounds (u/s) that scale weighted tyre touchdown cues (`land`, `screech`). */
+  touchdownMinFall: 2,
+  touchdownFullFall: 28,
+  touchdownFullSpeed: 48,
+  touchdownMinIntensity: 0.32,
+  touchdownFallWeight: 0.72,
+  touchdownSpeedWeight: 0.28,
   /** Subtle playback-rate jitter around 1.0 so consecutive impacts feel natural. */
   ringHitPitchJitter: 0.06,
 } as const;
@@ -70,8 +79,8 @@ export interface AudioApi {
   setBoost(active: boolean): void;
   /** Continuous platform driving engine + tire roll; pass null when airborne, stopped, or paused. */
   setDrive(state: DriveAudioState | null): void;
-  /** One-shot car mechanical cue (jump, double jump, flip/dodge, or platform landing). */
-  playCarAction(action: CarSoundAction): void;
+  /** One-shot car mechanical cue (jump, double jump, flip/dodge, bounce, or weighted tyre touchdown). */
+  playCarAction(action: CarSoundAction, intensity?: number): void;
   /** One-shot metallic impact when colliding with a ring rim in Rings mode. */
   playRingHit(impactSpeed?: number): void;
   /** Stop active voices, abort in-flight loads, and close the AudioContext. Idempotent. */
@@ -120,6 +129,20 @@ export function ringHitGain(impactSpeed: number = AUDIO_CONFIG.ringHitMaxSpeed):
   const speed = Number.isFinite(impactSpeed) ? impactSpeed : AUDIO_CONFIG.ringHitMaxSpeed;
   const t = Math.min(1, Math.max(0, (speed - 1) / (AUDIO_CONFIG.ringHitMaxSpeed - 1)));
   return AUDIO_CONFIG.ringHitMinGain + t * (AUDIO_CONFIG.ringHitMaxGain - AUDIO_CONFIG.ringHitMinGain);
+}
+
+/**
+ * Normalize a wheel touchdown's drop speed and surface speed (u/s) into `[touchdownMinIntensity, 1]`.
+ * Captures the weight of dropping from height combined with speed across the surface.
+ */
+export function touchdownIntensity(fallUps: number, surfaceSpeedUps = 0): number {
+  const fall = Number.isFinite(fallUps) ? Math.max(0, fallUps) : AUDIO_CONFIG.touchdownFullFall;
+  const speed = Number.isFinite(surfaceSpeedUps) ? Math.max(0, surfaceSpeedUps) : 0;
+  const fallSpan = AUDIO_CONFIG.touchdownFullFall - AUDIO_CONFIG.touchdownMinFall;
+  const fallT = Math.min(1, Math.max(0, (fall - AUDIO_CONFIG.touchdownMinFall) / fallSpan));
+  const speedT = Math.min(1, speed / AUDIO_CONFIG.touchdownFullSpeed);
+  const blended = fallT * AUDIO_CONFIG.touchdownFallWeight + speedT * AUDIO_CONFIG.touchdownSpeedWeight;
+  return AUDIO_CONFIG.touchdownMinIntensity + (1 - AUDIO_CONFIG.touchdownMinIntensity) * Math.min(1, blended);
 }
 
 /**
@@ -226,6 +249,7 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
   let boostWanted = false;
   let activeBoost: ActiveBoostVoice | null = null;
   let lastRingHitMs = -Infinity;
+  let lastScreechMs = -Infinity;
 
   const abortCtrl = new AbortController();
   const buffers: Partial<Record<SoundId, AudioBuffer>> = {};
@@ -443,11 +467,23 @@ export function createAudio(deps: AudioDeps = {}): AudioApi {
       driveVoice.update(state);
     },
 
-    playCarAction(action) {
+    playCarAction(action, intensity) {
       if (disposed || !enabled) return;
+      const t = nowMs();
+      let chirp = true;
+      if (action === 'screech') {
+        if (t - lastScreechMs < AUDIO_CONFIG.screechCooldownMs) return;
+        lastScreechMs = t;
+      } else if (action === 'land') {
+        if (t - lastScreechMs < AUDIO_CONFIG.screechCooldownMs) {
+          chirp = false;
+        } else {
+          lastScreechMs = t;
+        }
+      }
       const audioCtx = ensureContext();
       if (!audioCtx || !bus) return;
-      synthCarAction(audioCtx, bus.input, noiseBuf, action);
+      synthCarAction(audioCtx, bus.input, noiseBuf, action, { intensity, chirp });
     },
 
     playRingHit(impactSpeed) {

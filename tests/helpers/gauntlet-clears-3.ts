@@ -2,9 +2,9 @@ import type { PilotTuning } from './gauntlet-pilot.ts';
 
 /** The pilot settings found to clear levels 11 to 15 (see tests/rings-gauntlet-pilot.test.ts), one line a level. */
 export const CLEARS_3: readonly PilotTuning[] = [
-  { cruise: 43.45, lookSec: 0.52, lookMin: 9.42, lookMax: 24.33, spring: 2.66, damper: 4.26 }, // 11: 98.9 s, on floor > ramp > ceiling > floor > floor > ramp > floor > ramp
-  { cruise: 40.3, lookSec: 0.63, lookMin: 14.78, lookMax: 34.68, spring: 2.69, damper: 2.37 }, // 12: 111.6 s, on floor > ramp > curve > curve > curve > curve > floor > ramp > floor > floor > ramp > wall
-  { cruise: 50.34, lookSec: 0.78, lookMin: 19.11, lookMax: 35.89, spring: 3.52, damper: 3.41 }, // 13: 96.7 s, on floor > ramp > floor > curve > wall
-  { cruise: 42.17, lookSec: 0.56, lookMin: 18.94, lookMax: 28.18, spring: 2.66, damper: 2.53 }, // 14: 107.2 s, on floor > ramp > wall > floor > floor > floor > floor > floor > ramp > curve > floor
-  { cruise: 39.6, lookSec: 0.44, lookMin: 9.23, lookMax: 38.29, spring: 3.12, damper: 2.84 }, // 15: 111.0 s, on curve > curve > floor > ramp > floor > ramp > floor > floor > ramp > wall > wall > floor
+  { cruise: 39.72, lookSec: 0.65, lookMin: 11.38, lookMax: 31.58, spring: 6.2, damper: 4.61 }, // 11: 125.4 s, on floor > ramp > ceiling > floor > tube > tube > tube > tube > tube > floor > ramp > floor > ramp
+  { cruise: 38.91, lookSec: 0.57, lookMin: 13.17, lookMax: 36.95, spring: 4.84, damper: 3.94 }, // 12: 134.3 s, on floor > ramp > curve > curve > curve > floor > ramp > floor > floor > ramp > wall
+  { cruise: 42.51, lookSec: 0.55, lookMin: 16.3, lookMax: 36.47, spring: 2.83, damper: 2.79 }, // 13: 94.8 s, on floor > ramp > floor > curve > curve > ramp > wall
+  { cruise: 42.25, lookSec: 0.69, lookMin: 14.93, lookMax: 26.82, spring: 4.29, damper: 2.93 }, // 14: 110.3 s, on floor > ramp > wall > floor > floor > floor > floor > floor > ramp > curve > floor
+  { cruise: 39.92, lookSec: 0.7, lookMin: 8.17, lookMax: 32.85, spring: 3.25, damper: 3.22 }, // 15: 125.8 s, on curve > curve > floor > ramp > floor > ramp > floor > floor > ramp > wall > wall > floor
 ];

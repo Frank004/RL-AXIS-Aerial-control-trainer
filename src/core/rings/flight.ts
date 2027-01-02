@@ -5,14 +5,14 @@ import { BOOST_TANK, FLIGHT, curveAt } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 import { SURFACE, addScaled3, cross3, curvatureRadius, dot3, qFromUpForward, sampleSurface, tangentOf, type Surface } from './surfaces.ts';
 import { UNDER_WHEELS_COS, hitSolids } from './solid.ts';
-import { TOUCHDOWN, hitFace, pullToFace, pushSprings, turnToward, wheelsHold, wheelsInReach, wheelsOff } from './touchdown.ts';
+import { TOUCHDOWN, hitFace, pullToFace, pushSprings, wheelsHold, wheelsInReach, wheelsOff } from './touchdown.ts';
 import { CONTACT_POINTS, LANDING } from './landing.ts';
 import { driveTick, type PlaneMotion } from './tyres.ts';
 
 export { wheelSteerAngle } from './tyres.ts';
 
-/** Instantaneous jump/flip action triggered on a physics tick (for HUD/FX/tests). */
-export type JumpAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce' | null;
+/** Instantaneous jump/flip/touchdown action triggered on a physics tick (for HUD/FX/tests). */
+export type JumpAction = 'jump' | 'double_jump' | 'flip' | 'land' | 'bounce' | 'screech' | null;
 
 /** Full 6-DoF car state including grounded platform contact, jump, double-jump, and flip timers. */
 export interface FlightState {
@@ -82,6 +82,8 @@ export interface FlightState {
   landAngVel: Vec3;
   /** Downward speed (u/s, >= 0) the car hit the deck with. */
   landImpactSpeed: number;
+  /** Normal speed (u/s, >= 0) on initial 1-2 wheel touchdown, for weighted tyre chirp audio. */
+  touchImpactSpeed: number;
   /** How far over its resting height the car was when a pad took it (u): up to the wheels' reach, 0 on a flat landing. */
   landRise: number;
 }
@@ -152,6 +154,7 @@ export function makeFlightState(
     landTilt: [0, 0, 0, 1],
     landAngVel: [0, 0, 0],
     landImpactSpeed: 0,
+    touchImpactSpeed: 0,
     landRise: 0,
   };
 }
@@ -188,6 +191,7 @@ export function cloneFlightState(s: FlightState): FlightState {
     landTilt: [s.landTilt[0], s.landTilt[1], s.landTilt[2], s.landTilt[3]],
     landAngVel: [s.landAngVel[0], s.landAngVel[1], s.landAngVel[2]],
     landImpactSpeed: s.landImpactSpeed,
+    touchImpactSpeed: s.touchImpactSpeed,
     landRise: s.landRise,
   };
 }
@@ -340,6 +344,8 @@ export class RocketFlightModel implements FlightModel {
     const prevY = state.pos[1];
     const prevPos: Vec3 = [state.pos[0], state.pos[1], state.pos[2]];
     const prevQ = stateQuat(state.rot);
+    const wasGrounded = state.grounded;
+    const prevWheels = state.wheels;
 
     // 1. Handle 1st Jump from grounded state
     if (state.grounded && jumpPressed) {
@@ -359,8 +365,9 @@ export class RocketFlightModel implements FlightModel {
     } else if (state.grounded) {
       this.stepGround(state, gas, brake, steer, boost, hbHeld, platforms, dt);
     } else {
-      this.stepAir(state, input, boost, gas - brake, jumpPressed, dodgeDz, platforms, prevY, dt);
-      if (!state.grounded && surfaces.length) this.touchSurfaces(state, prevPos, surfaces, boost > 0 ? 1 : gas - brake, dt);
+      const canScreech = !wasGrounded && prevWheels === 0;
+      this.stepAir(state, input, boost, gas - brake, jumpPressed, dodgeDz, platforms, prevY, canScreech, dt);
+      if (!state.grounded && surfaces.length) this.touchSurfaces(state, prevPos, surfaces, boost > 0 ? 1 : gas - brake, canScreech && state.wheels === 0, dt);
     }
 
     // A face or pad that has come up under the car it is driving takes the wheels: a ramp standing on a pad.
@@ -491,10 +498,13 @@ export class RocketFlightModel implements FlightModel {
     const cameIn = stateQuat(state.rot);
     const vn = dot3(state.vel, n);
     const vT = addScaled3(state.vel, n, -vn);
-    const q = qFromUpForward(n, tangentOf(qRotate(cameIn, [0, 0, 1]), n, vT));
+    const nose = qRotate(cameIn, [0, 0, 1]);
+    const q = qFromUpForward(n, tangentOf(nose, n, vT));
+    const dashDir = this.wavedashDir(state);
     recordLanding(state, cameIn, q, Math.max(0, -vn));
     wheelsDown(state, q);
     state.vel = vT;
+    if (dashDir) this.applyWavedashBonus(state, n, nose, dashDir);
     state.contact = surface;
     state.contactDist = d;
     state.contactVn = vn;
@@ -505,7 +515,7 @@ export class RocketFlightModel implements FlightModel {
    * reach, moving toward it or not (`touchDown`). Any other touch (roof or side first, a blocker, the
    * back or the rim of a slab) is the body's (solid.ts).
    */
-  private touchSurfaces(state: FlightState, prevPos: Vec3, surfaces: readonly Surface[], throttle: number, dt: number): void {
+  private touchSurfaces(state: FlightState, prevPos: Vec3, surfaces: readonly Surface[], throttle: number, canScreech: boolean, dt: number): void {
     for (const s of surfaces) {
       const sm = sampleSurface(s, state.pos);
       // Clear of the face it drove off, tail and all.
@@ -514,7 +524,7 @@ export class RocketFlightModel implements FlightModel {
       // Which face the car came at: where it was a tick ago.
       if (sampleSurface(s, prevPos).d <= -SURFACE.thickness / 2) continue;
       if (dot3(qRotate(stateQuat(state.rot), [0, 1, 0]), sm.n) < TOUCHDOWN.catchCos) continue;
-      if (this.touchDown(state, sm.n, sm.d, throttle, dt)) {
+      if (this.touchDown(state, sm.n, sm.d, throttle, canScreech, dt)) {
         this.takeSurface(state, s, sm.n, Math.max(sm.d, FLIGHT.carRestHeight));
         state.lastAction = 'land';
         return;
@@ -529,12 +539,18 @@ export class RocketFlightModel implements FlightModel {
    * turned square, while that wheel's spring pushes back. True once three wheels are in reach and the
    * car is not on its way off: the wheels take it.
    */
-  private touchDown(state: FlightState, n: Vec3, d: number, throttle: number, dt: number): boolean {
+  private touchDown(state: FlightState, n: Vec3, d: number, throttle: number, canScreech: boolean, dt: number): boolean {
     const wheels = wheelsInReach(stateQuat(state.rot), n, d);
     state.wheels = Math.max(state.wheels, wheels);
+    const vn = dot3(state.vel, n);
     const driving = Math.abs(throttle) >= FLIGHT.throttleDeadzone;
     const sticky = (SURFACE.stickyBase + (driving || Math.abs(forwardSpeed(state)) > FLIGHT.stoppingSpeed ? 1 - Math.abs(n[1]) : 0)) * FLIGHT.gravity;
-    if (wheels >= TOUCHDOWN.wheelsToLand && wheelsHold(dot3(state.vel, n), d, sticky + FLIGHT.gravity * n[1])) return true;
+    if (wheels >= TOUCHDOWN.wheelsToLand && wheelsHold(vn, d, sticky + FLIGHT.gravity * n[1])) return true;
+    // Initial 1-2 wheel touchdown while coming into the surface: fire a weighted rubber tyre chirp.
+    if (canScreech && !state.jumpHolding && (wheels === 1 || wheels === 2) && vn <= -0.5) {
+      state.lastAction ??= 'screech';
+      state.touchImpactSpeed = -vn;
+    }
     // For the first ticks of a jump `stepAir` has applied the flat deck's share of the sticky force.
     const applied = state.jumpHolding && state.jumpHoldTime < FLIGHT.stickySec + dt / 2 ? FLIGHT.stickyAccel : 0;
     if (wheels > 0) {
@@ -595,6 +611,7 @@ export class RocketFlightModel implements FlightModel {
     dodgeDz: number,
     platforms: readonly RingPlatform[],
     prevY: number,
+    canScreech: boolean,
     dt: number,
   ): void {
     // 1. The 1st jump's push: always for 0.025 s, then while held, up to 0.2 s. For the first
@@ -701,42 +718,68 @@ export class RocketFlightModel implements FlightModel {
     const square = qRotate(q, [0, 1, 0])[1] >= Math.cos(LANDING.springAngle);
     // A car coming down flat is taken the tick its pivot is down; any other, by its wheels as they reach.
     if (square && !flipping && vy <= 0 && prevY >= restY - 1.4 && state.pos[1] <= restY) this.landOnPad(state, restY);
-    else if (state.pos[1] > deck.surfaceY && (!square || flipping || reached > 0)) this.tipOntoPad(state, deck, flipping, boost > 0 ? 1 : throttle, dt);
+    else if (state.pos[1] > deck.surfaceY && (!square || flipping || reached > 0)) this.tipOntoPad(state, deck, flipping, boost > 0 ? 1 : throttle, canScreech, dt);
   }
 
   /** All four wheels take the pad, with the pose and spin the car came in with recorded for the settle. */
   private landOnPad(state: FlightState, restY: number): void {
     const q = stateQuat(state.rot);
+    const nose = qRotate(q, [0, 0, 1]);
     const flatQ = qFromPYR(0, pyrFromQ(q).yaw, 0);
+    const dashDir = this.wavedashDir(state);
     recordLanding(state, q, flatQ, Math.max(0, -state.vel[1]));
     state.landRise = Math.max(0, state.pos[1] - restY);
     wheelsDown(state, flatQ);
     state.pos[1] = restY;
     state.vel[1] = 0;
+    if (dashDir) this.applyWavedashBonus(state, WORLD_UP, nose, dashDir);
     state.lastAction = 'land';
   }
 
+  /** Returns the flip direction when the car is landing inside the wavedash window, otherwise null. */
+  private wavedashDir(state: FlightState): [number, number] | null {
+    const [df, ds] = state.flipDir;
+    if (state.flipActiveTime <= 0 || (df === 0 && ds === 0)) return null;
+    const elapsed = FLIGHT.flipDurationSec - state.flipActiveTime;
+    return elapsed <= FLIGHT.wavedashWindowSec ? [df, ds] : null;
+  }
+
+  /** Adds the wavedash speed burst along the flip direction projected onto the landing surface. */
+  private applyWavedashBonus(state: FlightState, n: Vec3, nose: Vec3, dir: [number, number]): void {
+    const f = tangentOf(nose, n, state.vel);
+    const r = cross3(f, n);
+    const bx = f[0] * dir[0] + r[0] * dir[1];
+    const by = f[1] * dir[0] + r[1] * dir[1];
+    const bz = f[2] * dir[0] + r[2] * dir[1];
+    const len = Math.hypot(bx, by, bz);
+    if (len < 1e-6) return;
+    const scale = FLIGHT.wavedashBonus / len;
+    state.vel[0] += bx * scale;
+    state.vel[1] += by * scale;
+    state.vel[2] += bz * scale;
+    const sp = speedOf(state.vel);
+    if (sp > FLIGHT.maxSpeed) {
+      const k = FLIGHT.maxSpeed / sp;
+      state.vel[0] *= k;
+      state.vel[1] *= k;
+      state.vel[2] *= k;
+    }
+  }
+
   /**
-   * A car coming down on a pad on two wheels, its nose, tail or side, or in the middle of a flip: tipped
-   * onto its wheels where it touches, and on the pad once three of them are in reach. On its roof it is
-   * the body's, as on any face (solid.ts): it slides there on its speed, rubbing it off, and nothing
-   * turns it back over but the player.
+   * A car coming down on a pad on one or two wheels, or in the middle of a flip: tipped onto its
+   * wheels where it touches, and on the pad once three of them are in reach. Past `catchCos` (on
+   * its side, back/taillights, nose, or roof) it is the body's, as on any face (solid.ts): it
+   * stays there and slides on its speed, rubbing it off, and nothing turns it back over but the player.
    */
-  private tipOntoPad(state: FlightState, deck: RingPlatform, flipping: boolean, throttle: number, dt: number): void {
-    if (qRotate(stateQuat(state.rot), WORLD_UP)[1] < TOUCHDOWN.roofCos) return;
+  private tipOntoPad(state: FlightState, deck: RingPlatform, _flipping: boolean, throttle: number, canScreech: boolean, dt: number): void {
+    if (qRotate(stateQuat(state.rot), WORLD_UP)[1] < TOUCHDOWN.catchCos) return;
     const d = state.pos[1] - deck.surfaceY;
-    if (this.touchDown(state, WORLD_UP, d, throttle, dt)) {
+    if (this.touchDown(state, WORLD_UP, d, throttle, canScreech, dt)) {
       this.landOnPad(state, deck.surfaceY + FLIGHT.carRestHeight);
       return;
     }
-    const gap = hitFace(state, WORLD_UP, d, dt);
-    const q = stateQuat(state.rot);
-    if (!flipping && gap < TOUCHDOWN.rightingGap && qRotate(q, WORLD_UP)[1] < TOUCHDOWN.rightingCos) {
-      // On its side: the shortest way back to flat.
-      const tilt = qMul(q, qConj(qFromPYR(0, pyrFromQ(q).yaw, 0)));
-      const back = tilt[3] < 0 ? 1 : -1;
-      turnToward(state, [tilt[0] * back, tilt[1] * back, tilt[2] * back], TOUCHDOWN.rightingTorque, dt);
-    }
+    hitFace(state, WORLD_UP, d, dt);
   }
 
   /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, type SoundId } from '../src/app/audio.ts';
+import { AUDIO_CONFIG, createAudio, createSeamlessLoopBuffer, ringHitGain, touchdownIntensity, type SoundId } from '../src/app/audio.ts';
 import { limiterTrimGain } from '../src/app/audio-synth.ts';
 
 interface FakeGainNode {
@@ -199,6 +199,19 @@ describe('ringHitGain', () => {
     expect(ringHitGain(18)).toBeGreaterThan(ringHitGain(4));
     expect(ringHitGain(18)).toBeLessThan(ringHitGain(36));
     expect(ringHitGain(Number.NaN)).toBeCloseTo(AUDIO_CONFIG.ringHitMaxGain);
+  });
+});
+
+describe('touchdownIntensity', () => {
+  it('scales with drop speed and surface speed, clamped to configured bounds', () => {
+    expect(touchdownIntensity(0, 0)).toBeCloseTo(AUDIO_CONFIG.touchdownMinIntensity);
+    expect(touchdownIntensity(1, 0)).toBeCloseTo(AUDIO_CONFIG.touchdownMinIntensity);
+    expect(touchdownIntensity(AUDIO_CONFIG.touchdownFullFall, AUDIO_CONFIG.touchdownFullSpeed)).toBeCloseTo(1);
+    expect(touchdownIntensity(200, 200)).toBeCloseTo(1);
+    // Higher drop and faster ground speed both raise the touchdown weight & rubber chirp intensity.
+    expect(touchdownIntensity(20, 0)).toBeGreaterThan(touchdownIntensity(10, 0));
+    expect(touchdownIntensity(12, 40)).toBeGreaterThan(touchdownIntensity(12, 0));
+    expect(touchdownIntensity(Number.NaN, 0)).toBeGreaterThan(0.7);
   });
 });
 
@@ -421,24 +434,45 @@ describe('createAudio', () => {
     expect(fake.sources).toHaveLength(0);
   });
 
-  it('synthesizes jump, double_jump, flip, land, and bounce car cues and respects mute', () => {
+  it('synthesizes jump, double_jump, flip, land, bounce, and screech car cues, adds tire chirp to 1-4 wheel landings, and deduplicates screech->land', () => {
     const fake = makeFakeAudioContext();
-    const audio = createAudio({ createContext: () => fake.ctx });
+    let clock = 1000;
+    const audio = createAudio({ createContext: () => fake.ctx, now: () => clock });
 
     audio.playCarAction('jump');
     audio.playCarAction('double_jump');
     audio.playCarAction('flip');
-    audio.playCarAction('land');
+    audio.playCarAction('land', 0.9); // direct 3-4 wheel landing includes tire chirp (2 extra bandpass bursts)
     audio.playCarAction('bounce');
+    clock += AUDIO_CONFIG.screechCooldownMs + 10;
+    audio.playCarAction('screech', 0.8); // 1-2 wheel weighted rubber drop + chirp
 
-    // jump (2), double_jump (2), flip (2), land (3: thud + smack + settle), bounce (2) = 11 oscillators
-    expect(fake.oscillators).toHaveLength(11);
-    expect(fake.sources).toHaveLength(5);
-    expect(fake.filters).toHaveLength(5);
+    // jump (2), double_jump (2), flip (2), land (3: thud + smack + settle), bounce (2), screech (2: thump + slap) = 13 oscillators
+    expect(fake.oscillators).toHaveLength(13);
+    // jump (1), double_jump (1), flip (1), land (1 lowpass + 2 chirp), bounce (1), screech (2 chirp) = 9 sources & 9 filters
+    expect(fake.sources).toHaveLength(9);
+    expect(fake.filters).toHaveLength(9);
+
+    // Screech within cooldown is ignored; a land immediately after screech still plays its thud without double-chirping.
+    clock += AUDIO_CONFIG.screechCooldownMs - 20;
+    audio.playCarAction('screech');
+    expect(fake.oscillators).toHaveLength(13);
+    expect(fake.sources).toHaveLength(9);
+
+    audio.playCarAction('land', 0.7);
+    expect(fake.oscillators).toHaveLength(16); // +3 land oscillators
+    expect(fake.sources).toHaveLength(10); // +1 land lowpass only (chirp suppressed within cooldown)
+
+    // Past cooldown: screech plays again.
+    clock += AUDIO_CONFIG.screechCooldownMs + 10;
+    audio.playCarAction('screech', 0.6);
+    expect(fake.oscillators).toHaveLength(18);
+    expect(fake.sources).toHaveLength(12);
 
     audio.setEnabled(false);
     audio.playCarAction('jump');
-    expect(fake.oscillators).toHaveLength(11);
+    audio.playCarAction('screech');
+    expect(fake.oscillators).toHaveLength(18);
     audio.dispose();
   });
 
@@ -524,9 +558,9 @@ describe('output bus', () => {
       .toEqual([-1, 0, 20, 0.003, 0.25]);
     expect(trim.gain.value).toBeCloseTo(limiterTrimGain());
     expect(20 * Math.log10(limiterTrimGain())).toBeCloseTo(-0.57, 2);
-    // boost master, ring hit, engine, tyre, squeal, eleven sweeps and five bursts
+    // boost master, ring hit, engine, tyre, squeal, eleven sweeps and seven bursts (including land's 2-band tire chirp)
     const intoBus = [...fake.gains].filter((g) => g.connect.mock.calls.some(([dest]) => dest === input));
-    expect(intoBus).toHaveLength(1 + 1 + 3 + 11 + 5);
+    expect(intoBus).toHaveLength(1 + 1 + 3 + 11 + 7);
     audio.dispose();
   });
 

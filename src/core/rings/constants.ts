@@ -41,12 +41,12 @@ export const FLIGHT = {
    * absolute value, so reverse follows the same curve.
    */
   driveTorqueCurve: [[0, 1], [1400 * RL_SCALE, 0.1], [1410 * RL_SCALE, 0]] as const,
-  /** Braking deceleration: four wheels of `BRAKE_TORQUE_AMOUNT` through the friction scale (3500 UU/s²). */
-  brakeAccel: 3500 * RL_SCALE,
+  /** Braking deceleration: 5% softer than RocketSim's 3500 UU/s² (3325 UU/s²) so stops feel slightly less abrupt. */
+  brakeAccel: 3500 * 0.95 * RL_SCALE,
   /** Below this forward speed, coasting brakes fully and a reversed throttle no longer brakes (`STOPPING_FORWARD_VEL`, 25 UU/s). */
   stoppingSpeed: 25 * RL_SCALE,
-  /** Share of the brake applied while coasting (`COASTING_BRAKE_FACTOR`). */
-  coastingBrake: 0.15,
+  /** Share of `brakeAccel` applied while coasting (keeps RocketSim's exact 525 UU/s² coasting deceleration). */
+  coastingBrake: 0.15 / 0.95,
   /** Throttle under this is no throttle (`THROTTLE_DEADZONE`). */
   throttleDeadzone: 0.001,
   /** `STEER_ANGLE_FROM_SPEED_CURVE`: front wheel angle (rad) at full stick by forward speed. */
@@ -90,6 +90,10 @@ export const FLIGHT = {
   doubleJumpWindowSec: 1.25,
   /** Speed given by a flip along its direction before the speed scaling (`FLIP_INITIAL_VEL_SCALE`, 500 UU/s). */
   dodgeImpulse: 500 * RL_SCALE,
+  /** Landing on wheels within this window after a directional flip counts as a wavedash and adds its surface burst. */
+  wavedashWindowSec: 0.2,
+  /** Extra velocity burst along the flip direction when a wavedash snaps the wheels onto a pad or surface (300 UU/s). */
+  wavedashBonus: 300 * RL_SCALE,
   /** The flip's forward, side and backward speed at top speed, as a multiple of `dodgeImpulse`. */
   flipForwardMaxSpeedScale: 1,
   flipSideMaxSpeedScale: 1.9,

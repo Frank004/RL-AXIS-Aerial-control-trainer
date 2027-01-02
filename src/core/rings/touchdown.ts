@@ -32,22 +32,10 @@ export const TOUCHDOWN = {
   /**
    * The steepest the car can lean from a face and still be caught by it on its wheels (cos 75°). In
    * RocketSim a car rolled 75° is taken by a wall it closes on at 300 UU/s, and one rolled 80° is not.
+   * Past this lean (on its side, back/taillights, nose, or roof) it stays on that face and slides
+   * without auto-righting until the player turns or flips it back onto its wheels.
    */
   catchCos: Math.cos((75 * Math.PI) / 180),
-  /**
-   * Leaning past this on a pad the car is on its roof (cos 120°): it stays there, as in the game, until
-   * the player rolls it over. Short of it the car's own weight brings it down toward its wheels.
-   */
-  roofCos: Math.cos((120 * Math.PI) / 180),
-  /**
-   * An assist, not the game's: on its side, nose or tail on a pad the car comes down onto its wheels
-   * faster than its weight alone would bring it. The rate is the game's (`CAR_AUTOFLIP_TORQUE`, rad/s²,
-   * under the car's top spin), and it starts past this lean and ends at `roofCos`.
-   */
-  rightingCos: Math.cos((80 * Math.PI) / 180),
-  rightingTorque: 50,
-  /** Lying this close to the deck counts as on it: the car hops a little as it rolls over. */
-  rightingGap: 0.3,
 } as const;
 
 /** The hitbox's radii of gyration squared, about the car's X (pitch), Y (yaw) and Z (roll), as Bullet's box inertia. */
@@ -188,43 +176,104 @@ export function hitFace(state: FlightState, n: Vec3, d: number, dt: number): num
 
 /** Bullet's `m_restitutionVelocityThreshold`, 0.2 m/s (10 UU/s): slower than this a hit does not bounce. */
 const REST_SPEED = 10 * RL_SCALE;
+/** Sequential-impulse solver iterations for multi-point hitbox contact manifolds (after Bullet). */
+const MANIFOLD_ITERS = 8;
 
 /**
- * The body hits something `arm` from its pivot, `depth` in, that faces it with normal `n`: out by the
- * depth, and Bullet's contact for the speed. The point rebounds with `bounce` of what it came in with and
- * loses sliding speed to friction, both by where it is on the car, so a hit off the middle goes mostly
- * into turning it. With the wheels down (`wheelsUp`) the car takes the same hit, but they hold it to the
- * plane it drives in. Returns the speed the point came in at.
+ * Resolves a single-point or multi-point (`arms`) hitbox contact against a surface with normal `n`
+ * and penetration `depth`, using Bullet's clamped sequential-impulse solver with Coulomb friction.
+ * With the wheels down (`wheelsUp`), velocity and spin stay in the driving plane. Returns the
+ * greatest inward impact speed across the contact points (u/s).
  */
-export function hitBody(state: FlightState, arm: Vec3, n: Vec3, depth: number, wheelsUp: Vec3 | null, bounce: number): number {
+export function hitBodyManifold(
+  state: FlightState,
+  arms: readonly Vec3[],
+  centroid: Vec3,
+  n: Vec3,
+  depth: number,
+  wheelsUp: Vec3 | null,
+  bounce: number,
+): number {
+  if (!arms.length) return 0;
   const q = stateQuat(state.rot);
   const out = wheelsUp ? norm3(addScaled3(n, wheelsUp, -dot3(n, wheelsUp))) : n;
-  // A hair further than the face, so the point does not start the next tick in it.
+  // A hair further than the face, so the points do not start the next tick in it.
   state.pos = addScaled3(state.pos, out, depth + 1e-4);
-  const w = spinOf(state);
-  const v = addScaled3(state.vel, cross3(w, arm), 1);
-  const vn = dot3(v, out);
-  if (vn >= 0) return 0;
-  const { turn, speed } = pushAt(q, arm, out);
-  const push = (-vn * (1 + (vn < -REST_SPEED ? bounce : 0))) / speed;
-  const slide = addScaled3(v, out, -vn);
-  const slip = Math.hypot(slide[0], slide[1], slide[2]);
-  let spin = addScaled3(w, turn, push);
-  let vel = addScaled3(state.vel, out, push);
-  if (slip > 1e-6) {
-    const along: Vec3 = [slide[0] / slip, slide[1] / slip, slide[2] / slip];
-    const drag = pushAt(q, arm, along);
-    const rub = Math.min(SURFACE.friction * push, slip / drag.speed);
-    spin = addScaled3(spin, drag.turn, -rub);
-    vel = addScaled3(vel, along, -rub);
+
+  const count = arms.length;
+  let hardest = 0;
+  const w0 = spinOf(state);
+  for (let i = 0; i < count; i++) {
+    const v = addScaled3(state.vel, cross3(w0, arms[i]), 1);
+    const vn = dot3(v, out);
+    if (vn < 0 && -vn > hardest) hardest = -vn;
   }
-  if (wheelsUp) {
-    spin = addScaled3([0, 0, 0], wheelsUp, dot3(spin, wheelsUp));
-    vel = addScaled3(vel, wheelsUp, -dot3(vel, wheelsUp));
+  if (hardest === 0) return 0;
+
+  // High-speed impacts and grounded wall scrapes use the face centroid (matching RocketSim's
+  // box-box impact); low-speed resting/sliding contacts solve all manifold corners via Bullet's
+  // sequential-impulse solver.
+  const active: readonly Vec3[] = wheelsUp || (count > 1 && hardest > REST_SPEED) ? [centroid] : arms;
+  const nPts = active.length;
+  const lambda = new Float64Array(nPts);
+  const targetVn = new Float64Array(nPts);
+  let activeHardest = 0;
+  for (let i = 0; i < nPts; i++) {
+    const v = addScaled3(state.vel, cross3(w0, active[i]), 1);
+    const vn = dot3(v, out);
+    if (vn < 0) {
+      if (-vn > activeHardest) activeHardest = -vn;
+      if (vn < -REST_SPEED) targetVn[i] = -vn * bounce;
+    }
+  }
+  if (activeHardest === 0) return 0;
+
+  const iters = nPts === 1 ? 1 : MANIFOLD_ITERS;
+  let vel = state.vel;
+  let spin = w0;
+  for (let iter = 0; iter < iters; iter++) {
+    for (let i = 0; i < nPts; i++) {
+      const arm = active[i];
+      const v = addScaled3(vel, cross3(spin, arm), 1);
+      const vn = dot3(v, out);
+      const { turn, speed } = pushAt(q, arm, out);
+      const dLambda = (targetVn[i] - vn) / speed;
+      const prev = lambda[i];
+      const next = Math.max(0, prev + dLambda);
+      const push = next - prev;
+      if (push === 0) continue;
+      lambda[i] = next;
+      vel = addScaled3(vel, out, push);
+      spin = addScaled3(spin, turn, push);
+
+      const vAfter = addScaled3(vel, cross3(spin, arm), 1);
+      const vnAfter = dot3(vAfter, out);
+      const slide = addScaled3(vAfter, out, -vnAfter);
+      const slip = Math.hypot(slide[0], slide[1], slide[2]);
+      if (slip > 1e-6) {
+        const along: Vec3 = [slide[0] / slip, slide[1] / slip, slide[2] / slip];
+        const drag = pushAt(q, arm, along);
+        const rub = Math.min(SURFACE.friction * push, slip / drag.speed);
+        vel = addScaled3(vel, along, -rub);
+        spin = addScaled3(spin, drag.turn, -rub);
+      }
+      if (wheelsUp) {
+        spin = addScaled3([0, 0, 0], wheelsUp, dot3(spin, wheelsUp));
+        vel = addScaled3(vel, wheelsUp, -dot3(vel, wheelsUp));
+      }
+    }
   }
   state.vel = vel;
   setSpin(state, spin);
-  return -vn;
+  return activeHardest;
+}
+
+/**
+ * The body hits something `arm` from its pivot, `depth` in, that faces it with normal `n`: out by the
+ * depth, and Bullet's contact for the speed. Returns the speed the point came in at.
+ */
+export function hitBody(state: FlightState, arm: Vec3, n: Vec3, depth: number, wheelsUp: Vec3 | null, bounce: number): number {
+  return hitBodyManifold(state, [arm], arm, n, depth, wheelsUp, bounce);
 }
 
 /**

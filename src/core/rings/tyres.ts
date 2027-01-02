@@ -104,7 +104,9 @@ export function driveTick(m: PlaneMotion, input: DriveInput, dt: number): void {
     const turnArm = c * x + s * y;
     const inertia = 1 + (turnArm * turnArm) / TURN2 + ARM_UP * ARM_UP * ((c * c) / ROLL2 + (s * s) / PITCH2);
     const push = (-SIDE_RATE * side * lat * grip * dt) / inertia;
-    const along = (maxBrake > 0 ? Math.max(-maxBrake, Math.min(maxBrake, -roll * ROLL_RATE)) : drive) * long * grip * dt;
+    // Cap per-wheel rolling friction rate so all four wheels together never overshoot zero in one tick.
+    const rollRate = Math.min(ROLL_RATE, 1 / (WHEELS.length * dt));
+    const along = (maxBrake > 0 ? Math.max(-maxBrake, Math.min(maxBrake, -roll * rollRate)) : drive) * long * grip * dt;
 
     const pf = c * along - s * push, pr = s * along + c * push;
     dFwd += pf;

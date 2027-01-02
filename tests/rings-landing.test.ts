@@ -294,27 +294,31 @@ describe('Coming down tilted: the car tips onto its wheels before it is on the g
     expect(roll({ ...NEUTRAL, roll: 1 })).toEqual(roll(NEUTRAL));
   });
 
-  it('never drops the car through the deck: it ends on its wheels or flat on its roof, whatever way up it comes', () => {
-    let roofs = 0, slowest = 0;
+  it('never drops the car through the deck: it ends on its wheels or flat on its roof, side, back, or nose, whatever way up it comes', () => {
+    let restingOffWheels = 0, slowest = 0;
     for (let pitch = -90; pitch <= 90; pitch += 15) {
       for (let roll = -180; roll < 180; roll += 15) {
         const model = new RocketFlightModel();
         const s = above(qFromPYR(pitch, 20, roll), 400);
         let lowest = Infinity, t = 0;
-        for (; !s.grounded && t < 300; t++) {
+        for (; !s.grounded && t < 480; t++) {
           model.step(s, NEUTRAL, [WIDE], DT);
           lowest = Math.min(lowest, s.pos[1]);
         }
         expect(lowest).toBeGreaterThan(PAD.surfaceY);
         if (s.grounded) { slowest = Math.max(slowest, t * DT); continue; }
-        roofs++;
-        expect(roofUp(s), `pitch ${pitch} roll ${roll}`).toBeLessThan(-0.99);
+        restingOffWheels++;
+        const sq: Quat = [s.rot[0], s.rot[1], s.rot[2], s.rot[3]];
+        const onFlatFace =
+          qRotate(sq, [0, 1, 0])[1] < -0.97 ||
+          Math.abs(qRotate(sq, [-1, 0, 0])[1]) > 0.97 ||
+          Math.abs(qRotate(sq, [0, 0, 1])[1]) > 0.97;
+        expect(onFlatFace, `pitch ${pitch} roll ${roll}`).toBe(true);
       }
     }
-    // On its nose, tail or side it is soon on its wheels.
     expect(slowest).toBeGreaterThan(0);
-    expect(slowest).toBeLessThan(1.4);
-    expect(roofs).toBeGreaterThan(0);
+    expect(slowest).toBeLessThan(4);
+    expect(restingOffWheels).toBeGreaterThan(0);
   }, 30_000);
 });
 
@@ -401,5 +405,78 @@ describe('On its roof', () => {
     for (let i = 0; i < 2 * TICK_RATE; i++) model.step(s, NEUTRAL, [], DT, [slab(15)]);
     expect(speedUU(s)).toBeLessThan(750);
     expect(roofUp(s)).toBeLessThan(-0.94);
+  });
+});
+
+describe('Pure HITBOX contact on side, back (taillights), and front (nose): no auto-righting assist', () => {
+  const settle = (q: Quat, fall = 300, ahead = 0) => {
+    const model = new RocketFlightModel();
+    const s = makeFlightState([0, PAD.surfaceY - lowestPoint(q) + 0.02, 0], [0, -fall * RL_SCALE, ahead * RL_SCALE], q, false);
+    let t = 0;
+    for (; t < 4 * TICK_RATE && !s.grounded; t++) model.step(s, NEUTRAL, [WIDE], DT);
+    return { s, sec: t * DT };
+  };
+
+  it('tips naturally by HITBOX geometry alone (no artificial righting torque) onto wheels or roof depending on the corner balance', () => {
+    // At 90° on side, back, or nose, the Octane HITBOX bottom sits +1.425 UU above CoM, so without
+    // any artificial righting torque it takes >0.45 s to tip naturally by gravity alone.
+    expect(settle(qFromPYR(0, 0, 90)).sec).toBeGreaterThan(0.45);
+    expect(settle(qFromPYR(90, 0, 0)).sec).toBeGreaterThan(0.5);
+    expect(settle(qFromPYR(-90, 0, 0)).sec).toBeGreaterThan(0.6);
+
+    // Past each face's HITBOX roof-corner balance angle (~133° side/back, ~118° front), gravity tips
+    // the car cleanly onto its roof instead of auto-righting it back onto its wheels.
+    for (const [pitch, roll] of [[0, 134], [0, -134], [134, 0], [-122, 0]] as const) {
+      const { s } = settle(qFromPYR(pitch, 0, roll));
+      expect(s.grounded, `pitch ${pitch} roll ${roll} should rest on roof`).toBe(false);
+      expect(roofUp(s), `pitch ${pitch} roll ${roll} should settle flat on roof`).toBeLessThan(-0.95);
+    }
+  });
+});
+
+describe('Tire screech on 1-4 wheel touchdowns', () => {
+  it('fires screech with impact speed on 1-2 wheel touchdowns, land on 3-4 wheel touchdowns, and never on jumps', () => {
+    const model = new RocketFlightModel();
+
+    // 2-wheel angled landing (nose up 25°): rear tyres touch first -> fires screech once with impact speed, then land.
+    const twoWheel = makeFlightState([0, REST_Y + 1.5, 0], [0, -10, 12], qFromPYR(25, 0, 0), false);
+    const actions2: string[] = [];
+    for (let i = 0; i < 60 && !twoWheel.grounded; i++) {
+      model.step(twoWheel, NEUTRAL, [WIDE], DT);
+      if (twoWheel.lastAction) actions2.push(twoWheel.lastAction);
+    }
+    expect(actions2).toContain('screech');
+    expect(actions2.filter((a) => a === 'screech')).toHaveLength(1);
+    expect(twoWheel.touchImpactSpeed).toBeGreaterThan(10);
+    expect(actions2.at(-1)).toBe('land');
+
+    // 1-wheel corner landing (pitched & rolled): single tyre touches first -> fires screech with impact speed.
+    const oneWheel = makeFlightState([0, REST_Y + 1.5, 0], [0, -10, 12], qFromPYR(24, 0, 24), false);
+    const actions1: string[] = [];
+    for (let i = 0; i < 60 && !oneWheel.grounded; i++) {
+      model.step(oneWheel, NEUTRAL, [WIDE], DT);
+      if (oneWheel.lastAction) actions1.push(oneWheel.lastAction);
+    }
+    expect(actions1).toContain('screech');
+    expect(oneWheel.touchImpactSpeed).toBeGreaterThan(10);
+
+    // Flat 4-wheel landing: lands directly with 'land' (which plays weighted landing + tire chirp).
+    const flat = makeFlightState([0, REST_Y + 1.5, 0], [0, -10, 12], qFromPYR(0, 0, 0), false);
+    const actionsFlat: string[] = [];
+    for (let i = 0; i < 60 && !flat.grounded; i++) {
+      model.step(flat, NEUTRAL, [WIDE], DT);
+      if (flat.lastAction) actionsFlat.push(flat.lastAction);
+    }
+    expect(actionsFlat).toEqual(['land']);
+    expect(flat.landImpactSpeed).toBeGreaterThan(10);
+
+    // Jumping off a pad never fires screech.
+    const jumping = makeFlightState([0, REST_Y, 0], [0, 0, 10], qFromPYR(0, 0, 0), true);
+    const jumpActs: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      model.step(jumping, { ...NEUTRAL, jump: i === 0, pitch: 1 }, [WIDE], DT);
+      if (jumping.lastAction) jumpActs.push(jumping.lastAction);
+    }
+    expect(jumpActs).toEqual(['jump']);
   });
 });

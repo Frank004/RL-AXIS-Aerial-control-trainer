@@ -25,35 +25,61 @@ describe('rings suspension', () => {
     expect(s.droop).toEqual([0, 0, 0, 0]);
   });
 
-  it('hangs its wheels by the whole travel in the air, within 0.2 s and without bouncing', () => {
+  it('separates the wheels on takeoff and retracts them back to rest in mid-air', () => {
     const s = makeSuspension();
-    run(s, AIR, 0.2);
-    for (const d of s.droop) expect(d).toBeGreaterThan(0.9 * SUSPENSION.droop);
-    for (let i = 0; i < 60; i++) {
-      stepSuspension(s, AIR, 1 / 60);
-      for (const d of s.droop) expect(d).toBeLessThanOrEqual(LANDING.maxTravel);
+    // Start resting on the deck so each wheel is in contact.
+    stepSuspension(s, REST, 1 / 60);
+    expect(s.droop).toEqual([0, 0, 0, 0]);
+    // Lifting off: wheels stay on the deck while within travel ("se despegan").
+    stepSuspension(s, { ...AIR, gaps: [0.22, 0.22, 0.22, 0.22] }, 1 / 60);
+    for (const d of s.droop) expect(d).toBeCloseTo(0.22, 6);
+    // Past travel: wheels separate completely and start springing back up in the air.
+    stepSuspension(s, AIR, 1 / 60);
+    for (const d of s.droop) {
+      expect(d).toBeGreaterThan(0.5 * SUSPENSION.droop);
+      expect(d).toBeLessThanOrEqual(LANDING.maxTravel);
     }
-    for (const d of s.droop) expect(d).toBeCloseTo(LANDING.maxTravel, 4);
+    // After ~0.4 s in the air they have returned to rest instead of hanging stretched out.
+    run(s, AIR, 0.45);
+    for (const d of s.droop) expect(Math.abs(d)).toBeLessThan(0.02);
   });
 
-  it('leaves the wheels on the ground while it is within their travel', () => {
+  it('tracks the ground smoothly while leaving it and compresses independently on touchdown', () => {
     const at = (g: number) => ({ ...AIR, gaps: [g, g, g, g] });
     const s = makeSuspension();
+    stepSuspension(s, REST, 1 / 60);
     stepSuspension(s, at(0.2), 1 / 60);
     expect(s.droop).toEqual([0.2, 0.2, 0.2, 0.2]);
-    run(s, AIR, 1);
-    stepSuspension(s, at(0.1), 1 / 60); // coming down: the tyres touch first
-    expect(s.droop).toEqual([0.1, 0.1, 0.1, 0.1]);
+    // Clear the ground and let wheels retract in the air.
+    run(s, AIR, 0.5);
+    for (const d of s.droop) expect(Math.abs(d)).toBeLessThan(0.02);
+    // Approaching from the air: wheels do not snap down before reaching the deck,
+    // and compress upward once the deck pushes into them.
+    stepSuspension(s, at(0.15), 1 / 60);
+    for (const d of s.droop) expect(Math.abs(d)).toBeLessThan(0.02);
+    stepSuspension(s, at(-0.12), 1 / 60);
+    expect(s.droop).toEqual([-0.12, -0.12, -0.12, -0.12]);
     stepSuspension(s, REST, 1 / 60);
     expect(s.droop).toEqual([0, 0, 0, 0]);
   });
 
-  it('gives each wheel its own gap on a tilted landing', () => {
-    const s = run(makeSuspension(), AIR, 1);
-    // Nose down with the front tyres touching: they take none of the travel, the rear ones reach.
-    stepSuspension(s, { ...AIR, gaps: [0, -0.01, 0.3, 2] }, 1 / 60);
-    expect(s.droop.slice(0, 3)).toEqual([0, -0.01, 0.3]); // a tyre under the face is pushed up
-    expect(s.droop[3]).toBeCloseTo(SUSPENSION.droop, 4);
+  it('reacts independently per wheel on an angled landing: only the touching side compresses', () => {
+    const s = makeSuspension();
+    stepSuspension(s, REST, 1 / 60);
+    run(s, AIR, 0.5);
+    // Tilted onto the right side (indices 1, 3): right wheels compress into their arches while left wheels (0, 2) stay at rest.
+    stepSuspension(s, { ...AIR, gaps: [0.8, -0.2, 0.85, -0.18] }, 1 / 60);
+    expect(Math.abs(s.droop[0])).toBeLessThan(0.02);
+    expect(s.droop[1]).toBeCloseTo(-0.2, 6);
+    expect(Math.abs(s.droop[2])).toBeLessThan(0.02);
+    expect(s.droop[3]).toBeCloseTo(-0.18, 6);
+    // If only a single front-left wheel hits a corner, only wheel 0 compresses.
+    run(s, AIR, 0.5);
+    stepSuspension(s, { ...AIR, gaps: [-0.25, 0.4, 0.6, 0.9] }, 1 / 60);
+    expect(s.droop[0]).toBeCloseTo(-0.25, 6);
+    expect(Math.abs(s.droop[1])).toBeLessThan(0.02);
+    expect(Math.abs(s.droop[2])).toBeLessThan(0.02);
+    expect(Math.abs(s.droop[3])).toBeLessThan(0.02);
   });
 
   it('squats under acceleration, dives under braking and comes back level', () => {

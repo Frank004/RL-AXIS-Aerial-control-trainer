@@ -25,7 +25,7 @@ export const STALL_MS = 20000;
 /** Optional callbacks the app wires into the Rings runtime once loaded. */
 export interface RingsHooks {
   onRingHit?: (impactSpeed: number) => void;
-  onCarAction?: (action: CarSoundAction) => void;
+  onCarAction?: (action: CarSoundAction, intensity?: number) => void;
   onLanding?: (strength: number) => void;
 }
 

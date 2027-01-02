@@ -181,10 +181,21 @@ export function lowestPoint(q: Quat): number {
   return min;
 }
 
+/** The lowest body/hitbox corner of a car in pose `q` (excluding the tyres), as a height from its pivot. */
+export function lowestBodyPoint(q: Quat): number {
+  let min = Infinity;
+  for (let i = TYRE_COUNT; i < CONTACT_POINTS.length; i++) {
+    const y = qRotate(q, CONTACT_POINTS[i])[1];
+    if (y < min) min = y;
+  }
+  return min;
+}
+
 /**
  * The pose to draw: the sim's pose with the settle's tilt over it, and the pivot held up so that
  * no tyre or corner goes under a deck at `deckY` (null when the car is not over one), less the
- * dip into the springs.
+ * dip into the springs. While airborne/touching down on 1-2 wheels (`!s.active`), only the chassis
+ * corners are clamped so touching wheels can compress independently into their suspension travel.
  */
 export function presentedPose(
   s: LandingSettle,
@@ -196,7 +207,7 @@ export function presentedPose(
   let y = simPos[1];
   // Only a car above the deck is held up by it: one falling past a pad, or under it, is not.
   if (deckY !== null && (s.active || simPos[1] >= deckY)) {
-    const floorY = deckY - lowestPoint(quat);
+    const floorY = deckY - (s.active ? lowestPoint(quat) : lowestBodyPoint(quat));
     if (floorY > y) y = floorY;
     y -= s.dip;
   }

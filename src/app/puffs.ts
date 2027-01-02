@@ -44,6 +44,14 @@ export const BOOST_TRAIL: PuffLook = { max: 96, rate: 90, life: [0.16, 0.32], si
  * within a car's length and gone in well under a second.
  */
 export const LAND_DUST: PuffLook = { max: 64, rate: 0, life: [0.4, 0.7], size: [0.4, 1.8], opacity: 0.35, color: 0xd9dbda, glow: false, jitter: 0.3, scatter: 7, up: [0.1, 0.7], rise: 0.2, drag: 4.5, alongPath: false };
+/**
+ * Subtle warm thruster-wash flame spreading radially across the surface right under the car on a jump.
+ */
+export const JUMP_FIRE: PuffLook = { max: 48, rate: 0, life: [0.14, 0.24], size: [0.42, 0.95], opacity: 0.42, color: 0xff8c2b, glow: true, jitter: 0.32, scatter: 10.5, up: [0.1, 0.45], rise: 0.2, drag: 8.0, alongPath: false };
+/**
+ * Subtle pale smoke ring dispersing outward across the surface around the jump thruster wash.
+ */
+export const JUMP_SMOKE: PuffLook = { max: 48, rate: 0, life: [0.34, 0.58], size: [0.45, 1.55], opacity: 0.24, color: 0xd8dde4, glow: false, jitter: 0.38, scatter: 7.5, up: [0.2, 0.7], rise: 0.35, drag: 5.5, alongPath: false };
 
 const VERTEX = /* glsl */ `
 attribute float aSize;
@@ -166,7 +174,49 @@ export class Puffs {
     for (let i = 0; i < puffs; i++) this.spawn(emitters[i % count], strength);
   }
 
+  /**
+   * Make `puffs` at once in a radial ring on the surface plane perpendicular to unit `normal` at
+   * `origin`, dispersing outward along the surface with a subtle lift along `normal`.
+   */
+  burstRing(puffs: number, strength: number, origin: THREE.Vector3, normal: THREE.Vector3) {
+    if (puffs <= 0) return;
+    const L = this.look;
+    if (Math.abs(normal.y) < 0.9) this.ref.set(0, 1, 0);
+    else this.ref.set(1, 0, 0);
+    this.t1.crossVectors(this.ref, normal).normalize();
+    this.t2.crossVectors(normal, this.t1);
+    for (let k = 0; k < puffs; k++) {
+      const i = this.next;
+      this.next = (i + 1) % L.max;
+      if (this.life[i] <= 0) this.alive++;
+      const angle = ((k + (Math.random() - 0.5) * 0.65) / puffs) * Math.PI * 2;
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      const dx = this.t1.x * ca + this.t2.x * sa;
+      const dy = this.t1.y * ca + this.t2.y * sa;
+      const dz = this.t1.z * ca + this.t2.z * sa;
+      const rad = L.jitter * (0.35 + 0.65 * Math.random());
+      const offN = 0.06 + Math.random() * 0.08;
+      const speed = L.scatter * (0.65 + 0.55 * Math.random());
+      const lift = L.up[0] + Math.random() * (L.up[1] - L.up[0]);
+      const j = i * 3;
+      this.pos[j] = origin.x + dx * rad + normal.x * offN;
+      this.pos[j + 1] = origin.y + dy * rad + normal.y * offN;
+      this.pos[j + 2] = origin.z + dz * rad + normal.z * offN;
+      this.vel[j] = dx * speed + normal.x * lift;
+      this.vel[j + 1] = dy * speed + normal.y * lift;
+      this.vel[j + 2] = dz * speed + normal.z * lift;
+      this.age[i] = 0;
+      this.life[i] = L.life[0] + Math.random() * (L.life[1] - L.life[0]);
+      this.strength[i] = 0.35 + 0.65 * strength;
+      this.size[i] = L.size[0];
+      this.alpha[i] = 0;
+    }
+  }
+
   private readonly between = new THREE.Vector3();
+  private readonly ref = new THREE.Vector3();
+  private readonly t1 = new THREE.Vector3();
+  private readonly t2 = new THREE.Vector3();
 
   private spawn(at: THREE.Vector3, amount: number) {
     const L = this.look, i = this.next;

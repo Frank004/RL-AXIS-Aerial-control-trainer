@@ -1126,14 +1126,14 @@ describe('Wavedash: one rule for a pad, a wall and a curve', () => {
     return { down, speed: dot3(car.vel, f.ahead) / RL_SCALE };
   };
 
-  // RocketSim: ticks from the dodge to three wheels down (Infinity: thrown off), and the speed along
-  // the face half a second later. A dodge pushes along the ground of the world, so off a wall part of
-  // the push goes outward: its window is shorter, and it keeps 500 cos(tilt) of the 500 UU/s.
+  // Ticks from the dodge to three wheels down (Infinity: thrown off), and the speed along the face
+  // half a second later (RocketSim's dodge impulse plus the wavedash surface burst `FLIGHT.wavedashBonus`).
+  const dashBonusUU = FLIGHT.wavedashBonus / RL_SCALE;
   it.each<[string, number, number, 'front' | 'side', number, number]>([
-    ['pad', 15, 16, 'front', Infinity, 0], ['pad', 15, 20, 'front', 6, 1231], ['pad', 15, 23, 'front', 5, 1227], ['pad', 15, 26, 'front', 3, 1224], ['pad', 15, 28, 'front', 1, 1224],
-    ['pad', 30, 21, 'front', 9, 1218], ['pad', 30, 25, 'front', 7, 1213], ['pad', 30, 28, 'front', 5, 1211], ['pad', 30, 31, 'front', 3, 1209],
-    ['wall', 15, 24, 'front', Infinity, 0], ['wall', 15, 28, 'front', 7, 1453], ['wall', 15, 31, 'front', 6, 1457], ['wall', 15, 34, 'front', 3, 1467], ['wall', 15, 36, 'front', 2, 1472],
-    ['wall', 30, 30, 'front', Infinity, 0], ['wall', 30, 34, 'front', Infinity, 0], ['wall', 30, 37, 'front', Infinity, 0], ['wall', 30, 40, 'front', 3, 1458], ['wall', 30, 42, 'front', 1, 1480],
+    ['pad', 15, 16, 'front', Infinity, 0], ['pad', 15, 20, 'front', 6, 1231 + dashBonusUU], ['pad', 15, 23, 'front', 5, 1227 + dashBonusUU], ['pad', 15, 26, 'front', 3, 1224 + dashBonusUU], ['pad', 15, 28, 'front', 1, 1224 + dashBonusUU],
+    ['pad', 30, 21, 'front', 9, 1218 + dashBonusUU], ['pad', 30, 25, 'front', 7, 1213 + dashBonusUU], ['pad', 30, 28, 'front', 5, 1211 + dashBonusUU], ['pad', 30, 31, 'front', 3, 1209 + dashBonusUU],
+    ['wall', 15, 24, 'front', Infinity, 0], ['wall', 15, 28, 'front', 7, 1453 + dashBonusUU], ['wall', 15, 31, 'front', 6, 1457 + dashBonusUU], ['wall', 15, 34, 'front', 3, 1467 + dashBonusUU], ['wall', 15, 36, 'front', 2, 1472 + dashBonusUU],
+    ['wall', 30, 30, 'front', Infinity, 0], ['wall', 30, 34, 'front', Infinity, 0], ['wall', 30, 37, 'front', Infinity, 0], ['wall', 30, 40, 'front', 3, 1458 + dashBonusUU], ['wall', 30, 42, 'front', 1, 1480 + dashBonusUU],
   ])('%s, nose %i° up, dodge on tick %i (%s): %f ticks to the ground', (face, tilt, tick, way, down, speed) => {
     const got = dash(face, tilt, tick, way);
     if (down === Infinity) { expect(got.down).toBe(Infinity); return; }

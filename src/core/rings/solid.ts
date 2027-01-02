@@ -5,7 +5,7 @@ import { FLIGHT, PLATFORM_GEOM } from './constants.ts';
 import type { RingPlatform } from './course.ts';
 import type { FlightState } from './flight.ts';
 import { SURFACE, addScaled3, cross3, dot3, type Surface } from './surfaces.ts';
-import { TOUCHDOWN, hitBody, wheelsOff } from './touchdown.ts';
+import { TOUCHDOWN, hitBodyManifold, wheelsOff } from './touchdown.ts';
 
 /**
  * The car's body against the course's pieces, from any side. Every piece is a solid, not a face: a pad
@@ -115,11 +115,58 @@ function normalAt(s: Solid, p: Vec3, axis: number, sign: number): Vec3 {
 interface Hit {
   depth: number;
   n: Vec3;
+  /** Centroid of the penetrating hitbox cluster, used for high-speed bounces and grounded wall scrapes. */
   arm: Vec3;
+  /** Up to 4 extremal hitbox contact arms in the contact plane, solved via Bullet's sequential-impulse manifold when resting. */
+  arms: Vec3[];
   /** In the driven face of something that takes wheels. */
   driven: boolean;
   /** It came up from under a car on its wheels. */
   under: boolean;
+}
+
+/**
+ * Reduces a cluster of penetrating hitbox points to up to 4 extremal support points in the contact
+ * plane perpendicular to `n` (1 for a corner, 2 for an edge, 4 for a flat face).
+ */
+function contactManifold(together: readonly { arm: Vec3 }[], n: Vec3): Vec3[] {
+  if (together.length <= 1) return [together[0].arm];
+  const a0 = together[0].arm;
+  let bestSq = 0;
+  let u: Vec3 = [0, 0, 0];
+  for (let i = 1; i < together.length; i++) {
+    const dx = together[i].arm[0] - a0[0], dy = together[i].arm[1] - a0[1], dz = together[i].arm[2] - a0[2];
+    const dn = dx * n[0] + dy * n[1] + dz * n[2];
+    const px = dx - n[0] * dn, py = dy - n[1] * dn, pz = dz - n[2] * dn;
+    const sq = px * px + py * py + pz * pz;
+    if (sq > bestSq) { bestSq = sq; u = [px, py, pz]; }
+  }
+  const uLen = Math.sqrt(bestSq);
+  if (uLen <= 1e-4) return [a0];
+  const t1: Vec3 = [u[0] / uLen, u[1] / uLen, u[2] / uLen];
+  const t2 = cross3(n, t1);
+  let min1 = Infinity, max1 = -Infinity, min2 = Infinity, max2 = -Infinity;
+  let pMin1 = a0, pMax1 = a0;
+  const bestDiag = [-Infinity, -Infinity, -Infinity, -Infinity];
+  const diagArm: Vec3[] = [a0, a0, a0, a0];
+  for (const h of together) {
+    const c1 = dot3(h.arm, t1), c2 = dot3(h.arm, t2);
+    if (c1 < min1) { min1 = c1; pMin1 = h.arm; }
+    if (c1 > max1) { max1 = c1; pMax1 = h.arm; }
+    if (c2 < min2) min2 = c2;
+    if (c2 > max2) max2 = c2;
+    const d0 = c1 + c2, d1 = c1 - c2, d2 = -c1 + c2, d3 = -c1 - c2;
+    if (d0 > bestDiag[0]) { bestDiag[0] = d0; diagArm[0] = h.arm; }
+    if (d1 > bestDiag[1]) { bestDiag[1] = d1; diagArm[1] = h.arm; }
+    if (d2 > bestDiag[2]) { bestDiag[2] = d2; diagArm[2] = h.arm; }
+    if (d3 > bestDiag[3]) { bestDiag[3] = d3; diagArm[3] = h.arm; }
+  }
+  const candidates = max2 - min2 > 0.1 ? diagArm : [pMin1, pMax1];
+  const out: Vec3[] = [];
+  for (const c of candidates) {
+    if (out.every((e) => Math.hypot(c[0] - e[0], c[1] - e[1], c[2] - e[2]) > 0.05)) out.push(c);
+  }
+  return out.length ? out : [a0];
 }
 
 /** A driving car's nose goes this far into a face that rises ahead of it (u) before that lifts it: more is a hit, less the join of two pieces. */
@@ -166,11 +213,12 @@ function deepest(s: Solid, body: readonly Vec3[], state: FlightState, prevPos: V
   const worst = together.reduce((a, b) => (b.depths[out] > a.depths[out] ? b : a));
   const n = normalAt(s, worst.at, out >> 1, out & 1 ? 1 : -1);
   const arm = [0, 1, 2].map((i) => together.reduce((sum, h) => sum + h.arm[i], 0) / together.length) as Vec3;
-  if (!wheelsUp) return { depth: deep, n, arm, driven, under: false };
+  const arms = wheelsUp ? [arm] : contactManifold(together, n);
+  if (!wheelsUp) return { depth: deep, n, arm, arms, driven, under: false };
   const lean = dot3(n, wheelsUp);
   const across = Math.sqrt(Math.max(0, 1 - lean * lean));
-  if (lean >= UNDER_WHEELS_COS) return deep > LIFT_DEPTH ? { depth: deep, n, arm, driven, under: true } : null;
-  return across < MIN_ACROSS ? null : { depth: deep / across, n, arm, driven, under: false };
+  if (lean >= UNDER_WHEELS_COS) return deep > LIFT_DEPTH ? { depth: deep, n, arm, arms, driven, under: true } : null;
+  return across < MIN_ACROSS ? null : { depth: deep / across, n, arm, arms, driven, under: false };
 }
 
 /** A point this close over a deck is on it, and one that has sunk in no deeper than this is still on its top (u). */
@@ -237,7 +285,7 @@ export function hitSolids(
     }
     // On its wheels' side of a face that takes them (its tail over the edge it is leaving) the car leans on it, as in `hitFace`.
     const leaning = hit.driven && (on === state.leftFace || dot3(qRotate(stateQuat(state.rot), [0, 1, 0]), hit.n) >= TOUCHDOWN.catchCos);
-    const speed = hitBody(state, hit.arm, hit.n, hit.depth, wheelsUp, leaning ? 0 : SURFACE.restitution);
+    const speed = hitBodyManifold(state, hit.arms, hit.arm, hit.n, hit.depth, wheelsUp, leaning ? 0 : SURFACE.restitution);
     if (!leaning) hardest = Math.max(hardest, speed);
   }
   return hardest;

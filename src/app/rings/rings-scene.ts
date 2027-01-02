@@ -1243,16 +1243,24 @@ export class RingsWorld {
     if (st.contact) this.lastFace = st.contact;
     else if (st.grounded) this.lastFace = null;
 
-    // How far each wheel is from the face under it. The dip is put back: it is the body that
-    // sinks, not the ground that comes closer.
+    // How far each wheel is from the face under it, using the presented pose (including `dip`) so
+    // each wheel compresses independently where it meets the deck or surface while airborne wheels
+    // stay unaffected.
     const drive = this.drive;
     drive.gaps.fill(Infinity);
     const face = st.contact ?? (st.grounded ? null : this.lastFace);
     if (face) {
       const at = sampleSurface(face, shown.pos);
-      if (at.edge <= 0) this.wheelGaps(shown.quat, at.n, at.d, drive.gaps);
+      if (at.edge <= 0) this.wheelGaps(shown.quat, at.n, at.d - (deckY === null ? dip : 0), drive.gaps);
     }
-    if (!st.contact && deckY !== null) this.wheelGaps(shown.quat, [0, 1, 0], shown.pos[1] + dip - deckY, drive.gaps);
+    if (!st.contact && !st.grounded && sim.currentLevel.surfaces.length) {
+      for (const s of sim.currentLevel.surfaces) {
+        if (!s.drivable || s === face) continue;
+        const at = sampleSurface(s, shown.pos);
+        if (at.edge <= 0 && at.d < 3) this.wheelGaps(shown.quat, at.n, at.d, drive.gaps);
+      }
+    }
+    if (!st.contact && deckY !== null) this.wheelGaps(shown.quat, [0, 1, 0], shown.pos[1] - deckY, drive.gaps);
 
     // What the wheels did to the body over the sim's last tick: its change of velocity less
     // gravity, so it holds on any face and through a pause.
@@ -1274,10 +1282,9 @@ export class RingsWorld {
     const out = this.susp;
     out.pitch = this.suspension.pitch;
     out.roll = this.suspension.roll;
-    // Over a pad `presentedPose` has lowered the whole car by the dip, so the wheels come back up
-    // by it; on any other face it has not, so the body goes down toward its wheels instead.
-    // The dip is straight down and the wheels travel along the car's own up, so a tilted car takes more.
-    out.lift = deckY !== null ? dip / Math.max(0.5, qRotate(shown.quat, [0, 1, 0])[1]) : 0;
+    // Per-wheel `droop` already encodes each wheel's independent compression against the surface,
+    // so no uniform 4-wheel `lift` overrides the wheels on an angled landing.
+    out.lift = 0;
     out.heave = deckY !== null ? 0 : -dip;
     return out;
   }
