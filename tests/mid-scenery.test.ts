@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { RING_GEOM, getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
 import { COUNTRY_LAND, buildCountry, hasMidLand, landOnly } from '../src/app/rings/rings-country.ts';
+import type { Beside } from '../src/app/rings/gauntlet-land.ts';
 import { buildBackdrop } from '../src/app/rings/rings-backdrop.ts';
 import { LOW, buildWorldScenery } from '../src/app/rings/rings-themes.ts';
 import { ISLES } from '../src/app/rings/rings-isles.ts';
@@ -247,6 +248,69 @@ describe('the sea of the Beach', () => {
       expect(count(SURF, false)).toBeGreaterThan(3);
       for (const ground of grounds) for (const r of waterline(ground)) { expect(r).toBeGreaterThan(0.3); expect(r).toBeLessThan(0.62); }
     }
+  });
+});
+
+describe('the islets of the Beach', () => {
+  /** As many levels on as the scene may have in the picture at once (rings-scene.ts). */
+  const TOGETHER = 4;
+  type Isle = { x: number; z: number; r: number; bare: boolean };
+  /** The islets of a level as it is drawn, and which of them have nothing on them. Stacks that stand in the sea are one too, all those of a landmark together. */
+  const islesOf = (level: RingsLevel, beside: Beside | null): Isle[] => {
+    const g = new THREE.Group(), kit = fineKit('beach')!, { pieces, groups, scenes } = kit.isles!, sand = scenes[groups!.bare].ground ?? [], m = new THREE.Matrix4(), found: Isle[] = [], stacks: [x: number, z: number][] = [];
+    buildWorldScenery(level, g, beside);
+    for (const o of g.children) if (o instanceof THREE.InstancedMesh) {
+      const piece = o.name === ISLES ? pieces.findIndex((p) => p.geometry === o.geometry) : -1, ground = !!pieces[piece]?.deck;
+      if (!ground && !kit.props.some((p) => p.geometry === o.geometry)) continue;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        const at = new THREE.Vector3().setFromMatrixPosition(m);
+        if (ground) found.push({ x: at.x, z: at.z, r: new THREE.Vector3().setFromMatrixColumn(m, 0).length() / 2, bare: sand.includes(piece) });
+        else stacks.push([at.x, at.z]);
+      }
+    }
+    const inSea = stacks.filter(([x, z]) => found.every((f) => Math.hypot(f.x - x, f.z - z) > f.r));
+    const off = (p: RingsLevel['props'][number], [x, z]: [number, number]): number => Math.hypot(p.pos[0] - x, p.pos[2] - z);
+    for (const p of new Set(inSea.map((at) => level.props.filter((q) => !q.hanging).reduce((a, b) => off(b, at) < off(a, at) ? b : a))))
+      found.push({ x: p.pos[0], z: p.pos[2], r: p.radius * kit.props.find((k) => p.variant < k.upTo)!.spread, bare: false });
+    return found;
+  };
+  const gap = (a: Isle, b: Isle): number => Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r;
+  /** Puts together those less than `near` from each other. */
+  const groupsOf = (isles: readonly Isle[], near: number): Isle[][] => {
+    const left = new Set(isles), out: Isle[][] = [];
+    for (const first of isles) {
+      if (!left.delete(first)) continue;
+      const group = [first];
+      for (const a of group) for (const b of left) if (gap(a, b) < near) { left.delete(b); group.push(b); }
+      out.push(group);
+    }
+    return out;
+  };
+  const nearest = (groups: Isle[][]): number => Math.min(...groups.flatMap((a, i) => groups.slice(i + 1).flatMap((b) => a.flatMap((p) => b.map((t) => gap(p, t))))));
+
+  it('stand in groups of three at most with open water between them, in every level and along a whole Endless route', () => {
+    setSceneryDetail('mid');
+    const { most, near, apart } = fineKit('beach')!.isles!.groups!, course = getEndlessCourse('beach');
+    expect(most).toBe(3);
+    const levels = getRingsCourse('beach').map((level) => islesOf(level, null)), route = course.map((level, n) => islesOf(level, { before: course[n - 1], after: course[n + 1], others: course.filter((_, i) => Math.abs(i - n) > 1 && Math.abs(i - n) <= TOGETHER) }));
+    for (const isles of [...levels, ...route]) {
+      // The ground of an islet is up to a sixth narrower than the place it was given.
+      const groups = groupsOf(isles, near + 20);
+      expect(Math.max(...groups.map((g) => g.length))).toBeLessThanOrEqual(most);
+      expect(nearest(groups)).toBeGreaterThan(apart - 0.5);
+      expect(isles.length).toBeLessThanOrEqual(13);
+    }
+    expect(Math.min(...levels.map((l) => l.length))).toBeGreaterThan(3);
+    expect(route.flat().length / route.length).toBeGreaterThan(2);
+    // And with all the levels that may be in the picture with it.
+    route.forEach((_, n) => expect(Math.max(...groupsOf(route.slice(n, n + TOGETHER + 1).flat(), near + 20).map((g) => g.length))).toBeLessThanOrEqual(most));
+  });
+  it('are bare sand some of them, and not most', () => {
+    setSceneryDetail('mid');
+    const isles = getRingsCourse('beach').flatMap((level) => islesOf(level, null)), bare = isles.filter((i) => i.bare).length / isles.length;
+    expect(bare).toBeGreaterThan(0.25);
+    expect(bare).toBeLessThan(0.5);
   });
 });
 

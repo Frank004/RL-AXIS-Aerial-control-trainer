@@ -172,6 +172,8 @@ const WATER = [rgb(0xe9fbf6), rgb(0x35a9b6)] as const;
 const BOAT = keep('beach-boat', boat), SHELLS = keep('beach-shells', () => shells(4));
 
 const GROUND: GroundLook = { foot: mix(B.wet, rgb(0x1f7f8c), 0.55), side: B.wet, shore: B.sand, top: mix(B.sand, B.light, 0.5), topHi: mix(B.grass, B.grassDry, 0.25), wet: B.wet };
+/** The same with no grass on it. */
+const BAR: GroundLook = { ...GROUND, top: mix(B.sand, B.light, 0.3), topHi: mix(B.sand, B.light, 0.6) };
 /** Palms, bushes, stones and driftwood on sand or on a rock, and stacks in the water. */
 const ISLES: IsleSpec = {
   pieces: [
@@ -180,6 +182,7 @@ const ISLES: IsleSpec = {
     { make: () => farModel((f) => crag(f, 5)), deck: 23.5, reach: 26 },
     ...[PALMS[0], PALMS[1], BUSH, OUTCROP, GRASSY, WOODY].map((make) => ({ make })),
     { prop: 2, tall: 72 / 50 }, { make: BOAT }, { make: SHELLS },
+    { make: () => farModel((f) => lowGround(f, BAR, 4.5, 6)), deck: 4.5, reach: 32 },
   ],
   scenes: [
     // A few palms, the tallest in the middle.
@@ -198,9 +201,11 @@ const ISLES: IsleSpec = {
     { ground: [0, 1], parts: [{ of: [3, 4], n: [4, 5], d: [5, 26], size: [24, 52] }, { of: [6], n: [2, 3], d: [15, 27], size: [16, 38] }, { of: [10], n: [1, 1], d: [29, 32], size: [15, 17] }, { of: [5], n: [2, 3], d: [21, 30], size: [8, 13] }] },
     // Great: a crag with a wood on it.
     { ground: [2], parts: [{ of: [3, 4], n: [3, 3], d: [3, 18], size: [26, 48] }, { of: [6], n: [1, 2], d: [13, 20], size: [15, 27] }, { of: [5], n: [2, 3], d: [14, 22], size: [8, 12] }] },
+    // Sand, and nothing on it.
+    { ground: [12], parts: [] },
   ],
   places: [{ scenes: [0, 1, 2], own: 0 }, { scenes: [1, 0, 3, 2], own: 0 }, { scenes: [4, 3], own: 0.4 }, { scenes: [5, 1, 3], own: 0 }],
   grand: [6, 7, 6],
   sea: true,
-  share: 0.65, // open water between one and the next
+  groups: { most: 3, near: 60, apart: 190, great: 1, bare: 8 },
 };
