@@ -658,7 +658,7 @@ No se ha medido nada de esta sección en un móvil.
 Cambia qué se ve cerca del camino en los seis mapas generados, en mid poly:
 
 - Cada islita es una escena: una pieza manda y las demás la acompañan. Entre una y otra el suelo queda libre, con tres islas grandes por nivel. La niebla baja queda a media distancia.
-- **Beach:** la niebla son olas en zigzag que avanzan y se retiran (`tide-mist.ts`), y cada islita tiene orilla con espuma (`shore-surf.ts`).
+- **Beach:** la niebla son olas en zigzag que avanzan y se retiran (`tide-mist.ts`), y cada islita tiene orilla con espuma (`shore-surf.ts`). Después de medir, `feat/beach-fewer-isles` le quitó un tercio de las islas (de unas 25 a 16 por nivel, contando rocas sueltas) y dejó 1,5 palmas por isla en vez de 2,4: dibuja menos que en la tabla.
 - **Caves:** los picos del techo van en parches; no hay placas ni tubos. También en low poly.
 - **Jungle:** lo que cuelga sube a una niebla densa (`canopy-mist.ts`) y el cielo es más oscuro, también en low poly. El musgo va en grupos.
 
