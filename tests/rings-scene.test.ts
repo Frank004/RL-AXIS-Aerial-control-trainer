@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import * as THREE from 'three';
 import { RL_CAM_DEFAULT, RingsWorld } from '../src/app/rings/rings-scene.ts';
 import { LANDSCAPE, LOW } from '../src/app/rings/rings-themes.ts';
 import { FLOOR_SHADOW } from '../src/app/rings/gauntlet-forms.ts';
 import { HORIZON } from '../src/app/rings/rings-backdrop.ts';
+import { setSceneryDetail } from '../src/app/rings/scenery-detail.ts';
 import { DT, TICK_RATE, stateQuat } from '../src/core/physics.ts';
 import { DEG, angleBetweenDeg, qFromPYR, qRotate } from '../src/core/math.ts';
 import {
@@ -97,7 +98,7 @@ function flyToPad(world: RingsWorld, sim: RingsSim, each?: () => void) {
 }
 
 describe('RingsWorld on the Endless route', () => {
-  it.each(['beach', 'caves', 'jungle', 'ice'] as const)('on %s nothing comes or goes in plain sight: what is in the picture is drawn', (mapId) => {
+  it.each(['beach', 'caves', 'jungle', 'ice', 'fire', 'forest'] as const)('on %s nothing comes or goes in plain sight: what is in the picture is drawn', (mapId) => {
     const course = getEndlessCourse(mapId);
     const sim = new RingsSim({ mapId, mode: 'normal', route: 'endless', course, flightModel: carried });
     const { scene, world } = makeWorld();
@@ -193,7 +194,10 @@ describe('RingsWorld on the Endless route', () => {
     world.dispose();
   });
 
+  // In low poly, whose faces meet side to side; the finer land has a check of its own (mid-scenery.test.ts).
   it.each(['beach', 'ice', 'fire'] as const)('on %s the land is closed all round: the course comes back behind it and sees its far side', (mapId) => {
+    setSceneryDetail('low');
+    onTestFinished(() => setSceneryDetail('mid'));
     const course = getEndlessCourse(mapId);
     const { world } = makeWorld();
     const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];

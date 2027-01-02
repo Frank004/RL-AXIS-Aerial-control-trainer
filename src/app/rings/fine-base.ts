@@ -4,6 +4,7 @@ import { gradedByMap } from '../grade.ts';
 import { mix, type PropModel, type RGB, type V3, type WorldKit } from './rings-props.ts';
 import { Form, darken, formMaterial, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, vary } from './gauntlet-meadow.ts';
+import type { IsleSpec } from './rings-isles.ts';
 
 /**
  * What the new models of every generated map are made with (fine-kit.ts and the files beside it):
@@ -79,6 +80,7 @@ export interface KitSpec {
   hangerOver?: number;
   heads?: Make[];
   ropes?: WorldKit['ropes'];
+  isles?: IsleSpec;
   /** The material, when it is not the new models' own (`fineMaterial`): a kit that keeps some of its first models keeps theirs. */
   material?: () => THREE.Material;
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RingsMapId } from '../../core/rings/index.ts';
 import { gradedByMap } from '../grade.ts';
+import type { Isles } from './rings-isles.ts';
 
 /**
  * Procedural low-poly scenery for the Rings worlds.
@@ -1534,6 +1535,8 @@ export interface WorldKit {
   heads?: THREE.BufferGeometry[];
   /** Ropes strung from one hanging thing to another, a level's in one mesh. */
   ropes?: (spans: readonly RopeSpan[]) => THREE.BufferGeometry;
+  /** The pieces the islets beside the course are put together from, where each is made in its place (rings-isles.ts). */
+  isles?: Isles;
   material: THREE.Material;
 }
 

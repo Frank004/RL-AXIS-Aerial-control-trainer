@@ -16,6 +16,7 @@ import { BOOST_TRAIL, JUMP_FIRE, JUMP_SMOKE, LAND_DUST, Puffs, TYRE_SMOKE } from
 import { BALL_RADIUS, HITBOX, MODEL_SHIFT, PART_AXIS, contactDistance, fromCar } from '../core/touch.ts';
 import type { TouchPart } from '../core/rounds.ts';
 import type { BallSkin } from './store.ts';
+import { noteProcessorDrawing } from './picture.ts';
 
 export type CamId = 'main' | 'ball' | 'thumb' | 'menu' | 'practice' | 'side' | 'preview' | 'ballpick' | 'rings';
 export type Tint = 'ghost' | 'pass' | 'fail';
@@ -256,6 +257,7 @@ export class Scene3D {
     if (diagAsked() !== null) { const gl = this.renderer.getContext(); diagNote('depth', String(gl.getParameter(gl.DEPTH_BITS))); }
     installGrade(this.renderer);
     this.software = isSoftware(this.renderer.getContext());
+    noteProcessorDrawing(this.software);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // blurred by the light's shadow radius
     if (import.meta.env.VITE_PERF) installPerfProbe(this.renderer, () => this.dynRes.scale); // measurement builds only, see perf-probe.ts

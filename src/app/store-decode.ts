@@ -17,6 +17,7 @@ import { RINGS_CAMERAS, RINGS_MAPS, RINGS_MODES, RINGS_ROUTES, type RingsCamera,
 import { RING_CAM_MODES, type RingCamMode } from '../core/rings/camera.ts';
 import type { RollSet } from '../core/guide.ts';
 import { LAYOUT_ITEMS, LAYOUT_KEYS, SIZE_LIMITS, defaultSizes, type ScreenLayout, type ScreenSizes } from './screen-layout.ts';
+import { SCENERY_DETAILS, type SceneryDetail } from './rings/scenery-detail.ts';
 import type { Lang } from './i18n.ts';
 import type { CarKind } from './cars.ts';
 
@@ -99,6 +100,10 @@ export interface Prefs {
   realistic: boolean;
   /** The far landscape of the Rings maps: the land round a course and the rows on the horizon. Off for a lighter picture. */
   landscape: boolean;
+  /** How finely the Rings maps' scenery is made; null, as the device is advised (picture.ts). */
+  scenery: SceneryDetail | null;
+  /** Mist on the floor of the Rings maps that have it; null, as the device is advised. */
+  mist: boolean | null;
   /** Where the stick guide sits while playing. An upright phone always uses the bottom; a sideways one always uses a side. */
   guidePos: GuidePos;
   /** The stick and buttons drawn over the game for touch screens. Off by default. */
@@ -180,7 +185,7 @@ export const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', screenMirror: false, screenLayout: {}, screenSizes: defaultSizes(), showHitbox: false, effects: true, realistic: false, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', screenMirror: false, screenLayout: {}, screenSizes: defaultSizes(), showHitbox: false, effects: true, realistic: false, landscape: true, scenery: null, mist: null, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
   ...defaultCamPrefs(),
 });
@@ -311,6 +316,8 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     effects: bool(get(raw, 'effects'), d.effects),
     realistic: bool(get(raw, 'realistic'), d.realistic),
     landscape: bool(get(raw, 'landscape'), d.landscape),
+    scenery: pick<SceneryDetail | null>(SCENERY_DETAILS, get(raw, 'scenery'), d.scenery),
+    mist: typeof get(raw, 'mist') === 'boolean' ? get(raw, 'mist') as boolean : d.mist,
     guidePos: pick(GUIDE_POS, get(raw, 'guidePos'), d.guidePos),
     screenControls: bool(get(raw, 'screenControls'), d.screenControls),
     screenRoll: pick(SCREEN_ROLLS, get(raw, 'screenRoll'), d.screenRoll),

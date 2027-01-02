@@ -6,6 +6,14 @@ import { hash, type ChunkLook } from './gauntlet-meadow.ts';
 import type { WoodsLook } from './gauntlet-grove.ts';
 import { farModel, farPalm, farPine, farRound, landSlices, wayOf, type Beside, type LandLook, type Block } from './gauntlet-land.ts';
 import { drain, type Slices } from './rings-steps.ts';
+import { fineMaterial } from './fine-base.ts';
+import { midBeachLand } from './mid-beach.ts';
+import { midCavesLand } from './mid-caves.ts';
+import { midFireLand } from './mid-fire.ts';
+import { midForestLand } from './mid-forest.ts';
+import { midIceLand } from './mid-ice.ts';
+import { midJungleLand } from './mid-jungle.ts';
+import { sceneryDetail } from './scenery-detail.ts';
 
 /**
  * The country round a generated level: some way out from its rings the ground rises out of the
@@ -19,6 +27,9 @@ type GeneratedMap = Exclude<RingsMapId, 'gauntlet'>;
 
 /** Name of the meshes of what grows on the land: dropped with the ground clutter when a machine struggles. */
 export const COUNTRY_GROWTH = 'ground-clutter';
+
+/** Name of the mesh of the land itself. */
+export const COUNTRY_LAND = 'country-land';
 
 /** How far scenery's own footprint is kept free of land, on top of its size (u). */
 const HOLLOW = { prop: 22, pad: 46, spire: 26 };
@@ -156,7 +167,37 @@ function countryOf(map: GeneratedMap): LandLook {
   }
 }
 
-const looks = new Map<GeneratedMap, LandLook>();
+/** The maps whose land is made in mid poly too, each from its first look. */
+const MID: Partial<Record<GeneratedMap, (base: LandLook) => Generator<void, LandLook>>> = {
+  beach: midBeachLand, ice: midIceLand, forest: midForestLand, fire: midFireLand, caves: midCavesLand, jungle: midJungleLand,
+};
+
+/** Whether a map's land is made in mid poly too. */
+export const hasMidLand = (map: GeneratedMap): boolean => !!MID[map];
+
+const looks = new Map<string, LandLook>();
+const making = new Map<string, Slices>();
+const lookKey = (map: GeneratedMap): string => `${map}:${sceneryDetail() === 'mid' && MID[map] ? 'mid' : 'low'}`;
+function* makeLook(map: GeneratedMap, key: string, mid: typeof MID[GeneratedMap]): Slices {
+  const base = countryOf(map);
+  yield;
+  looks.set(key, mid ? yield* mid(base) : base);
+}
+/** The making of what a map's land is made of and grows, a model at a time; `countrySlices` finishes whatever of it is left. */
+export function* countryLookSlices(map: RingsMapId): Slices {
+  if (map === 'gauntlet') return;
+  const key = lookKey(map);
+  if (looks.has(key)) return;
+  let work = making.get(key);
+  if (!work) making.set(key, work = makeLook(map, key, sceneryDetail() === 'mid' ? MID[map] : undefined));
+  while (!work.next().done) yield;
+}
+/** The land's material in mid poly is the map's own, so what glows in it does; one for a map. */
+const materials = new Map<GeneratedMap, THREE.Material>();
+
+let bare = false;
+/** Tests: the land by itself, with nothing on it and nothing running down it. */
+export function landOnly(v: boolean): void { bare = v; }
 
 /** Adds the country round `level` to `target`: one mesh of ground and one draw for each kind of thing that grows on it. */
 export function buildCountry(level: RingsLevel, target: THREE.Group, beside: Beside | null): void {
@@ -166,8 +207,9 @@ export function buildCountry(level: RingsLevel, target: THREE.Group, beside: Bes
 /** `buildCountry` as work that can be left off and taken up again. */
 export function* countrySlices(level: RingsLevel, target: THREE.Group, beside: Beside | null): Slices {
   if (level.mapId === 'gauntlet' || level.rings.length < 2) return;
-  let look = looks.get(level.mapId);
-  if (!look) { look = countryOf(level.mapId); looks.set(level.mapId, look); }
+  yield* countryLookSlices(level.mapId);
+  let look = looks.get(lookKey(level.mapId))!;
+  if (bare) look = { ...look, plants: [], ...(look.fine ? { fine: { ...look.fine, far: undefined, young: undefined, cover: undefined, stream: undefined } } : {}) };
   const way = wayOf(level, beside);
 
   // Everything that stands on the floor keeps a hollow in the land: this level's, and what the joined levels have near it.
@@ -210,8 +252,14 @@ export function* countrySlices(level: RingsLevel, target: THREE.Group, beside: B
   yield* landSlices(form, way.line, look, beside ? 0 : level.number, RING_GEOM.waterY, put, (j) => way.stretchOf(j) >= 0, blocks);
   if (!form.triangles) return;
   yield;
-  const material = formMaterial();
-  target.add(new THREE.Mesh(form.build(), material));
+  let material: THREE.Material = formMaterial();
+  if (look.fine) {
+    material = materials.get(level.mapId) ?? fineMaterial(level.mapId);
+    materials.set(level.mapId, material);
+  }
+  const land = new THREE.Mesh(form.build(), material);
+  land.name = COUNTRY_LAND;
+  target.add(land);
   yield;
   for (const [model, at] of placed) {
     const inst = new THREE.InstancedMesh(model, material, at.length);
