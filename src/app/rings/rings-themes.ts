@@ -8,7 +8,8 @@ import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 import { countryLookSlices, countrySlices } from './rings-country.ts';
 import { runWhole, type Slices, type Step } from './rings-steps.ts';
 import { sceneryDetail } from './scenery-detail.ts';
-import { addIsles } from './rings-isles.ts';
+import { CANOPY_MIST, addCanopyMist } from './canopy-mist.ts';
+import { addIsles, type Low } from './rings-isles.ts';
 import { CAVERN_DARK, CAVERN_HAZE, CAVERN_ROOF, cavernRoofSlices } from './rings-cavern.ts';
 import { rangesSlices } from './rings-ranges.ts';
 import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
@@ -209,7 +210,7 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
   },
   jungle: {
     id: 'jungle',
-    sky: 0x16291c,
+    sky: 0x0b170f,
     fogNear: 90,
     fogFar: 480,
     floorColor: 0x1a3019,
@@ -346,7 +347,7 @@ export const HANGER = { girth: 0.75, clear: 6 };
  * solid, so one that would come down through the way from ring to ring, this level's or a joined
  * level's, higher up, is left out.
  */
-function addHangers(all: readonly { top: readonly number[]; radius: number; yaw: number }[], hanger: THREE.BufferGeometry, material: THREE.Material, target: THREE.Group, level: RingsLevel, beside: Beside | null): void {
+function addHangers(all: readonly { top: readonly number[]; radius: number; yaw: number }[], hanger: THREE.BufferGeometry, material: THREE.Material, target: THREE.Group, level: RingsLevel, beside: Beside | null, girth = HANGER.girth): void {
   const rings = [beside?.before, level, beside?.after].flatMap((l) => (l ? l.rings : []));
   const things = all.filter((t) => {
     for (let j = 0; j + 1 < rings.length; j++) {
@@ -354,7 +355,7 @@ function addHangers(all: readonly { top: readonly number[]; radius: number; yaw:
       if (Math.max(a.center[1], b.center[1]) + hole < t.top[1]) continue;
       const ux = b.center[0] - a.center[0], uz = b.center[2] - a.center[2];
       const k = Math.max(0, Math.min(1, ((t.top[0] - a.center[0]) * ux + (t.top[2] - a.center[2]) * uz) / (ux * ux + uz * uz || 1)));
-      if (Math.hypot(t.top[0] - a.center[0] - ux * k, t.top[2] - a.center[2] - uz * k) < t.radius * HANGER.girth + hole + HANGER.clear) return false;
+      if (Math.hypot(t.top[0] - a.center[0] - ux * k, t.top[2] - a.center[2] - uz * k) < t.radius * girth + hole + HANGER.clear) return false;
     }
     return true;
   });
@@ -385,7 +386,7 @@ export const LANDSCAPE = 'landscape';
 /** What is purely decorative and a struggling machine goes without (`RingsWorld.setLowDetail`). */
 export const TRIM: ReadonlySet<string> = new Set([GROUND_CLUTTER, ROPES]);
 
-function dist3Segment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
+export function dist3Segment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const k = Math.max(0, Math.min(1, ((p[0] - a[0]) * ux + (p[1] - a[1]) * uy + (p[2] - a[2]) * uz) / (ux * ux + uy * uy + uz * uz || 1)));
   return Math.hypot(p[0] - a[0] - ux * k, p[1] - a[1] - uy * k, p[2] - a[2] - uz * k);
@@ -457,7 +458,7 @@ function* ropeSlices(level: RingsLevel, make: (spans: readonly RopeSpan[]) => TH
 
 /**
  * Populates the instanced scenery of a level: detailed landmark models (plus overhead hanging
- * formations for Caves and Jungle) and one layer of low ground clutter. Models are cached per
+ * formations for the Jungle) and one layer of low ground clutter. Models are cached per
  * world, so a level load only writes instance matrices. `beside` names the levels joined to this
  * one on the Endless route (null on a course), for scenery that reaches as far as their rings.
  */
@@ -468,7 +469,12 @@ export function buildWorldScenery(level: RingsLevel, target: THREE.Group, beside
 /** `buildWorldScenery` a piece at a time, for a level made ready over several frames: the Gauntlet's is too much work for one. */
 export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside: Beside | null = null): Step[] {
   return level.mapId === 'gauntlet' ? gauntletScenerySteps(level, target, beside) : [
-    () => generatedScenery(level, target, beside),
+    () => {
+      generatedScenery(level, target, beside);
+      if (level.mapId !== 'jungle') return;
+      addCanopyMist(level, target, beside);
+      for (const o of target.children) if (o.name === CANOPY_MIST) o.userData[LOW] = true; // over everything, and no shadow comes of mist
+    },
     function* (): Slices {
       // The country is landscape: the player may turn it off (`RingsWorld.setLandscape`).
       const from = target.children.length;
@@ -498,35 +504,36 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
     if (p.hanging) hangingProps.push(p);
     else groundProps.push(p);
   }
-  const whole = kit.isles ? addIsles(level, groundProps, kit.props, kit.isles, kit.material, target, beside) : groundProps;
-  addInstancedProps(whole, kit.props, kit.material, target, dummy, tint, false);
+  const isles = kit.isles ? addIsles(level, groundProps, kit.props, kit.isles, kit.material, target, beside) : null;
+  addInstancedProps(isles?.own ?? groundProps, kit.props, kit.material, target, dummy, tint, false);
   if (kit.ceilingProps?.length) {
     addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
-    if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target, level, beside);
+    if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target, level, beside, kit.hangerGirth);
   }
 
   // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
   //    It stays under a couple of units tall, below the camera floor, and clear of the platform columns.
-  const spots: [number, number, number, number][] = [], about = sceneryDetail() === 'mid' ? 5 : 4;
-  level.rings.forEach((ring, i) => {
-    for (let k = 0; k < about; k++) {
+  //    In mid poly the floor is clear: it lies off the shores of some islets, or in mats of its own (rings-isles.ts).
+  const spots: Low[] = [], clear = (x: number, z: number, size: number): boolean => !level.platforms.some((pl) => Math.hypot(x - pl.center[0], z - pl.center[2]) < Math.hypot(pl.halfWidth, pl.halfLength) + size + 4)
+    && !level.obstacles.some((ob) => !ob.hanging && Math.hypot(x - ob.base[0], z - ob.base[2]) < ob.baseRadius * 1.3 + size);
+  if (isles) spots.push(...isles.low.filter(([x, z, size]) => clear(x, z, size)));
+  else level.rings.forEach((ring, i) => {
+    for (let k = 0; k < 4; k++) {
       const ang = hash2(i * 3.1 + k, level.number * 1.7) * Math.PI * 2;
-      // The first four lie near the way; what mid poly adds lies out to where the land begins.
-      const dist = k < 4 ? 16 + hash2(i + k * 5.3, level.number + 9) * 82 : 40 + hash2(i + k * 5.3, level.number + 9) * 115;
+      const dist = 16 + hash2(i + k * 5.3, level.number + 9) * 82;
       const x = ring.center[0] + Math.cos(ang) * dist;
       const z = ring.center[2] + Math.sin(ang) * dist;
       const size = 4.5 + hash2(x, z) * 7;
-      const blocked = level.platforms.some((pl) => Math.hypot(x - pl.center[0], z - pl.center[2]) < Math.hypot(pl.halfWidth, pl.halfLength) + size + 4)
-        || level.obstacles.some((ob) => !ob.hanging && Math.hypot(x - ob.base[0], z - ob.base[2]) < ob.baseRadius * 1.3 + size);
-      if (!blocked) spots.push([x, z, size, ang * 3]);
+      if (clear(x, z, size)) spots.push([x, z, size, ang * 3]);
     }
   });
   if (spots.length) {
     const inst = new THREE.InstancedMesh(kit.scatter, kit.material, spots.length);
     spots.forEach(([x, z, size, yaw], i) => {
-      dummy.position.set(x, RING_GEOM.waterY, z);
+      // Where two meet, one lies on the other. A wide one in mid poly is a little taller too.
+      dummy.position.set(x, RING_GEOM.waterY + (isles ? (i % 4) * 0.04 : 0), z);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(size, 1, size);
+      dummy.scale.set(size, isles ? Math.max(0.8, (size / 8) ** 0.6) : 1, size);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
     });
@@ -560,7 +567,7 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
   const kit = kitOf(level.mapId);
   const forest = level.mapId === 'forest';
   if (kit.hanger) {
-    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * (kit.hangerOver ?? 0.8), yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside);
+    addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * (kit.hangerOver ?? 0.8), yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside, kit.hangerGirth);
   }
   const ways = kit.heads?.length ? ropeWays([beside?.before, level, beside?.after].filter((l): l is RingsLevel => !!l)) : [];
   level.obstacles.forEach((ob, i) => {

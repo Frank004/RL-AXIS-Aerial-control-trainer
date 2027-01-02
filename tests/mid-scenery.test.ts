@@ -9,6 +9,9 @@ import { CAVERN_DARK, CAVERN_HAZE, CAVERN_ROOF, showCavernHaze } from '../src/ap
 import { fineKit } from '../src/app/rings/fine-kit.ts';
 import { setSceneryDetail } from '../src/app/rings/scenery-detail.ts';
 import { MIST_TOP, bankGeometry } from '../src/app/rings/ground-mist.ts';
+import { TIDE_TOP, waveGeometry } from '../src/app/rings/tide-mist.ts';
+import { SURF, waterline } from '../src/app/rings/shore-surf.ts';
+import { CANOPY_MIST } from '../src/app/rings/canopy-mist.ts';
 import { PICTURES, PICTURE_LEVELS, advised, levelOf, mistShown, pictureOf } from '../src/app/picture.ts';
 
 const MAPS: Exclude<RingsMapId, 'gauntlet'>[] = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'];
@@ -146,8 +149,8 @@ describe('the roof of the Caves', () => {
       }
       expect(least, `L${level.number}`).toBeGreaterThan(25);
       expect(root, `L${level.number}`).toBeLessThan(0.01);
-      // Wherever one is, something hangs not far off.
-      for (const r of level.rings) expect(Math.min(...tips.map(([x, z]) => Math.hypot(x - r.center[0], z - r.center[2]))), `L${level.number} ring at ${r.center}`).toBeLessThan(160);
+      // They hang in patches with dark between them, and wherever one is there is a patch this side of the fog.
+      for (const r of level.rings) expect(Math.min(...tips.map(([x, z]) => Math.hypot(x - r.center[0], z - r.center[2]))), `L${level.number} ring at ${r.center}`).toBeLessThan(400);
     }
   }, 60_000);
 });
@@ -223,4 +226,46 @@ describe('the mist on the floor', () => {
     expect(at.count / 3).toBeLessThan(220);
     for (let i = 0; i < at.count; i += 3) expect(n.getY(i), `face ${i / 3}`).toBeGreaterThan(0);
   });
+});
+
+describe('the sea of the Beach', () => {
+  it('has waves that lie on the water, end in nothing on every side, and stay under the lowest pad', () => {
+    const g = waveGeometry(), at = g.getAttribute('position'), soft = g.getAttribute('soft');
+    g.computeBoundingBox();
+    expect(g.boundingBox!.min.y).toBe(0);
+    expect(g.boundingBox!.max.y * TIDE_TOP).toBeLessThan(RING_GEOM.waterY + 8 - 1);
+    expect(at.count / 3).toBeLessThan(400);
+    for (let i = 0; i < at.count; i++) if (at.getY(i) === 0 || Math.abs(at.getX(i)) === 1) expect(soft.getX(i)).toBeCloseTo(0, 5);
+  });
+  it('breaks on the shore of every islet, all round it and not far from it', () => {
+    setSceneryDetail('mid');
+    for (const at of [0, 7, 19]) {
+      const g = new THREE.Group(), count = (name: string, deck: boolean): number => g.children.filter((o): o is THREE.InstancedMesh => o.name === name && (!deck || grounds.has((o as THREE.Mesh).geometry))).reduce((n, o) => n + o.count, 0);
+      buildWorldScenery(getRingsCourse('beach')[at], g);
+      const isles = fineKit('beach')!.isles!, grounds = new Set(isles.pieces.filter((p) => p.deck).map((p) => p.geometry));
+      expect(count(SURF, false)).toBe(count(ISLES, true));
+      expect(count(SURF, false)).toBeGreaterThan(3);
+      for (const ground of grounds) for (const r of waterline(ground)) { expect(r).toBeGreaterThan(0.3); expect(r).toBeLessThan(0.62); }
+    }
+  });
+});
+
+it('everything that hangs in the Jungle goes up into mist, which keeps out of every car\'s way', () => {
+  const m = new THREE.Matrix4(), at = new THREE.Vector3(), size = new THREE.Vector3(), q = new THREE.Quaternion();
+  const bare: string[] = [];
+  let least = Infinity;
+  for (const level of getRingsCourse('jungle')) {
+    const g = new THREE.Group();
+    buildWorldScenery(level, g);
+    const mist = g.children.find((o) => o.name === CANOPY_MIST) as THREE.InstancedMesh, lumps: [THREE.Vector3, THREE.Vector3][] = [];
+    for (let i = 0; i < mist.count; i++) { mist.getMatrixAt(i, m); m.decompose(at, q, size); lumps.push([at.clone(), size.clone()]); }
+    const tops = [...level.props.filter((p) => p.hanging).map((p) => p.pos), ...level.obstacles.filter((o) => o.hanging).map((o) => o.base)];
+    for (const t of tops) if (!lumps.some(([c, s]) => Math.hypot(t[0] - c.x, t[2] - c.z) < s.z * 0.5 && Math.abs(t[1] - c.y) < s.y * 0.7)) bare.push(`L${level.number} at ${t.map(Math.round)}`);
+    for (const [c, s] of lumps) level.rings.forEach((r) => {
+      // Over the ring's top where it is over the ring at all.
+      if (Math.hypot(c.x - r.center[0], c.z - r.center[2]) < s.x * 0.7) least = Math.min(least, Math.abs(c.y - r.center[1]) - s.y * 0.7 - r.radius);
+    });
+  }
+  expect(bare.join('; ')).toBe('');
+  expect(least).toBeGreaterThan(0);
 });

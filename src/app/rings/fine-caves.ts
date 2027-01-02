@@ -1,8 +1,10 @@
 import type * as THREE from 'three';
 import { mix, rgb, type RGB, type V3 } from './rings-props.ts';
-import { Form, darken, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
+import { Form, darken, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { chunkPlan, hash, vary } from './gauntlet-meadow.ts';
 import { TAU, crystal, model, rock, spire, type KitSpec } from './fine-base.ts';
+import { CAVERN_DARK } from './rings-cavern.ts';
+import { smooth } from './mid-shapes.ts';
 
 /**
  * The Caves made again: crags, crystals, great mushrooms and dripstone, every shape closed. What glows (crystals,
@@ -14,9 +16,10 @@ const C = {
   rockDark: rgb(0x28213c), rockMid: rgb(0x4f4361), rockWarm: rgb(0x8e6f5c), rockFloor: rgb(0x322944),
   cyan: rgb(0x42e8ff), gold: rgb(0xffd23f), violet: rgb(0xbe72ff),
   pink: rgb(0xe83b6e), purple: rgb(0x8a5cff), stem: rgb(0xc4b8cf),
-  vine: rgb(0x3a4d3f),
 };
 const GEMS: RGB[] = [C.violet, C.cyan, C.gold];
+/** The dark the roof is lost in. */
+const CAVERN = rgb(CAVERN_DARK);
 const S = 50;
 
 const stoneFace = (seed: number) => (c: RGB, side: number, row: number, half: number): RGB => vary(mix(C.rockDark, c, 0.5 + 0.5 * ((side * 2 + row) % 3) / 2), 0.07, seed * 3 + side * 7 + row * 13 + half);
@@ -42,21 +45,11 @@ function mass(f: Form, o: V3, r: number, h: number, sides: number, seed: number,
   ], sides, { o, turn: seed, shape: (a, _y, i) => (i === 0 ? 1 : 0.8 + 0.28 * hash(seed + i * 5.3 + Math.round((a / TAU) * sides) * 1.7)), face: stoneFace(seed) });
 }
 
-/** A stalagmite: dripstone in bands that narrow to a point. `down` hangs it from `y` instead: a stalactite. */
-function dripstone(f: Form, x: number, y: number, z: number, h: number, r: number, seed: number, sides = 6, down = false): void {
+/** A stalagmite: dripstone in bands that narrow to a point. */
+function dripstone(f: Form, x: number, y: number, z: number, h: number, r: number, seed: number, sides = 6): void {
   const band = (i: number): RGB => (i % 2 ? C.rockMid : C.rockWarm);
   const rows: [number, number][] = h > r * 4 ? [[1, 0.1], [0.7, 0.38], [0.46, 0.64], [0.2, 0.86]] : [[1, 0.12], [0.62, 0.5], [0.24, 0.82]];
   const wide = (a: number, i: number): number => 0.86 + 0.28 * hash(seed + i * 3.7 + Math.round((a / TAU) * sides) * 2.3);
-  if (down) {
-    // From the point up to the roof, where it goes on into the rock it hangs from.
-    lathe(f, [
-      { r: 0, y: -h, c: C.rockWarm },
-      ...[...rows].reverse().map(([k, t], i) => ({ r: r * k, y: -h * t, c: band(i), hard: true })),
-      { r: r * 1.15, y: 0, c: C.rockDark, hard: true },
-      { r: 0, y: 0, c: C.rockDark },
-    ], sides, { o: [x, y, z], turn: seed, shape: (a, _y, i) => wide(a, i), face: stoneFace(seed) });
-    return;
-  }
   lathe(f, [
     { r: r * 1.25, y: -1, c: C.rockDark },
     ...rows.map(([k, t], i) => ({ r: r * k, y: h * t, c: band(i), hard: true })),
@@ -166,48 +159,6 @@ function stalagmites(seed: number): THREE.BufferGeometry {
   });
 }
 
-/** A piece of the cavern's roof with stalactites hanging from it, two of them tipped with crystal, and thin roots between. */
-function stalactites(seed: number): THREE.BufferGeometry {
-  const H = 80;
-  const fangs: { x: number; z: number; len: number; w: number; gem: boolean }[] = [];
-  for (let i = 0; i < 7; i++) {
-    const first = i === 0, a = (i / 6) * TAU + hash(seed + i) * 0.6, d = first ? 2 : 13 + hash(seed + i * 3) * 14;
-    fangs.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, len: first ? H * 0.88 : H * (0.32 + hash(seed + i * 7) * 0.42), w: first ? 11 : 5 + hash(seed + i * 11) * 4, gem: i === 2 || i === 5 });
-  }
-  return model(S, H, 2.5, (f) => {
-    const plan = chunkPlan(seed);
-    // The roof's own rock: closed above as well, for a car that flies over it.
-    lathe(f, [
-      { r: 0, y: -H * 0.13, c: C.rockMid },
-      { r: 38, y: -H * 0.14, c: C.rockMid, hard: true },
-      { r: 47, y: -H * 0.03, c: C.rockDark, hard: true },
-      { r: 44, y: H * 0.05, c: C.rockDark, hard: true },
-      { r: 0, y: H * 0.06, c: C.rockDark },
-    ], 9, { shape: (a) => plan(a) * 0.96, turn: seed, face: (c, side, row, half) => vary(c, 0.08, seed + side * 7 + row * 13 + half) });
-    fangs.forEach((g, i) => dripstone(f, g.x, -H * 0.1, g.z, g.len - H * 0.1 - (g.gem ? 4 : 0), g.w, seed + i, i ? 5 : 6, true));
-    for (let i = 0; i < 4; i++) {
-      const a = hash(seed + 30 + i) * TAU, d = 20 + hash(seed + i * 4) * 20, x = Math.cos(a) * d, z = Math.sin(a) * d;
-      tube(f, [[x, -H * 0.1, z], [x + 1.5, -H * 0.35, z - 1], [x - 1, -H * (0.5 + hash(seed + i) * 0.35), z + 1]], (t) => 1.1 * (1 - t * 0.9), 3, C.vine, { faceted: true });
-    }
-  }, {
-    hang: true,
-    glow: (f) => fangs.filter((g) => g.gem).forEach((g) => crystal(f, [g.x, -g.len + 7, g.z], [g.x, -g.len - 5, g.z], g.w * 0.3, darken(C.cyan, 0.3), C.cyan, 5)),
-  });
-}
-
-/** A long rib of the roof with a row of stalactites under it, the middle one tipped with crystal. */
-function roofRib(seed: number): THREE.BufferGeometry {
-  const H = 58;
-  const fangs = [0, 1, 2, 3, 4].map((i) => {
-    const t = (i / 4) * 2 - 1;
-    return { x: t * 32, z: (hash(seed + i) - 0.5) * 17, len: H * (0.42 + (1 - Math.abs(t) * 0.5) * (0.3 + hash(seed + i * 3) * 0.25)), w: 8 - Math.abs(t) * 2 };
-  });
-  return model(S, H, 2.5, (f) => {
-    geo(f, [0, -H * 0.1, 0], 46, H * 0.25, 33, 1, (v) => mix(C.rockMid, C.rockDark, v * 0.5 + 0.5), { yaw: seed, rough: 0.16 });
-    fangs.forEach((g, i) => dripstone(f, g.x, -H * 0.2, g.z, g.len - H * 0.2 - (i === 2 ? 4 : 0), g.w, seed + i, 5, true));
-  }, { hang: true, glow: (f) => { const g = fangs[2]; crystal(f, [g.x, -g.len + 6, g.z], [g.x, -g.len - 4, g.z], g.w * 0.3, darken(C.violet, 0.3), C.violet, 5); } });
-}
-
 /** Low clutter for the cavern's floor: stones, a crystal and a small mushroom. As wide as it is told, and as tall as it is. */
 function clutter(seed: number): THREE.BufferGeometry {
   return model(8, 1, 0.5, (f) => {
@@ -252,22 +203,33 @@ function stalagmiteSpire(seed: number): THREE.BufferGeometry {
   }, { glow: (f) => outgrowth(f, seed, 1) });
 }
 
-/** The stalactite a car is stopped by: the same cone turned over, closed where it meets the roof, with a collar of rock there. */
+/** How wide the root of a stalactite gets, for one across the stalactite. */
+const ROOT = 2.6;
+/** The outline a stalactite has where its root takes over from it: six sides, the same for every one, so the two are one thing. */
+const NECK = [1, 0.9, 0.97, 0.88, 1, 0.92];
+/** How its stone looks `down` its way from the dark (0) to its tip (1), on a side that faces the light or not. */
+const hung = (side: number, down: number): RGB => mix(CAVERN, mix(C.rockDark, mix(C.rockMid, C.stem, 0.3), 0.25 + 0.6 * Math.abs(1 - ((side + 1) % 6) / 3)), smooth(down));
+
+/**
+ * The stalactite a car is stopped by, as the spikes of the roof are: smooth, on its cone, with a swelling or two on
+ * its way down and a tip of crystal to be seen by. It goes on upward as its root does.
+ */
 function stalactiteSpire(seed: number): THREE.BufferGeometry {
-  const { H } = SPIRE;
+  const { H } = SPIRE, gem = GEMS[seed % 2];
   return model(S, H, 4, (f) => {
-    spire(f, S, H, ROWS, 6, seed, jag(seed), veined(seed), C.cyan, { hang: true });
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU + hash(seed + i) * 0.4, ry = S * (0.5 + hash(seed + i * 3) * 0.5);
-      geo(f, [Math.cos(a) * S * 0.82, -ry * 0.35, Math.sin(a) * S * 0.82], S * 0.26, ry, S * 0.24, 0, (v) => mix(C.rockMid, C.rockDark, v * 0.5 + 0.5), { yaw: seed + i, rough: 0.25 });
-    }
-  }, { hang: true, glow: (f) => outgrowth(f, seed, -1) });
+    spire(f, S, H, [0, 0.2, 0.26, 0.5, 0.56, 0.8, 0.9], 6, 0, (a, _y, row) => {
+      const side = Math.round((a / TAU) * 6) % 6;
+      return row ? (row % 2 ? 0.84 : 0.97) * (0.9 + 0.1 * hash(seed + side * 3.7)) : NECK[side];
+    }, (side, _row, y) => (y > 0.85 ? gem : hung(side, 0.5 + y * 0.6)), gem, { hang: true });
+  }, { hang: true });
 }
 
-/** The root of a stalactite: a rib of the cavern's roof coming down to it, wider the higher it goes. One across is the thing it holds. */
+/** Its root: the same stone going up, wider and darker, until it is lost in the black over the course. One across is the thing it holds. */
 function hanger(): THREE.BufferGeometry {
-  const f = new Form();
-  lathe(f, [{ r: 0.34, y: -0.01, c: C.rockMid }, { r: 0.66, y: 1, c: C.rockDark }], 6, { faceted: true, shape: (a) => [1, 0.8, 1.1, 0.9, 1.05, 0.85][Math.round((a / TAU) * 6) % 6], stripe: (c, side) => mix(C.rockDark, c, 0.4 + (side % 3) * 0.3) });
+  const f = new Form(), rows: [number, number][] = [[1, 0], [1.12, 0.05], [1.5, 0.12], [1.9, 0.18], [ROOT, 0.27], [0, 0.3]];
+  lathe(f, [{ r: 0, y: 0, c: C.rockDark }, ...rows.map(([r, y]) => ({ r, y, c: CAVERN }))], 6, {
+    faceted: true, shape: (a) => NECK[Math.round((a / TAU) * 6) % 6], face: (_c, side, row) => hung(side, 0.5 * (1 - (rows[Math.max(0, row - 1)][1] + 0.02) / 0.27)),
+  });
   const g = f.build();
   g.userData.shared = true;
   return g;
@@ -280,12 +242,8 @@ export const cavesKit = (): KitSpec => ({
     { make: () => mushrooms(35), spread: 0.9, aspect: [0.85, 1.4], upTo: 0.82 },
     { make: () => stalagmites(47), spread: 0.85, aspect: [1.1, 2.0], upTo: 1.01 },
   ],
-  ceilingProps: [
-    { make: () => stalactites(53), spread: 0.95, aspect: [1.1, 2.1], upTo: 0.55 },
-    { make: () => roofRib(61), spread: 1.0, aspect: [0.8, 1.5], upTo: 1.01 },
-  ],
   scatter: () => clutter(7),
   obstacles: [() => stalagmiteSpire(11), () => stalagmiteSpire(29)],
   hangingObstacles: [() => stalactiteSpire(17), () => stalactiteSpire(43)],
-  hanger,
+  hanger, hangerOver: 1, hangerGirth: ROOT,
 });

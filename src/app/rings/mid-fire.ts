@@ -252,14 +252,21 @@ const ISLES: IsleSpec = {
     { prop: 0, tall: 68 / 50 },
   ],
   scenes: [
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [2, 4], d: [5, 28], size: [26, 48] }, { of: [7], n: [1, 2], d: [12, 27], size: [14, 24] }, { of: [10], n: [0, 2], d: [10, 24], size: [14, 24] }, { of: [8, 9], n: [1, 3], d: [12, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [5], n: [1, 2], d: [3, 18], size: [34, 58] }, { of: [3, 4, 6], n: [1, 2], d: [16, 28], size: [20, 34] }, { of: [10], n: [0, 1], d: [20, 27], size: [14, 22] }, { of: [8, 9], n: [1, 2], d: [12, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [6], n: [1, 3], d: [3, 24], size: [26, 62] }, { of: [3, 4], n: [1, 1], d: [16, 28], size: [26, 38] }, { of: [10], n: [1, 2], d: [16, 27], size: [14, 24] }] },
-    { ground: [2], parts: [{ of: [5, 6], n: [1, 2], d: [2, 16], size: [24, 44] }, { of: [3, 4], n: [1, 2], d: [8, 22], size: [20, 34] }] },
-    { parts: [{ of: [11], n: [2, 3], d: [14, 26], size: [17, 27] }, { of: [5, 6], n: [1, 2], d: [28, 38], size: [22, 38] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4, 5, 6], n: [1, 2], d: [3, 18], size: [40, 62] }, { of: [7, 10], n: [1, 1], d: [16, 27], size: [16, 26] }] },
-    { ground: [2], parts: [{ of: [3, 4, 5], n: [1, 2], d: [2, 15], size: [28, 46] }] },
+    // Burnt trees round a pool of lava.
+    { ground: [0, 1], parts: [{ of: [10], n: [1, 1], d: [4, 10], size: [22, 32] }, { of: [3, 4], n: [2, 4], d: [17, 28], size: [24, 48] }, { of: [7], n: [1, 1], d: [19, 26], size: [14, 20] }] },
+    // Columns of basalt and a burnt tree.
+    { ground: [0, 1], parts: [{ of: [5], n: [2, 3], d: [3, 18], size: [24, 58] }, { of: [3, 4], n: [1, 1], d: [17, 24], size: [28, 38] }, { of: [7], n: [1, 1], d: [21, 27], size: [12, 18] }] },
+    // A crag with lava at its foot.
+    { ground: [0, 1], parts: [{ of: [6], n: [1, 3], d: [3, 20], size: [22, 62] }, { of: [10], n: [1, 1], d: [21, 26], size: [15, 24] }] },
+    // A rock with columns on it.
+    { ground: [2], parts: [{ of: [5, 6], n: [1, 3], d: [2, 16], size: [20, 46] }, { of: [3, 4], n: [0, 1], d: [14, 20], size: [22, 32] }] },
+    // A volcano with its lesser ones.
+    { parts: [{ of: [11], n: [2, 3], d: [8, 26], size: [15, 30] }, { of: [5, 6], n: [1, 1], d: [28, 34], size: [24, 36] }] },
+    // Great: a rock with columns on it, and a lake of lava under burnt trees.
+    { ground: [0, 1], upper: { size: 52, d: 15, scene: { ground: [2], parts: [{ of: [5], n: [2, 4], d: [2, 18], size: [36, 90] }] } }, parts: [{ of: [10], n: [1, 1], d: [15, 19], size: [26, 34] }, { of: [3, 4], n: [3, 4], d: [23, 30], size: [20, 36] }, { of: [7], n: [1, 2], d: [25, 30], size: [10, 15] }] },
+    // Great: crags in a row, lava between them and a burnt wood.
+    { ground: [0, 1], parts: [{ of: [6], n: [3, 4], d: [4, 25], size: [24, 60] }, { of: [3, 4], n: [3, 4], d: [16, 29], size: [20, 38] }, { of: [10], n: [1, 1], d: [20, 25], size: [18, 26] }] },
   ],
   places: [{ scenes: [4, 2], own: 0.6 }, { scenes: [4, 1, 3], own: 0.55 }, { scenes: [0, 1, 3], own: 0.25 }, { scenes: [2, 0, 1], own: 0.25 }],
-  small: [5, 5, 6, 2],
+  grand: [5, 6],
 };

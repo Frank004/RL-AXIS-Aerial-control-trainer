@@ -599,7 +599,7 @@ No se ha medido nada de esta sección en un móvil.
 
 ## Escenario en mid poly, niebla y calidad de imagen (rama `feat/mid-poly-scenery`, 2027-01-02)
 
-El escenario de Rings tiene dos niveles de detalle, a elegir en Ajustes: «Low poly» y «Mid poly». La niebla de Ice, Fire, Forest y Caves se apaga aparte. «Calidad de imagen» pone los tres ajustes de una vez y dice cuál recomienda para el equipo (`src/app/picture.ts`):
+El escenario de Rings tiene dos niveles de detalle, a elegir en Ajustes: «Low poly» y «Mid poly». La niebla de Beach, Ice, Fire, Forest y Caves se apaga aparte. «Calidad de imagen» pone los tres ajustes de una vez y dice cuál recomienda para el equipo (`src/app/picture.ts`):
 
 | Calidad | Escenario | Niebla | Efectos | Recomendada para |
 | --- | --- | --- | --- | --- |
@@ -652,3 +652,33 @@ Si se pulsa Jugar sin esperar, mid tarda de 15 a 51 ms más que `main` (de 71 a 
 Al cambiar de mapa no crece nada en la tarjeta gráfica (209 geometrías, 6 texturas y 34 programas, constantes en veinte ciclos). Al parar y arrancar la app, cosa que solo hacen las pruebas, quedan unos 4 programas por arranque en vez de unos 3; es probable que el de más venga de los dos materiales compartidos del techo de Caves, sin comprobar material por material.
 
 No se ha medido nada de esta sección en un móvil.
+
+## Menos piezas junto al camino, marea en Beach y techo de niebla en Jungle (rama `feat/calmer-path`, 2027-01-02)
+
+Cambia qué se ve cerca del camino en los seis mapas generados, en mid poly:
+
+- Cada islita es una escena: una pieza manda y las demás la acompañan. Entre una y otra el suelo queda libre, con tres islas grandes por nivel. La niebla baja queda a media distancia.
+- **Beach:** la niebla son olas en zigzag que avanzan y se retiran (`tide-mist.ts`), y cada islita tiene orilla con espuma (`shore-surf.ts`).
+- **Caves:** los picos del techo van en parches; no hay placas ni tubos. También en low poly.
+- **Jungle:** lo que cuelga sube a una niebla densa (`canopy-mist.ts`) y el cielo es más oscuro, también en low poly. El musgo va en grupos.
+
+`main` (`8568318`) contra esta rama, los dos en mid poly con niebla, Chromium, M5 Pro, 1280×800, mediana de cinco corridas intercaladas:
+
+| Caso | Llamadas | Triángulos a la vista | Frame |
+| --- | --- | --- | --- |
+| Beach | 150 → 139 | 121 129 → 119 853 | 1,7 → 1,7 ms |
+| Ice | 155 → 142 | 88 316 → 85 716 | 1,8 → 1,8 ms |
+| Forest | 152 → 132 | 97 371 → 80 129 | 1,7 → 1,7 ms |
+| Fire | 146 → 129 | 103 921 → 96 273 | 1,7 → 1,7 ms |
+| Caves | 159 → 132 | 98 678 → 72 724 | 1,8 → 1,7 ms |
+| Jungle | 153 → 136 | 91 592 → 73 581 | 1,7 → 1,8 ms |
+| Beach nivel 7, volando | 158 → 146 | 115 599 → 119 362 | 1,6 → 1,6 ms |
+| Jungle nivel 11, volando | 172 → 164 | 95 749 → 83 383 | 1,8 → 1,7 ms |
+
+En low poly y sin niebla (tres corridas): Beach dibuja lo mismo, Caves baja de 110 a 100 llamadas y de 65 905 a 56 916 triángulos, y Jungle queda igual en triángulos (65 819 → 65 851) con cuatro llamadas menos. Los tiempos son iguales dentro del ruido.
+
+Abrir un mapa, frame más largo, mediana de tres: Beach nivel 13, 80 → 76 ms; Caves nivel 6, 109 → 107 ms; Jungle nivel 11, 108 → 106 ms.
+
+En veinte ciclos de mapas no crece nada en la tarjeta gráfica (206 geometrías, 6 texturas, 37 programas). La memoria de JavaScript sube de 14,9 a 16,0 MB en los primeros doce y ahí se queda.
+
+Con el coche en vuelo sobre capas transparentes el coste depende de los píxeles, y eso aquí solo se midió con esta tarjeta gráfica. No se ha medido en un móvil, donde la niebla del suelo y la marea vienen apagadas pero la del techo de Jungle no.
