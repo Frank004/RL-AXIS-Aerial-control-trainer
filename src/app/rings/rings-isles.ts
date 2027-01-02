@@ -43,6 +43,8 @@ export interface IsleSpec {
   grand: readonly number[];
   /** What the map has lying on its floor: a few together off the shore of some of them, or in mats of their own by the way, a wide one with lesser ones grown against it. */
   low?: 'shore' | 'mats';
+  /** How many of its islets there are, great ones and landmarks, out of all there is room for (1 unless told). */
+  share?: number;
   /** Whether its islets stand in the sea, which breaks on their shores. */
   sea?: boolean;
 }
@@ -132,8 +134,9 @@ export function addIsles(level: RingsLevel, props: readonly WorldProp[], models:
   const taken: [x: number, z: number, r: number][] = [];
   const free = (x: number, z: number, r: number): boolean => taken.every(([a, b, c]) => Math.hypot(x - a, z - b) > (c + r) * 0.95);
   // The great ones first, each in its own stretch of the way.
-  for (let i = 0; i < GRAND.n; i++) for (let k = 0; k < 24; k++) {
-    const seed = level.number * 17.3 + i * 41.9 + k * 5.7, at = level.rings[Math.min(level.rings.length - 1, Math.floor(((i + 0.2 + hash(seed) * 0.6) / GRAND.n) * level.rings.length))].center;
+  const share = isles.share ?? 1, great = Math.round(GRAND.n * share);
+  for (let i = 0; i < great; i++) for (let k = 0; k < 24; k++) {
+    const seed = level.number * 17.3 + i * 41.9 + k * 5.7, at = level.rings[Math.min(level.rings.length - 1, Math.floor(((i + 0.2 + hash(seed) * 0.6) / great) * level.rings.length))].center;
     const r = between(GRAND.r, hash(seed + 1)), a = hash(seed + 2) * TAU, d = between(GRAND.out, hash(seed + 3)), x = at[0] + Math.cos(a) * d, z = at[2] + Math.sin(a) * d;
     if (!clearOf(levels, x, z, r) || !free(x, z, r)) continue;
     taken.push([x, z, r]);
@@ -141,11 +144,19 @@ export function addIsles(level: RingsLevel, props: readonly WorldProp[], models:
     break;
   }
   // Then the landmarks, the widest first: one that would stand in another is left out.
+  const stand: { p: WorldProp; slot: number; seed: number; r: number }[] = [];
   for (const p of [...props].sort((a, b) => b.radius - a.radius)) {
-    const at = models.findIndex((m) => p.variant < m.upTo), slot = at < 0 ? models.length - 1 : at, place = isles.places[slot], seed = (Math.abs(p.pos[0] * 3.17 + p.pos[2] * 1.31) % 977) + slot;
+    const at = models.findIndex((m) => p.variant < m.upTo), slot = at < 0 ? models.length - 1 : at, seed = (Math.abs(p.pos[0] * 3.17 + p.pos[2] * 1.31) % 977) + slot;
     const r = p.radius * models[slot].spread;
     if (!free(p.pos[0], p.pos[2], r)) continue;
     taken.push([p.pos[0], p.pos[2], r]);
+    stand.push({ p, slot, seed, r });
+  }
+  // Of those there is room for, a map may have only a share: which ones goes by where they stand.
+  const luck = (s: { seed: number }): number => hash(s.seed + 31), kept = new Set([...stand].sort((a, b) => luck(a) - luck(b)).slice(0, Math.round(stand.length * share)));
+  for (const one of stand) {
+    if (!kept.has(one)) continue;
+    const { p, slot, seed, r } = one, place = isles.places[slot];
     if (!place.scenes.length || hash(seed + 21) < place.own) { own.push(p); continue; }
     compose(isles, isles.scenes[place.scenes[Math.floor(hash(seed + 22) * place.scenes.length)]], seed, p.pos[0], floor, p.pos[2], r, p.yaw, Math.max(0.85, Math.min(1.2, p.height / r)), lots);
     if (isles.low !== 'shore' || hash(seed + 23) > 0.6) continue;

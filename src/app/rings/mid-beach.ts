@@ -182,12 +182,12 @@ const ISLES: IsleSpec = {
     { prop: 2, tall: 72 / 50 }, { make: BOAT }, { make: SHELLS },
   ],
   scenes: [
-    // A grove of palms, the tallest in the middle.
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [3, 5], d: [3, 21], size: [34, 62] }, { of: [5], n: [1, 2], d: [20, 27], size: [12, 17] }, { of: [7, 11], n: [1, 1], d: [27, 31], size: [6, 8] }] },
+    // A few palms, the tallest in the middle.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [2, 3], d: [3, 18], size: [34, 62] }, { of: [5], n: [1, 2], d: [20, 27], size: [12, 17] }, { of: [7, 11], n: [1, 1], d: [27, 31], size: [6, 8] }] },
     // Rocks with a palm or two behind them, and now and then a boat drawn up.
-    { ground: [0, 1], parts: [{ of: [6], n: [1, 2], d: [5, 20], size: [24, 46] }, { of: [3, 4], n: [1, 2], d: [12, 20], size: [42, 56] }, { of: [10], n: [0, 1], d: [28, 33], size: [22, 26] }] },
+    { ground: [0, 1], parts: [{ of: [6], n: [1, 2], d: [5, 20], size: [24, 46] }, { of: [3, 4], n: [1, 1], d: [12, 20], size: [42, 56] }, { of: [10], n: [0, 1], d: [28, 33], size: [22, 26] }] },
     // A crag with palms on it.
-    { ground: [2], parts: [{ of: [3, 4], n: [2, 3], d: [2, 15], size: [34, 52] }, { of: [5], n: [1, 2], d: [14, 21], size: [11, 16] }] },
+    { ground: [2], parts: [{ of: [3, 4], n: [1, 2], d: [2, 13], size: [34, 52] }, { of: [5], n: [1, 2], d: [14, 21], size: [11, 16] }] },
     // A crag with a stack on it and bushes at its foot.
     { ground: [2], parts: [{ of: [6], n: [1, 1], d: [2, 7], size: [36, 50] }, { of: [5], n: [2, 3], d: [12, 21], size: [10, 16] }] },
     // Stacks of rock in the water.
@@ -195,11 +195,12 @@ const ISLES: IsleSpec = {
     // A dune under bushes.
     { ground: [0, 1], parts: [{ of: [5], n: [2, 4], d: [5, 24], size: [12, 24] }, { of: [6], n: [1, 1], d: [15, 20], size: [18, 26] }] },
     // Great: a wood of palms, rocks across from it, and a boat.
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [6, 8], d: [5, 29], size: [24, 52] }, { of: [6], n: [2, 3], d: [15, 27], size: [16, 38] }, { of: [10], n: [1, 1], d: [29, 32], size: [15, 17] }, { of: [5], n: [2, 3], d: [21, 30], size: [8, 13] }] },
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [4, 5], d: [5, 26], size: [24, 52] }, { of: [6], n: [2, 3], d: [15, 27], size: [16, 38] }, { of: [10], n: [1, 1], d: [29, 32], size: [15, 17] }, { of: [5], n: [2, 3], d: [21, 30], size: [8, 13] }] },
     // Great: a crag with a wood on it.
-    { ground: [2], parts: [{ of: [3, 4], n: [4, 6], d: [3, 21], size: [26, 48] }, { of: [6], n: [1, 2], d: [13, 20], size: [15, 27] }, { of: [5], n: [2, 3], d: [14, 22], size: [8, 12] }] },
+    { ground: [2], parts: [{ of: [3, 4], n: [3, 3], d: [3, 18], size: [26, 48] }, { of: [6], n: [1, 2], d: [13, 20], size: [15, 27] }, { of: [5], n: [2, 3], d: [14, 22], size: [8, 12] }] },
   ],
   places: [{ scenes: [0, 1, 2], own: 0 }, { scenes: [1, 0, 3, 2], own: 0 }, { scenes: [4, 3], own: 0.4 }, { scenes: [5, 1, 3], own: 0 }],
   grand: [6, 7, 6],
   sea: true,
+  share: 0.65, // open water between one and the next
 };
