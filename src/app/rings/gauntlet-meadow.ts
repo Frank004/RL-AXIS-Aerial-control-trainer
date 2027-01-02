@@ -272,16 +272,19 @@ export function fatShroom(f: Form, o: V3, H: number, R: number, look: ShroomLook
   const girth = (t: number) => rs * (0.84 + 0.7 * Math.pow(1 - t, 2.4) - 0.1 * Math.sin(t * Math.PI) + 0.2 * Math.pow(t, 5));
   tube(f, spine, girth, detail ? 10 : 7, (t, n) => vary(mix(look.stemLo, look.stem, Math.min(1, t * 2.2 + 0.15)), 0.03, Math.round(n[0] * 40) + Math.round(n[2] * 17)), { faceted: true });
 
-  // The frill round the neck.
-  const neck = 0.7, np = spine[Math.round(neck * steps)];
-  const nr = girth(neck);
-  lathe(f, [
-    { r: nr * 0.96, y: R * 0.1, c: look.stem },
-    { r: nr * 1.3, y: R * 0.05, c: look.stem },
+  // The frill round the neck, square to the stem where it sits. Its outline runs up the outside, from
+  // under the hem to the top: the other way round its faces look inward and the near side is not drawn.
+  const ni = Math.round(0.7 * steps), np = spine[ni];
+  const nr = girth(ni / steps);
+  const frill = new Form();
+  lathe(frill, [
+    { r: nr * 0.88, y: -R * 0.05, c: look.stemLo },
+    { r: nr * 1.46, y: -R * 0.1, c: mix(look.stem, look.stemLo, 0.6) },
     { r: nr * 1.5, y: -R * 0.03, c: mix(look.stem, look.stemLo, 0.3) },
-    { r: nr * 1.46, y: -R * 0.1, c: mix(look.stem, look.stemLo, 0.6), hard: true },
-    { r: nr * 0.96, y: -R * 0.05, c: look.stemLo },
-  ], detail ? 18 : 8, { o: [np[0], np[1], np[2]], rise: (a, i) => (i === 2 || i === 3 ? Math.sin(a * 6 + seed) * R * 0.02 : 0), faceted: true });
+    { r: nr * 1.3, y: R * 0.05, c: look.stem },
+    { r: nr * 0.88, y: R * 0.1, c: look.stem },
+  ], detail ? 18 : 8, { rise: (a, i) => (i === 1 || i === 2 ? Math.sin(a * 6 + seed) * R * 0.02 : 0), faceted: true });
+  f.append(frill, onSurface(np, [spine[ni + 1][0] - spine[ni - 1][0], spine[ni + 1][1] - spine[ni - 1][1], spine[ni + 1][2] - spine[ni - 1][2]], 1));
 
   // The cap, built upright and then stood on the stem's end.
   const tip = spine[steps], prev = spine[steps - 1];

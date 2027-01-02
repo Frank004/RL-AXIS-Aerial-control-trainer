@@ -261,7 +261,7 @@ export function gauntletScenerySteps(level: RingsLevel, target: THREE.Group, bes
     if (ground?.triangles) { target.add(new THREE.Mesh(ground.build(), material)); yield; }
     if (chunk.form.triangles) {
       // Light is painted into the colours once, and the shadow on the floor is one flat picture.
-      yield* chunk.form.bakeSlices({ cell: 2, floor: RING_GEOM.waterY });
+      yield* chunk.form.bakeSlices({ cell: 2, fade: 0.45, floor: RING_GEOM.waterY });
       const cast = yield* chunk.form.castMapSlices({ y: RING_GEOM.waterY, texel: 2, blur: 1 });
       yield;
       // `?diag=noshadows`: the level without them, to tell on a phone what is theirs.

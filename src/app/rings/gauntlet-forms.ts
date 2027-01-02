@@ -32,6 +32,12 @@ export interface BakeOpts {
   occlusion?: number;
   /** The share of light a corner in another thing's shadow loses. */
   shadow?: number;
+  /**
+   * The shadow comes in with the angle to the sun, and is whole on a face that looks at it by this much
+   * (a cosine). Left out, it is whole on every face the sun reaches at all: on a turned thing in the shade
+   * of its own top, two faces side by side and nearly alike come out one bright and one grey.
+   */
+  fade?: number;
   /** Level ground under the model: it closes corners in too. */
   floor?: number;
 }
@@ -350,10 +356,11 @@ export class Form {
       const vx = P[i + 6] - P[i], vy = P[i + 7] - P[i + 1], vz = P[i + 8] - P[i + 2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       const facing = (nx * sun[0] + ny * sun[1] + nz * sun[2]) / (Math.hypot(nx, ny, nz) || 1);
+      const g = o.fade ? Math.max(0, Math.min(1, facing / o.fade)) : facing > 0.05 ? 1 : 0, sunlit = g * g * (3 - 2 * g);
       for (let c = 0; c < 9; c += 3) {
         const j = id[(i + c) / 3];
         let light = 1 - occlusion * (1 - open[j]);
-        if (facing > 0.05) light *= 1 - shadow * (1 - lit[j]);
+        light *= 1 - shadow * sunlit * (1 - lit[j]);
         const dark = 1 - light;
         // Shade leans blue: red goes first, blue last.
         this.col[i + c] *= 1 - dark; this.col[i + c + 1] *= 1 - dark * 0.9; this.col[i + c + 2] *= 1 - dark * 0.7;

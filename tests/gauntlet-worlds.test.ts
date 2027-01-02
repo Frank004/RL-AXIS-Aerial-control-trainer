@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { distToSegment, getEndlessCourse, getRingsCourse } from '../src/core/rings/index.ts';
 import { GAUNTLET_WORLDS, atmosphereAt, worldAt, worldIndexOf, worldMixAt } from '../src/app/rings/gauntlet-worlds.ts';
+import { Form, lathe, tube } from '../src/app/rings/gauntlet-forms.ts';
+import { RED_SHROOM, fatShroom } from '../src/app/rings/gauntlet-meadow.ts';
 import { buildGauntletScenery } from '../src/app/rings/gauntlet-scenery.ts';
 import { setSceneryDetail } from '../src/app/rings/scenery-detail.ts';
 import { themeOf, RINGS_THEMES } from '../src/app/rings/rings-themes.ts';
@@ -133,5 +135,45 @@ describe('Gauntlet scenery', () => {
     const first = (g: THREE.Group) => solidMeshes(g)[0].geometry;
     expect(first(a).getAttribute('position').array).toEqual(first(b).getAttribute('position').array);
     expect(first(a).getAttribute('color').array).toEqual(first(b).getAttribute('color').array);
+  });
+});
+
+describe('the giant mushrooms of the meadow', () => {
+  it.each([[84, 42, 0.1, 1], [30, 15, 0.16, 1], [16, 8, 0.16, 0]])('show the outside of every face, from all round and from above and below (%d high, %d wide, lean %d, detail %d)', (H, R, lean, detail) => {
+    const f = new Form();
+    fatShroom(f, [0, 0, 0], H, R, RED_SHROOM, 3, lean, 0.5, detail);
+    const mesh = new THREE.Mesh(f.build(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    const ray = new THREE.Raycaster();
+    let hits = 0, inside = 0;
+    for (let a = 0; a < 24; a++) for (const tilt of [-0.5, -0.2, 0, 0.3, 0.7]) for (let k = 1; k < 24; k++) {
+      const yaw = (a / 24) * Math.PI * 2 + 0.03;
+      const dir = new THREE.Vector3(-Math.cos(yaw) * Math.cos(tilt), -Math.sin(tilt), -Math.sin(yaw) * Math.cos(tilt));
+      // Aimed at the stem's own line, a little to one side of it.
+      const t = k / 24, at = new THREE.Vector3(Math.cos(0.5) * lean * H * t * t, H * t, Math.sin(0.5) * lean * H * t * t);
+      // From far off, or from the ground when the ray comes up from below: the stem's foot is open where it stands in it.
+      const far = dir.y > 0 ? Math.min(H * 4, at.y / dir.y) : H * 4;
+      ray.set(at.addScaledVector(dir, -far), dir);
+      if (far < H * 4 && Math.hypot(at.x, at.z) < R * 0.6) continue;
+      const hit = ray.intersectObject(mesh)[0];
+      if (!hit || hit.point.y < 0) continue;
+      hits++;
+      if (hit.face!.normal.dot(dir) > 0) inside++;
+    }
+    expect(hits).toBeGreaterThan(1500);
+    expect(inside).toBe(0);
+  });
+
+  it('have no grey face beside a bright one on the stem: the cap\'s shadow comes in with the angle to the sun', () => {
+    // A turned post under a wide lid, all of one colour: its faces go round from the sun to the shade.
+    const f = new Form(), sides = 40, white: [number, number, number] = [1, 1, 1];
+    tube(f, [[0, 0, 0], [0, 10, 0], [0, 20, 0], [0, 30, 0]], 6, sides, white, { faceted: true });
+    const stem = f.triangles;
+    lathe(f, [{ r: 0, y: 30, c: white }, { r: 30, y: 30, c: white }, { r: 30, y: 33, c: white }, { r: 0, y: 33, c: white }], 24);
+    f.bake({ cell: 1.25, occlusion: 0, fade: 0.45 });
+    const row: number[] = [];
+    for (let k = 0; k < sides; k++) { let sum = 0; for (let c = 0; c < 6; c++) sum += f.col[((sides + k) * 6 + c) * 3]; row.push(sum / 6); }
+    expect((sides + sides) * 2).toBeLessThan(stem);
+    expect(Math.min(...row)).toBeLessThan(0.65); // the lid does shade it
+    for (let k = 0; k < sides; k++) expect(Math.abs(row[k] - row[(k + 1) % sides]), `face ${k}`).toBeLessThan(0.2);
   });
 });
