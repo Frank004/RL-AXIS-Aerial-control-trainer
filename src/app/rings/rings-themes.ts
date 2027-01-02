@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
 import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, TRUNK_HEAD, ropePoint, worldKit, type PropModel, type RopeSpan, type WorldKit } from './rings-props.ts';
-import { fineKit, fineKitSlices } from './fine-kit.ts';
+import { fineKit, fineKitSlices, makeKitAhead } from './fine-kit.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 import { countrySlices } from './rings-country.ts';
@@ -279,6 +279,8 @@ const kitOf = (mapId: RingsMapId): WorldKit => fineKit(mapId) ?? worldKit(mapId)
 
 /** The making of a map's models, for a level made ready over several frames: new models are made one a slice. */
 export const worldKitStep = (mapId: RingsMapId): Step => () => fineKitSlices(mapId);
+/** Makes a map's models in the browser's idle moments, before a run asks for them. Returns how to call it off. */
+export const worldKitAhead = (mapId: RingsMapId): (() => void) => makeKitAhead(mapId);
 
 export const GROUND_CLUTTER = 'ground-clutter';
 /** Marks what lies too low on the floor to throw a shadow worth drawing (`RingsWorld.shade`). */

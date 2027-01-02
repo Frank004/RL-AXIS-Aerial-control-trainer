@@ -25,6 +25,7 @@ import { getLang, t } from '../i18n.ts';
 import { store } from '../store.ts';
 import { landingDustStrength } from './landing-dust.ts';
 import { RingsWorld, type RingsCamSettings } from './rings-scene.ts';
+import { worldKitAhead } from './rings-themes.ts';
 import type { TelemetryInput } from './dev-telemetry.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
@@ -160,12 +161,21 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
     store.savePrefs();
   };
 
+  // The chosen map's models are made while its setup is on screen, so a run's first level does not wait for them.
+  let ahead: { mapId: RingsMapId; off: () => void } | null = null;
+  const makeAhead = (mapId: RingsMapId | null): void => {
+    if (ahead?.mapId === mapId) return;
+    ahead?.off();
+    ahead = mapId && !disposed ? { mapId, off: worldKitAhead(mapId) } : null;
+  };
+
   return {
     get running() { return !!ctx; },
     get mapId() { return ctx?.sim.mapId ?? null; },
     get lastRun() { return ctx?.lastRun ?? null; },
 
     start() {
+      makeAhead(null); // whatever is left of them is made with the level
       releaseCamera();
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
@@ -181,6 +191,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
     setupView(o) {
       const p = store.prefs;
+      makeAhead(p.ringsMap);
       return renderRingsSetup({
         mapId: p.ringsMap,
         mode: p.ringsMode,
@@ -333,6 +344,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       if (disposed) return;
       disposed = true;
       ctx = null;
+      makeAhead(null);
       world.dispose();
     },
   };

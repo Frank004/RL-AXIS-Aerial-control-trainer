@@ -11,7 +11,7 @@
 //   LOOK_GL=gpu|swiftshader   graphics card (default) or WebGL on the processor
 //   LOOK_EFFECTS=off          the «Graphics effects» setting off (the lighter drawing)
 //   LOOK_REALISTIC=after      builds (by name, comma-separated) opened with the «Realistic picture» setting on
-//   LOOK_QUERY=after:kit=fine builds (by name) opened with more in the address, as `name:key=value&key=value`
+//   LOOK_QUERY=before:kit=old builds (by name) opened with more in the address, as `name:key=value&key=value`
 //   LOOK_SCENES=menu,beach    which scenes (default: menu and every Rings map); `gauntlet@6` starts a map at a level
 //   LOOK_ROUNDS=3             rounds per scene and build
 //   LOOK_DRIVE=1              hold gas and boost while timing: the car leaves the pad, flies, falls and respawns, with its flame, trail and ring flashes

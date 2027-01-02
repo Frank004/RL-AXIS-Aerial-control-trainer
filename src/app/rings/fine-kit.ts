@@ -20,10 +20,11 @@ import { jungleKit } from './fine-jungle.ts';
  * They are drawn the way the old ones were: one model a draw, every model of a map with one
  * material. So a map costs the same draws as before, and a phone is asked for no new kind of work.
  *
- * Drawn only with `?kit=fine` in the address, until the owner has seen every map.
+ * They are what the game draws. The first models stay in rings-props.ts: the Jungle still takes pieces from them, and
+ * `?kit=old` in the address draws them again, to set the two side by side or to measure one against the other.
  */
 
-let on = typeof location !== 'undefined' && new URLSearchParams(location.search).get('kit') === 'fine';
+let on = typeof location === 'undefined' || new URLSearchParams(location.search).get('kit') !== 'old';
 /** Turns the new models on or off (tests; the address does it for a person). Maps built before keep what they had. */
 export function setFineKit(v: boolean): void { on = v; }
 
@@ -358,6 +359,29 @@ export function* fineKitSlices(mapId: RingsMapId): Slices {
   let work = making.get(mapId);
   if (!work) making.set(mapId, work = make(mapId, spec()));
   while (!work.next().done) yield;
+}
+
+/**
+ * Makes a map's new models ahead of the level that needs them, one in each idle moment of the browser (a short timer
+ * where it has none to give). For the screen where a map is chosen: a run's first level is built whole, and the models
+ * made by then are not part of that wait. Returns how to call it off; what is made so far is kept.
+ */
+export function makeKitAhead(mapId: RingsMapId): () => void {
+  const work = fineKitSlices(mapId);
+  const idle = typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function';
+  let id: number | ReturnType<typeof setTimeout> | undefined, off = false;
+  const plan = (): void => { id = idle ? requestIdleCallback(step, { timeout: 500 }) : setTimeout(step, 30); };
+  const step = (): void => {
+    id = undefined;
+    if (!off && !work.next().done) plan();
+  };
+  plan();
+  return () => {
+    off = true;
+    if (id === undefined) return;
+    if (idle) cancelIdleCallback(id as number); else clearTimeout(id);
+    id = undefined;
+  };
 }
 
 /** The new models of a map, or null where the old ones are to be drawn. */

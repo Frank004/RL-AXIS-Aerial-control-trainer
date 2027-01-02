@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import type { RingsMapId } from '../src/core/rings/index.ts';
 import { REDWOOD_TOP, worldKit, type WorldKit } from '../src/app/rings/rings-props.ts';
-import { FINE_MAPS, fineKit, fineKitSlices, setFineKit } from '../src/app/rings/fine-kit.ts';
+import { FINE_MAPS, fineKit, fineKitSlices, makeKitAhead, setFineKit } from '../src/app/rings/fine-kit.ts';
 
-afterEach(() => setFineKit(false));
+afterEach(() => setFineKit(true));
 
 /** The box a model fills. */
 const boxOf = (g: THREE.BufferGeometry): THREE.Box3 => new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute);
@@ -28,10 +28,35 @@ describe('the generated maps made again', () => {
     expect(fineKitSlices('ice').next().done).toBe(true);
   });
 
-  it('are asked for: without the switch every map keeps its first models', () => {
+  // Also while its kit is not made yet.
+  it('is made ahead in idle moments, a model at a time, and can be called off', () => {
+    vi.useFakeTimers();
+    try {
+      const off = makeKitAhead('beach');
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(100); // three models, and the next one planned
+      expect(vi.getTimerCount()).toBe(1);
+      off();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(fineKitSlices('beach').next().done).toBe(false); // called off before its end: there is more to make
+      makeKitAhead('beach');
+      vi.runAllTimers();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(fineKitSlices('beach').next().done).toBe(true);
+      // Made already: asking again plans one look and nothing after it.
+      makeKitAhead('beach');
+      vi.runAllTimers();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are what every map draws, and the first models come back when asked for', () => {
+    for (const map of FINE_MAPS) expect(fineKit(map)).not.toBeNull();
+    setFineKit(false);
     for (const map of FINE_MAPS) expect(fineKit(map)).toBeNull();
     setFineKit(true);
-    for (const map of FINE_MAPS) expect(fineKit(map)).not.toBeNull();
     expect([...FINE_MAPS].sort()).toEqual(['beach', 'caves', 'fire', 'forest', 'ice', 'jungle']);
     expect(fineKit('gauntlet')).toBeNull(); // the Gauntlet's models were never the first kind
   });

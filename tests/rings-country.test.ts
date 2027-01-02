@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
 import { HANGER, HEAD, HEADS, ROPES, TRIM, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
-import { TRUNK_CROWN, TRUNK_HEAD, worldKit } from '../src/app/rings/rings-props.ts';
+import { TRUNK_CROWN, TRUNK_HEAD, worldKit, type WorldKit } from '../src/app/rings/rings-props.ts';
+import { fineKit } from '../src/app/rings/fine-kit.ts';
 import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
 
 const MAPS: Exclude<RingsMapId, 'gauntlet'>[] = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'];
+
+/** The models a map draws. */
+const kitOf = (map: RingsMapId): WorldKit => fineKit(map) ?? worldKit(map);
 
 /** How near the land and what grows on it may come to the way from ring to ring, seen from above (u). */
 const CLEAR = 90;
@@ -23,7 +27,9 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
   buildWorldScenery(level, group, beside);
   buildWorldObstacles(level, group, [], beside);
   const land = formMaterial();
-  const hanger = worldKit(level.mapId).hanger;
+  const kit = kitOf(level.mapId), hanger = kit.hanger;
+  // The map's own models may be drawn with the land's material: they are told from the land by their shape.
+  const own = new Set<THREE.BufferGeometry>([...kit.props, ...(kit.ceilingProps ?? [])].map((x) => x.geometry).concat(kit.obstacles, kit.hangingObstacles ?? [], kit.heads ?? [], [kit.scatter], hanger ? [hanger] : []));
   const s = new THREE.Vector3(), q = new THREE.Quaternion();
   const rings = levels.flatMap((l) => l.rings);
   const p = new THREE.Vector3(), m = new THREE.Matrix4();
@@ -70,7 +76,7 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
       }
       expect(o.scale.x / HEAD.sizes[HEAD.sizes.length - 1]).toBeGreaterThan(4);
     }
-    if (o.material !== land) continue;
+    if (o.material !== land || own.has(o.geometry)) continue;
     if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;
     for (let k = 0; k < count; k++) {
       if (o instanceof THREE.InstancedMesh) o.getMatrixAt(k, m); else m.identity();
@@ -107,7 +113,7 @@ describe('The country round the generated maps', () => {
   it('keeps what is not solid on a solid model within reach of its shape', () => {
     // The jungle's trunk is solid and its branches are not: short beside the solid part, wider only over its top.
     // The hanging braid is solid as a cone and its leaves are not.
-    const kit = worldKit('jungle');
+    const kit = kitOf('jungle');
     const reach = (geo: THREE.BufferGeometry, part: (y: number) => boolean): number => {
       const pos = geo.getAttribute('position');
       let far = 0;
