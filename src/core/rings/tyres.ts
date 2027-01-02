@@ -83,7 +83,10 @@ export function driveTick(m: PlaneMotion, input: DriveInput, dt: number): void {
   }
   const drive = (engine * FLIGHT.throttleAccel * curveAt(FLIGHT.driveTorqueCurve, absFwd)) / WHEELS.length;
   const maxBrake = (brake * FLIGHT.brakeAccel) / WHEELS.length;
-  const steerAngle = wheelSteerAngle(absFwd, hb) * input.steer;
+  const rawSteer = wheelSteerAngle(absFwd, hb) * input.steer;
+  // While sliding backwards with handbrake engaged, ease out the front-wheel reverse steer kick so
+  // holding powerslide + steer whips smoothly through a 180° recovery instead of fighting the spin.
+  const steerAngle = m.fwd < 0 && hb > 0 ? rawSteer * (1 - hb) : rawSteer;
 
   let dFwd = 0, dRight = 0, dYaw = 0;
   for (let i = 0; i < WHEELS.length; i++) {
@@ -112,6 +115,13 @@ export function driveTick(m: PlaneMotion, input: DriveInput, dt: number): void {
     dFwd += pf;
     dRight += pr;
     dYaw += (x * pr - y * pf) / TURN2;
+  }
+  // Steer-driven powerslide yaw torque while moving at speed: carries cleanly through 360° drifts
+  // and lets a 180° backwards landing whip straight back into the direction of travel.
+  const groundSpeed = Math.hypot(m.fwd, m.right);
+  if (hb > 0 && Math.abs(input.steer) > 0.01 && groundSpeed > FLIGHT.stoppingSpeed) {
+    const speedFactor = Math.min(1, groundSpeed / FLIGHT.powerslideYawFullSpeed);
+    dYaw += input.steer * FLIGHT.powerslideYawAccel * hb * speedFactor * dt;
   }
   m.fwd += dFwd + (input.boosting ? FLIGHT.boostAccelGround * dt : 0);
   m.right += dRight;

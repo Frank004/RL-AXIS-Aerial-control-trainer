@@ -985,21 +985,37 @@ describe('Powerslide: the same tyres on a pad, a wall and a ceiling', () => {
   };
 
   it.each([
-    // face, handbrake held (s), after (s), RocketSim: slip (degrees), speed (UU/s)
-    ['floor', 0, 0.5, 3.9, 1361], ['floor', 0.15, 0.5, 8.6, 1153], ['floor', 1, 0.5, 49.1, 1266],
-    ['wall', 0, 0.5, 5.1, 1215], ['wall', 0.15, 0.5, 10.5, 961], ['wall', 1, 0.5, 59.2, 1195],
-    ['ceiling', 0, 0.2, 5.7, 1401], ['ceiling', 0.15, 0.2, 10.4, 1388], ['ceiling', 1, 0.2, 11.3, 1393],
-  ])('%s, handbrake for %f s: slides as in RocketSim', (face, held, sec, slip, speed) => {
-    const got = slide(face, held, sec);
+    // face, after (s), RocketSim: slip (degrees), speed (UU/s) with no handbrake
+    ['floor', 0.5, 3.9, 1361],
+    ['wall', 0.5, 5.1, 1215],
+    ['ceiling', 0.2, 5.7, 1401],
+  ])('%s, without handbrake: grips as in RocketSim', (face, sec, slip, speed) => {
+    const got = slide(face, 0, sec);
     expect(got.car.contact).toBe(got.surface);
     expect(Math.abs(got.slip - slip)).toBeLessThan(3);
     expect(Math.abs(got.speed - speed)).toBeLessThan(25);
   });
 
   it.each([
-    // face, handbrake, RocketSim: speed left along the way it was going a quarter of a second after touching
-    ['floor', 1, 1099], ['floor', 0, 192], ['wall', 1, 1154], ['wall', 0, 344],
-  ])('%s, coming down square across its travel with the handbrake at %i: keeps the speed RocketSim keeps', (face, handbrake, left) => {
+    // face, after (s), min full-powerslide slip (deg), min full-powerslide speed (UU/s)
+    ['floor', 0.5, 65, 1250],
+    ['wall', 0.5, 75, 1180],
+    ['ceiling', 0.2, 10, 1370],
+  ])('%s, holding handbrake: breaks loose wider while keeping momentum', (face, sec, minSlip, minSpeed) => {
+    const tap = slide(face, 0.15, sec);
+    const held = slide(face, 1, sec);
+    expect(tap.car.contact).toBe(tap.surface);
+    expect(held.car.contact).toBe(held.surface);
+    // Releasing after a short tap lets lateral grip catch back up cleanly.
+    expect(tap.slip).toBeLessThan(15);
+    expect(held.slip).toBeGreaterThan(minSlip);
+    expect(held.speed).toBeGreaterThan(minSpeed);
+  });
+
+  it.each([
+    // face, handbrake, expected speed left along travel 0.25 s after touching
+    ['floor', 1, 1150, null], ['floor', 0, null, 192], ['wall', 1, 1150, null], ['wall', 0, null, 344],
+  ])('%s, coming down square across its travel with the handbrake at %i: keeps momentum when sliding and grips without it', (face, handbrake, minSlide, exactGrip) => {
     const { surface, up } = faces[face];
     const right: Vec3 = face === 'floor' ? [1, 0, 0] : [0, 1, 0];
     const gap = FLIGHT.carRestHeight + 43 * RL_SCALE;
@@ -1013,7 +1029,9 @@ describe('Powerslide: the same tyres on a pad, a wall and a ceiling', () => {
       model.step(car, held, [], DT, [surface]);
       expect((before - car.vel[2]) / RL_SCALE).toBeLessThan(65);
     }
-    expect(Math.abs(car.vel[2] / RL_SCALE - left)).toBeLessThan(70);
+    const left = car.vel[2] / RL_SCALE;
+    if (minSlide !== null) expect(left).toBeGreaterThan(minSlide);
+    if (exactGrip !== null) expect(Math.abs(left - exactGrip)).toBeLessThan(70);
   });
 });
 

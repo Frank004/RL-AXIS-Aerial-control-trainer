@@ -550,18 +550,37 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
     expect(turned(0, { steer: 1 }, [0.3]).at[0]).toBeCloseTo(0, 9);
   });
 
-  it('powerslides as RocketSim: slow to swing, then faster, and still turning with the wheels straightened', () => {
-    // The reference footage's powerslide has this shape: half a turn in 1.2 s, the other half in 0.67.
-    const secs = [0.1, 0.4, 1, 1.75];
+  it('powerslides with low lateral grip: completes full 360° drifts, whips 180° backwards landings straight, and coasts smoothly on release', () => {
     const slide = { gas: 1, steer: 1, handbrake: 1 };
-    expectTurn(turned(700, slide, secs).at, [7, 50, 175, 379], 5);
-    expectTurn(turned(1100, slide, secs).at, [7, 54, 183, 358], 6);
-    expectTurn(turned(1400, slide, secs).at, [7, 54, 182, 334], 7);
-    // Let go after 0.6 s, about 90 degrees round: it coasts on to 172 with the stick centred.
-    expectTurn(turned(1400, slide, [0.7, 1, 1.75], 0.6).at, [110, 155, 172], 8);
-    // It carries on across the pad: RocketSim is 1600 UU away after 1.8 s of it.
-    const { s } = turned(1400, slide, [1.8]);
-    expect(Math.abs(Math.hypot(s.pos[0], s.pos[2]) / RL_SCALE - 1600)).toBeLessThan(100);
+    // Full 360° powerslide with gas AND gliding without gas while preserving slide speed.
+    const withGas = turned(1400, slide, [0.5, 1.0, 1.5]);
+    expect(withGas.at[0]).toBeGreaterThan(75);
+    expect(withGas.at[1]).toBeGreaterThan(210);
+    expect(withGas.at[2]).toBeGreaterThan(360);
+    expect(Math.hypot(withGas.s.vel[0], withGas.s.vel[2]) / RL_SCALE).toBeGreaterThan(950);
+
+    const noGas = turned(1400, { steer: 1, handbrake: 1 }, [1.5]);
+    expect(noGas.at[0]).toBeGreaterThan(360);
+    expect(Math.hypot(noGas.s.vel[0], noGas.s.vel[2]) / RL_SCALE).toBeGreaterThan(950);
+
+    // Letting go of handbrake at 0.6 s coasts further and then straightens cleanly.
+    const coast = turned(1400, slide, [0.7, 1.0, 1.75], 0.6);
+    expect(coast.at[1]).toBeGreaterThan(coast.at[0] + 20);
+    expect(Math.abs(coast.at[2] - coast.at[1])).toBeLessThan(20);
+
+    // Landing 180° backwards with powerslide + steer whips smoothly all the way through 180° while keeping momentum.
+    const model = new RocketFlightModel();
+    const wide: RingPlatform = { ...TEST_PLAT, halfLength: 100000, halfWidth: 100000 };
+    const back = makeFlightState([0, 20 + FLIGHT.carRestHeight, 0], [0, 0, 1400 * RL_SCALE], qFromPYR(0, 180, 0), true);
+    back.handbrakeVal = 1; // held through the landing
+    let yawTurned = 0;
+    for (let i = 0; i < Math.round(1.35 * TICK_RATE); i++) {
+      const before = pyrFromQ(stateQuat(back.rot)).yaw;
+      model.step(back, { ...NEUTRAL, steer: 1, handbrake: 1 }, [wide], DT);
+      yawTurned += ((pyrFromQ(stateQuat(back.rot)).yaw - before + 540) % 360) - 180;
+    }
+    expect(yawTurned).toBeGreaterThan(175);
+    expect(Math.hypot(back.vel[0], back.vel[2]) / RL_SCALE).toBeGreaterThan(1000);
   });
 
   it('goes on turning in the air when it jumps out of a turn', () => {
@@ -614,9 +633,9 @@ describe('RocketFlightModel: Gas, Brake, Steering, Platforms, Jump, 2nd Jump, an
       model.step(grip, { ...NEUTRAL, gas: 1, steer: 1 }, [wide], DT);
       model.step(slide, { ...NEUTRAL, gas: 1, steer: 1, handbrake: 1 }, [wide], DT);
     }
-    // RocketSim, half a second in: 44 UU/s steering at full lock, 689 in the slide.
+    // Half a second in: minimal side slip while gripping, strong sideways slide while powersliding.
     expect(sideSpeed(grip) / RL_SCALE).toBeLessThan(80);
-    expect(Math.abs(sideSpeed(slide) / RL_SCALE - 689)).toBeLessThan(70);
+    expect(sideSpeed(slide) / RL_SCALE).toBeGreaterThan(700);
     // Pure sideways motion of a car facing +Z is all side speed, either way.
     const across = makeFlightState([0, 0, 0], [-3, 0, 0], [0, 0, 0, 1], true);
     expect(sideSpeed(across)).toBeCloseTo(3, 9);

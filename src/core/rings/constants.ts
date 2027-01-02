@@ -62,10 +62,14 @@ export const FLIGHT = {
   slipMinSpeed: 5 * RL_SCALE,
   /** `LAT_FRICTION_CURVE`: sideways friction from no slip (1, the slide is killed each tick) to all slip (0.2). */
   latFrictionAtSlip: 0.2,
-  /** `HANDBRAKE_LAT_FRICTION_FACTOR_CURVE`: what is left of the sideways friction with the handbrake fully on. */
-  handbrakeLatFriction: 0.1,
+  /** `HANDBRAKE_LAT_FRICTION_FACTOR_CURVE`: lower lateral grip while powersliding so the car glides freely into 180°/360° drifts. */
+  handbrakeLatFriction: 0.04,
   /** `HANDBRAKE_LONG_FRICTION_FACTOR_CURVE`: what is left of the drive and brake with the handbrake on, from no slip to all slip. */
   handbrakeLongFriction: [0.5, 0.9] as const,
+  /** Steer-driven yaw acceleration (rad/s²) while powersliding at speed, enabling smooth 360° drifts and 180° backwards recoveries. */
+  powerslideYawAccel: 4.8,
+  /** Ground speed at which `powerslideYawAccel` reaches full strength (500 UU/s). */
+  powerslideYawFullSpeed: 500 * RL_SCALE,
 
   // Jump, double jump, and flip / dodge (RocketSim `Car::_UpdateJump`, `_UpdateDoubleJumpOrFlip`, RLConst.h)
   /** Instantaneous velocity along the car's up on the 1st jump and the double jump (`JUMP_IMMEDIATE_FORCE`, 875/3 UU/s). */
