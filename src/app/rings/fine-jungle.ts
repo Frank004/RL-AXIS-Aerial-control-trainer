@@ -25,7 +25,7 @@ const SHADE = { occlusion: 0.4 };
  * A new model kept the way the first models are: colours of three numbers a corner, not four, and normals stored.
  * A kit that mixed the two ways would have its material compiled for each, two more programs for the map.
  */
-function plain(g: THREE.BufferGeometry): THREE.BufferGeometry {
+export function plain(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const c = g.getAttribute('color'), out = new Float32Array(c.count * 3);
   for (let i = 0; i < c.count; i++) { out[i * 3] = c.getX(i); out[i * 3 + 1] = c.getY(i); out[i * 3 + 2] = c.getZ(i); }
   g.setAttribute('color', new THREE.BufferAttribute(out, 3));
@@ -58,7 +58,7 @@ function leaf(f: Form, at: V3, a: number, l: number, col: RGB): void {
  * middle, so the crown is a heap of foliage with its branches showing under it. `rich` is the tree seen alone: more
  * limbs, a finer top, and lianas let down from the crown.
  */
-function tree(f: Form, x: number, y: number, z: number, h: number, rad: number, seed: number, rich: boolean): void {
+export function tree(f: Form, x: number, y: number, z: number, h: number, rad: number, seed: number, rich: boolean): void {
   const lx = (hash(seed) - 0.5) * rad * 0.35, lz = (hash(seed + 1) - 0.5) * rad * 0.35;
   const fork: V3 = [x + lx, y + h * 0.5, z + lz];
   tube(f, [[x, y - 1, z], [x + lx * 0.7, y + h * 0.26, z + lz * 0.7], [fork[0], fork[1] + h * 0.04, fork[2]]], (t) => rad * (0.2 - 0.09 * t), 6, (t, n) => mix(J.barkDark, J.bark, 0.25 + t * 0.4 + (n[0] + n[2] > 0 ? 0.25 : 0)), { faceted: true });

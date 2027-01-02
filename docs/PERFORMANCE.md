@@ -14,7 +14,7 @@ Por qué no se llega al 20 %: el 80 % del JavaScript del arranque es three.js (n
 
 La advertencia de Vite por el chunk de más de 500 kB sigue apareciendo (el principal mide 796,79 kB minificado) y no se ha silenciado.
 
-**Hallazgo aparte, sin corregir:** parar y arrancar la app en la misma página deja objetos WebGL sin borrar (4 texturas, 3 framebuffers y 2 o 3 programas por arranque). Ya ocurría antes de separar Rings, no afecta al criterio de los ciclos de mapa y un jugador nunca lo hace; solo las pruebas. Detalle en «Parar y arrancar la app».
+**Hallazgo aparte, sin corregir:** parar y arrancar la app en la misma página deja objetos WebGL sin borrar (4 texturas, 3 framebuffers y 2 o 3 programas por arranque; unos 4 programas desde `feat/mid-poly-scenery`). Ya ocurría antes de separar Rings, no afecta al criterio de los ciclos de mapa y un jugador nunca lo hace; solo las pruebas. Detalle en «Parar y arrancar la app».
 
 Qué entrega la tarea:
 
@@ -594,5 +594,61 @@ Si se pulsa Jugar antes de que terminen (medido sin adelantar nada), ese frame e
 ### «Imagen realista en Rings»
 
 Ajuste opcional, apagado de fábrica (Ajustes › Interfaz). Añade sombras del mundo, sombra de contacto y resplandor. Solo se dibuja en el frame de conducción de Rings, nunca en bajo detalle (efectos apagados o WebGL por software), y se suelta para el resto de la partida en cuanto la resolución tiene que bajar. Con el ajuste apagado, las llamadas, los triángulos y los shaders de los seis mapas son los mismos que antes de añadirlo.
+
+No se ha medido nada de esta sección en un móvil.
+
+## Escenario en mid poly, niebla y calidad de imagen (rama `feat/mid-poly-scenery`, 2027-01-02)
+
+El escenario de Rings tiene dos niveles de detalle, a elegir en Ajustes: «Low poly» y «Mid poly». La niebla de Ice, Fire, Forest y Caves se apaga aparte. «Calidad de imagen» pone los tres ajustes de una vez y dice cuál recomienda para el equipo (`src/app/picture.ts`):
+
+| Calidad | Escenario | Niebla | Efectos | Recomendada para |
+| --- | --- | --- | --- | --- |
+| Ligera | low | no | no | equipos sin tarjeta gráfica |
+| Equilibrada | low | no | sí | móviles y tabletas |
+| Alta | mid | sí | sí | computadoras con tarjeta gráfica |
+
+Lo que nadie ha elegido sigue la recomendación; lo elegido se respeta.
+
+**Low poly dibuja lo mismo que `main`:** las llamadas y los triángulos coinciden en todos los casos medidos menos Caves, que también ahí lleva el cielo negro, los picos colgando y las paredes de cueva (entre 7 300 y 7 800 triángulos y de 7 a 9 llamadas más).
+
+Topes de las pruebas por nivel entero: los seis mapas generados, 90 000 triángulos y 48 dibujos en low, 190 000 y 58 en mid; Retro, 220 000 y 48 en low, 330 000 y 64 en mid.
+
+`main` contra mid poly con niebla, coche en la salida, Chromium, M5 Pro, 1280×800, mediana de cinco corridas intercaladas (siete en Caves volando; una sola sin tarjeta gráfica). «Tamaño de móvil» es 844×390 a densidad 2 en el mismo equipo:
+
+| Caso | Llamadas | Triángulos a la vista | Frame |
+| --- | --- | --- | --- |
+| Beach | 103 → 153 | 58 680 → 119 421 | 2,0 → 2,1 ms |
+| Ice | 104 → 153 | 50 851 → 92 342 | 1,8 → 1,8 ms |
+| Forest | 108 → 157 | 72 056 → 103 445 | 2,2 → 2,4 ms |
+| Fire | 108 → 149 | 58 350 → 117 359 | 1,9 → 2,2 ms |
+| Caves | 116 → 184 | 57 143 → 110 121 | 2,0 → 2,1 ms |
+| Jungle | 154 → 176 | 79 281 → 98 414 | 2,0 → 1,8 ms |
+| Retro, nivel 1 | 132 → 146 | 90 365 → 99 449 | 1,9 → 2,4 ms |
+| Retro, nivel 11 | 114 → 125 | 98 836 → 114 830 | 2,0 → 2,1 ms |
+| Retro, nivel 20 | 151 → 168 | 111 469 → 119 961 | 2,5 → 2,1 ms |
+| Beach, tamaño de móvil | 109 → 167 | 59 581 → 129 909 | 1,8 → 1,6 ms |
+| Caves, tamaño de móvil | 130 → 203 | 59 268 → 115 099 | 1,8 → 1,7 ms |
+| Beach, volando | 102 → 155 | 60 661 → 125 327 | 1,2 → 1,7 ms |
+| Caves, volando | 122 → 190 | 58 121 → 111 099 | 1,2 → 1,5 ms |
+| Beach, sin tarjeta gráfica | 91 → 128 | 47 213 → 91 352 | 46,3 → 60,9 ms |
+| Caves, sin tarjeta gráfica | 107 → 141 | 45 268 → 81 488 | 44,1 → 53,7 ms |
+| Retro nivel 11, sin tarjeta gráfica | 112 → 123 | 91 565 → 107 559 | 58,6 → 63,8 ms |
+
+Con GPU las diferencias caen dentro del ruido o muy cerca (hasta 0,5 ms). Por software mid cuesta de un 9 a un 32 % más, y por eso ahí se recomienda low.
+
+### Abrir un mapa
+
+Frame más largo desde que se pulsa Jugar, con 1,5 s en la pantalla de Rings, mediana de tres corridas:
+
+| Mapa | `main` | Low | Mid | `main`, CPU 4× | Low, CPU 4× | Mid, CPU 4× |
+| --- | --- | --- | --- | --- | --- | --- |
+| Beach, nivel 13 | 67 ms | 70 ms | 83 ms | 121 ms | 117 ms | 147 ms |
+| Caves, nivel 6 | 86 ms | 84 ms | 113 ms | 166 ms | 206 ms | 258 ms |
+| Fire, nivel 8 | 69 ms | 73 ms | 80 ms | 156 ms | 149 ms | 184 ms |
+| Retro, nivel 11 | 398 ms | 396 ms | 453 ms | 1478 ms | 1448 ms | 1675 ms |
+
+Si se pulsa Jugar sin esperar, mid tarda de 15 a 51 ms más que `main` (de 71 a 198 ms más con el procesador frenado 4×).
+
+Al cambiar de mapa no crece nada en la tarjeta gráfica (209 geometrías, 6 texturas y 34 programas, constantes en veinte ciclos). Al parar y arrancar la app, cosa que solo hacen las pruebas, quedan unos 4 programas por arranque en vez de unos 3; es probable que el de más venga de los dos materiales compartidos del techo de Caves, sin comprobar material por material.
 
 No se ha medido nada de esta sección en un móvil.

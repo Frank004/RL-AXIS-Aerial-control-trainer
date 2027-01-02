@@ -50,7 +50,7 @@ const row = (score: number): BoardEntry => ({ score, waves: 7, level: 'hard', be
 
 const validPrefs = () => ({
   lang: 'es', car: 'box', level: 'hard', guideMode: 'eval', reducedMotion: true, sound: false, autoAdvance: true, briefDelaySec: 2.5, practiceArrivalSec: 6,
-  rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, effects: false, realistic: true, landscape: false, guidePos: 'left', screenControls: true, screenRoll: 'right', ballSkin: 'pr',
+  rolls: { left: true, right: false, mod: true }, zoneBox: true, touchGhost: false, timerSec: 2.5, showHitbox: true, effects: false, realistic: true, landscape: false, scenery: 'low', mist: true, guidePos: 'left', screenControls: true, screenRoll: 'right', ballSkin: 'pr',
   screenMirror: true, screenLayout: { 'drive-portrait': { gas: { x: 0.8, y: 0.5 } }, 'air-landscape': { stick: { x: 0, y: 1 } } },
   screenSizes: { stick: 1.5, gas: 0.7, jump: 1, boost: 1.2, handbrake: 1, roll: 1, meter: 0.9 },
   endlessLives: 0, ringsMap: 'fire', ringsMode: 'impossible', ringsRoute: 'endless', ringsCamera: 'beacon', ringsStartLevel: 20, ringsBoostTank: true,
@@ -105,7 +105,7 @@ describe('decodePrefs', () => {
     const d = defaultPrefs();
     const bad: Record<string, unknown> = {
       lang: 1, car: 'tank', level: 'insane', guideMode: {}, reducedMotion: 'yes', sound: 'no', autoAdvance: 1, briefDelaySec: '2', practiceArrivalSec: null,
-      rolls: 'all', zoneBox: 0, touchGhost: 'false', timerSec: '3', showHitbox: [], effects: 'low', realistic: 'high', landscape: 'off', guidePos: 'top', screenControls: 'on', screenRoll: 'mod', screenMirror: 1, screenLayout: 'left', screenSizes: 2, ballSkin: 'mx', endlessLives: true,
+      rolls: 'all', zoneBox: 0, touchGhost: 'false', timerSec: '3', showHitbox: [], effects: 'low', realistic: 'high', landscape: 'off', scenery: 'high', mist: 'on', guidePos: 'top', screenControls: 'on', screenRoll: 'mod', screenMirror: 1, screenLayout: 'left', screenSizes: 2, ballSkin: 'mx', endlessLives: true,
       ringsMap: 'moon', ringsMode: 'easy', ringsRoute: 'loop', ringsCamera: 'fps', ringsStartLevel: '5', ringsBoostTank: 'yes',
       camFov: 200, camDistance: '270', camHeight: 10, camAngle: 5, camStiffness: Number.NaN,
     };

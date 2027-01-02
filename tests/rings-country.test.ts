@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { getEndlessCourse, getRingsCourse, type RingsLevel, type RingsMapId } from '../src/core/rings/index.ts';
 import { HANGER, HEAD, HEADS, ROPES, TRIM, buildWorldObstacles, buildWorldScenery, ropeWays } from '../src/app/rings/rings-themes.ts';
 import { TRUNK_CROWN, TRUNK_HEAD, worldKit, type WorldKit } from '../src/app/rings/rings-props.ts';
 import { fineKit } from '../src/app/rings/fine-kit.ts';
-import { formMaterial } from '../src/app/rings/gauntlet-forms.ts';
+import { COUNTRY_GROWTH, COUNTRY_LAND } from '../src/app/rings/rings-country.ts';
+import { SCENERY_DETAILS, sceneryDetail, setSceneryDetail } from '../src/app/rings/scenery-detail.ts';
 import { buildBackdrop, placeBackdrop } from '../src/app/rings/rings-backdrop.ts';
 
 const MAPS: Exclude<RingsMapId, 'gauntlet'>[] = ['beach', 'ice', 'forest', 'fire', 'caves', 'jungle'];
@@ -26,7 +27,6 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
   const group = new THREE.Group();
   buildWorldScenery(level, group, beside);
   buildWorldObstacles(level, group, [], beside);
-  const land = formMaterial();
   const kit = kitOf(level.mapId), hanger = kit.hanger;
   // The map's own models may be drawn with the land's material: they are told from the land by their shape.
   const own = new Set<THREE.BufferGeometry>([...kit.props, ...(kit.ceilingProps ?? [])].map((x) => x.geometry).concat(kit.obstacles, kit.hangingObstacles ?? [], kit.heads ?? [], [kit.scatter], hanger ? [hanger] : []));
@@ -76,7 +76,7 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
       }
       expect(o.scale.x / HEAD.sizes[HEAD.sizes.length - 1]).toBeGreaterThan(4);
     }
-    if (o.material !== land || own.has(o.geometry)) continue;
+    if ((o.name !== COUNTRY_LAND && o.name !== COUNTRY_GROWTH) || own.has(o.geometry)) continue;
     if (!(o instanceof THREE.InstancedMesh)) ground += pos.count / 3;
     for (let k = 0; k < count; k++) {
       if (o instanceof THREE.InstancedMesh) o.getMatrixAt(k, m); else m.identity();
@@ -91,16 +91,20 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
   }
   expect(ground, `${level.mapId} L${level.number} ground`).toBeGreaterThan(40);
   if (level.mapId === 'jungle') expect(ropes, `${level.mapId} L${level.number} ropes`).toBeGreaterThan(600);
-  expect(tris, `${level.mapId} L${level.number} triangles`).toBeLessThan(90_000);
-  expect(group.children.length, `${level.mapId} L${level.number} draws`).toBeLessThanOrEqual(48);
+  expect(tris, `${level.mapId} L${level.number} triangles`).toBeLessThan(sceneryDetail() === 'low' ? 90_000 : 190_000);
+  expect(group.children.length, `${level.mapId} L${level.number} draws`).toBeLessThanOrEqual(sceneryDetail() === 'low' ? 48 : 58);
 }
 
 describe('The country round the generated maps', () => {
-  it('lies round every level, clear of its rings, for little', () => {
+  afterEach(() => setSceneryDetail('mid'));
+
+  it.each(SCENERY_DETAILS)('lies round every level, clear of its rings, for little (%s poly)', (detail) => {
+    setSceneryDetail(detail);
     for (const map of MAPS) for (const level of getRingsCourse(map)) check(level, [level], null);
   }, 60_000);
 
-  it('follows the levels a level is joined to on Endless and keeps clear of their rings too', () => {
+  it.each(SCENERY_DETAILS)('follows the levels a level is joined to on Endless and keeps clear of their rings too (%s poly)', (detail) => {
+    setSceneryDetail(detail);
     for (const map of MAPS) {
       const course = getEndlessCourse(map);
       for (const at of [0, 7, 19]) {

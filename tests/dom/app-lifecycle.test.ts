@@ -58,7 +58,7 @@ function fakeWorld() {
   const world: RingsWorldLike = {
     setActive: (on) => { calls.active.push(on); },
     setLowDetail: () => {},
-    setLandscape: () => {},
+    setLandscape: () => {}, setMist: () => {},
     setRealistic: () => {},
     sync: () => FRAME,
     dispose: () => { calls.dispose++; },

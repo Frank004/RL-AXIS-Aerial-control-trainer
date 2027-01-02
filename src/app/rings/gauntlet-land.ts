@@ -5,6 +5,7 @@ import { Form, darken, geo, lathe, lighten, tube } from './gauntlet-forms.ts';
 import { hash, vary, type ChunkLook } from './gauntlet-meadow.ts';
 import type { WoodsLook } from './gauntlet-grove.ts';
 import type { RingsLevel } from '../../core/rings/index.ts';
+import { fineLand, type FineLand } from './fine-land.ts';
 
 /**
  * The land beside the course: some way from the line turf rises out of the simulator's floor and
@@ -32,6 +33,8 @@ export interface LandLook {
    * that comes back round behind its own land, and sees it from there. Left out, it ends at its highest.
    */
   closed?: boolean;
+  /** Made in more and smaller faces, its rises and its edge running in curves (mid poly, fine-land.ts). Left out, a cell is two big faces. */
+  fine?: FineLand;
 }
 
 /** A point of the course seen from above. */
@@ -98,17 +101,18 @@ export function wayOf(level: RingsLevel, beside: Beside | null): Way {
 export interface Block { x: number; z: number; r: number; pass?: boolean }
 
 /** The size of a cell of land. */
-const S = 60;
+export const LAND_CELL = 60;
+const S = LAND_CELL;
 /** How high closed land stands at each corner in from where it ends, as a share of its height. */
 const DOWN = [0, 0.4, 0.78, 1] as const;
 /** The fewest cells a piece of land may have: anything smaller is a scrap and is left out. */
 const SCRAP = 12;
 /** The sun's direction on the ground, for the shade under what grows. */
-const SHADE: readonly [number, number] = [-0.55, 0.83];
+export const SHADE: readonly [number, number] = [-0.55, 0.83];
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 /** A value between 0 and 1 that changes smoothly over the plane. */
-function drift(a: number, b: number, seed: number): number {
+export function drift(a: number, b: number, seed: number): number {
   const i = Math.floor(a), j = Math.floor(b), u = smooth(a - i), v = smooth(b - j);
   const at = (p: number, q: number): number => hash(p * 57.3 + q * 131.9 + seed * 7.7);
   return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
@@ -247,6 +251,11 @@ export function* landSlices(
         if (inner[k] === 0) { edge[k] = 1; py[k] = y + 0.3; } else py[k] = y + (py[k] - y) * DOWN[Math.min(inner[k], DOWN.length - 1)];
       }
     }
+  }
+  if (L.fine) {
+    yield;
+    yield* fineLand({ f, L, fine: L.fine, seed, y, put, W, H, ix0, iz0, px, py, pz, past, gx, gz, edge, built: (a, b) => cell(a, b) === 1 && keep[b * W + a] === 1 && own(nearest[b * W + a]) });
+    return;
   }
   const at = (k: number): V3 => [px[k], py[k], pz[k]];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();

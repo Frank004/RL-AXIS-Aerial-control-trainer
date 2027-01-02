@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
 import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, TRUNK_HEAD, ropePoint, worldKit, type PropModel, type RopeSpan, type WorldKit } from './rings-props.ts';
+import { GREAT_FIR } from './mid-forest.ts';
 import { fineKit, fineKitSlices, makeKitAhead } from './fine-kit.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
-import { countrySlices } from './rings-country.ts';
+import { countryLookSlices, countrySlices } from './rings-country.ts';
 import { runWhole, type Slices, type Step } from './rings-steps.ts';
+import { sceneryDetail } from './scenery-detail.ts';
+import { addIsles } from './rings-isles.ts';
+import { CAVERN_DARK, CAVERN_HAZE, CAVERN_ROOF, cavernRoofSlices } from './rings-cavern.ts';
+import { rangesSlices } from './rings-ranges.ts';
 import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
 
 export interface RingsWorldTheme {
@@ -172,7 +177,7 @@ export const RINGS_THEMES: Record<RingsMapId, RingsWorldTheme> = {
   },
   caves: {
     id: 'caves',
-    sky: 0x110d20,
+    sky: CAVERN_DARK, // the roof is too high to be seen
     fogNear: 85,
     fogFar: 470,
     floorColor: 0x1b162b,
@@ -280,7 +285,7 @@ const kitOf = (mapId: RingsMapId): WorldKit => fineKit(mapId) ?? worldKit(mapId)
 /** The making of a map's models, for a level made ready over several frames: new models are made one a slice. */
 export const worldKitStep = (mapId: RingsMapId): Step => () => fineKitSlices(mapId);
 /** Makes a map's models in the browser's idle moments, before a run asks for them. Returns how to call it off. */
-export const worldKitAhead = (mapId: RingsMapId): (() => void) => makeKitAhead(mapId);
+export const worldKitAhead = (mapId: RingsMapId): (() => void) => makeKitAhead(mapId, function* () { yield* countryLookSlices(mapId); yield* rangesSlices(mapId); });
 
 export const GROUND_CLUTTER = 'ground-clutter';
 /** Marks what lies too low on the floor to throw a shadow worth drawing (`RingsWorld.shade`). */
@@ -468,7 +473,11 @@ export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside
       // The country is landscape: the player may turn it off (`RingsWorld.setLandscape`).
       const from = target.children.length;
       yield* countrySlices(level, target, beside);
-      for (const o of target.children.slice(from)) o.userData[LANDSCAPE] = true;
+      if (level.mapId === 'caves') yield* cavernRoofSlices(level, target, beside);
+      for (const o of target.children.slice(from)) {
+        o.userData[LANDSCAPE] = true;
+        if (o.name === CAVERN_ROOF || o.name === CAVERN_HAZE) o.userData[LOW] = true; // over everything: its shadow would put the whole level in the dark
+      }
     },
     function* (): Slices {
       const kit = kitOf(level.mapId);
@@ -489,7 +498,8 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
     if (p.hanging) hangingProps.push(p);
     else groundProps.push(p);
   }
-  addInstancedProps(groundProps, kit.props, kit.material, target, dummy, tint, false);
+  const whole = kit.isles ? addIsles(level, groundProps, kit.props, kit.isles, kit.material, target, beside) : groundProps;
+  addInstancedProps(whole, kit.props, kit.material, target, dummy, tint, false);
   if (kit.ceilingProps?.length) {
     addInstancedProps(hangingProps, kit.ceilingProps, kit.material, target, dummy, tint, true);
     if (kit.hanger) addHangers(hangingProps.map((p) => ({ top: p.pos, radius: p.radius, yaw: p.yaw })), kit.hanger, kit.material, target, level, beside);
@@ -497,11 +507,12 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
 
   // 2. Ground clutter near the flight path (floes, mossy stones, lava slabs, sandbars, cave shards).
   //    It stays under a couple of units tall, below the camera floor, and clear of the platform columns.
-  const spots: [number, number, number, number][] = [];
+  const spots: [number, number, number, number][] = [], about = sceneryDetail() === 'mid' ? 5 : 4;
   level.rings.forEach((ring, i) => {
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < about; k++) {
       const ang = hash2(i * 3.1 + k, level.number * 1.7) * Math.PI * 2;
-      const dist = 16 + hash2(i + k * 5.3, level.number + 9) * 82;
+      // The first four lie near the way; what mid poly adds lies out to where the land begins.
+      const dist = k < 4 ? 16 + hash2(i + k * 5.3, level.number + 9) * 82 : 40 + hash2(i + k * 5.3, level.number + 9) * 115;
       const x = ring.center[0] + Math.cos(ang) * dist;
       const z = ring.center[2] + Math.sin(ang) * dist;
       const size = 4.5 + hash2(x, z) * 7;
@@ -582,7 +593,7 @@ export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occl
       z: ob.base[2],
       minY: ob.hanging ? ob.base[1] - ob.height * 1.05 : ob.base[1],
       maxY: ob.hanging ? ob.base[1] + 2 : ob.base[1] + ob.height * (forest ? REDWOOD_TOP : 1.04),
-      radius: ob.baseRadius * (forest || ob.hanging ? 1.45 : level.mapId === 'jungle' ? TRUNK_CROWN : 1.15),
+      radius: ob.baseRadius * (forest && sceneryDetail() === 'mid' ? GREAT_FIR : forest || ob.hanging ? 1.45 : level.mapId === 'jungle' ? TRUNK_CROWN : 1.15),
     });
   });
 }

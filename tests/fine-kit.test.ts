@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import type { RingsMapId } from '../src/core/rings/index.ts';
 import { REDWOOD_TOP, worldKit, type WorldKit } from '../src/app/rings/rings-props.ts';
+import { GREAT_FIR } from '../src/app/rings/mid-forest.ts';
 import { FINE_MAPS, fineKit, fineKitSlices, makeKitAhead, setFineKit } from '../src/app/rings/fine-kit.ts';
+import { setSceneryDetail } from '../src/app/rings/scenery-detail.ts';
 
-afterEach(() => setFineKit(true));
+afterEach(() => { setFineKit(true); setSceneryDetail('mid'); });
 
 /** The box a model fills. */
 const boxOf = (g: THREE.BufferGeometry): THREE.Box3 => new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute);
@@ -110,8 +112,8 @@ describe('the generated maps made again', () => {
       for (let i = 0; i < pos.count; i++) {
         const y = pos.getY(i), r = Math.hypot(pos.getX(i), pos.getZ(i));
         top = Math.max(top, y);
-        // Nothing wider than the old head was, at any height.
-        expect(r).toBeLessThanOrEqual(1.46);
+        // No wider than what the camera is told of, at any height.
+        expect(r).toBeLessThanOrEqual(GREAT_FIR + 0.01);
         if (y < 1) wide[Math.floor(y * 4)] = Math.max(wide[Math.floor(y * 4)], r);
       }
       expect(top).toBeCloseTo(REDWOOD_TOP, 2);
@@ -145,8 +147,15 @@ describe('the generated maps made again', () => {
     for (const g of fine.hangingObstacles ?? []) check(g, -1);
   });
 
+  it.each(FINE_MAPS)('%s in mid poly costs no more draws, and no model of it is heavy', (map) => {
+    const fine = fineKit(map)!;
+    expect(every(fine).length).toBe(every(worldKit(map)).length);
+    for (const g of every(fine)) expect(tris(g)).toBeLessThan(1100);
+  });
+
   it.each(FINE_MAPS)('%s costs no more draws and not twice the triangles', (map) => {
     setFineKit(true);
+    setSceneryDetail('low');
     const fine = fineKit(map)!, old = worldKit(map);
     const sum = (k: WorldKit): number => every(k).reduce((n, g) => n + tris(g), 0);
     expect(every(fine).length).toBe(every(old).length);

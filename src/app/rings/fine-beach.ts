@@ -114,8 +114,9 @@ function shoal(seed: number): THREE.BufferGeometry {
 }
 
 /** A low bar of sand for the water by the course, with stones and grass on it. As wide as it is told, and as tall as it is. */
-function bar(seed: number): THREE.BufferGeometry {
+export function bar(seed: number, round?: (f: Form) => void): THREE.BufferGeometry {
   return model(8, 1, 0.5, (f) => {
+    round?.(f);
     const plan = chunkPlan(seed);
     lathe(f, [
       { r: 6.3, y: -0.5, c: darken(B.sandWet, 0.2) },

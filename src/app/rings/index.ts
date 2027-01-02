@@ -26,6 +26,8 @@ import { store } from '../store.ts';
 import { landingDustStrength } from './landing-dust.ts';
 import { RingsWorld, type RingsCamSettings } from './rings-scene.ts';
 import { worldKitAhead } from './rings-themes.ts';
+import { setSceneryDetail } from './scenery-detail.ts';
+import { mistShown, pictureOf } from '../picture.ts';
 import type { TelemetryInput } from './dev-telemetry.ts';
 import { renderRingsHud, renderRingsSetup, renderRingsSummary, resetReasonText, updateRingsHud, type RingsBannerState } from './rings-ui.ts';
 
@@ -67,6 +69,8 @@ export interface RingsWorldLike {
   setLowDetail(low: boolean): void;
   /** Shows or hides the far landscape (the player's setting). */
   setLandscape(on: boolean): void;
+  /** Shows or hides the mist on the floor, in the maps that have it (the player's setting). */
+  setMist(on: boolean): void;
   setRealistic(on: boolean): void;
   sync(sim: RingsSim, alpha: number, cameraMode: RingsCamera, timeSec: number, dtSec?: number, cam?: RingsCamSettings, look?: { x: number; y: number }): RingsFrame;
   dispose(): void;
@@ -176,6 +180,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
     start() {
       makeAhead(null); // whatever is left of them is made with the level
+      setSceneryDetail(pictureOf(store.prefs).scenery); // a run keeps the scenery it begins with
       releaseCamera();
       const p = store.prefs;
       // Endless is the whole map from Level 1; the start level is for the level-by-level route.
@@ -191,6 +196,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
 
     setupView(o) {
       const p = store.prefs;
+      setSceneryDetail(pictureOf(p).scenery);
       makeAhead(p.ringsMap);
       return renderRingsSetup({
         mapId: p.ringsMap,
@@ -303,6 +309,7 @@ export function createRingsRuntime(scene: THREE.Scene, parts: RingsRuntimeParts 
       world.setLowDetail(lowDetail); // already at the lowest resolutions: drop the decorative clutter too
       const p = store.prefs;
       world.setLandscape(p.landscape);
+      world.setMist(mistShown(p, lowDetail));
       world.setRealistic(realistic);
       return world.sync(ctx.sim, ctx.alpha, cameraNow(), timeSec, dtSec, {
         fov: p.camFov, distance: p.camDistance, height: p.camHeight, angle: p.camAngle, stiffness: p.camStiffness,

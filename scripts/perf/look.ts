@@ -12,6 +12,7 @@
 //   LOOK_EFFECTS=off          the «Graphics effects» setting off (the lighter drawing)
 //   LOOK_REALISTIC=after      builds (by name, comma-separated) opened with the «Realistic picture» setting on
 //   LOOK_QUERY=before:kit=old builds (by name) opened with more in the address, as `name:key=value&key=value`
+//   LOOK_PREFS={"after":{"mist":false}}   settings of a build (by name), as JSON, over the ones it is opened with
 //   LOOK_SCENES=menu,beach    which scenes (default: menu and every Rings map); `gauntlet@6` starts a map at a level
 //   LOOK_ROUNDS=3             rounds per scene and build
 //   LOOK_DRIVE=1              hold gas and boost while timing: the car leaves the pad, flies, falls and respawns, with its flame, trail and ring flashes
@@ -38,6 +39,7 @@ const [width, height] = (process.env.LOOK_SIZE ?? '1280x800').split('x').map(Num
 const dpr = Number(process.env.LOOK_DPR) || 1;
 const shots = process.env.LOOK_SHOTS ? path.resolve(process.env.LOOK_SHOTS) : null;
 const drive = !!process.env.LOOK_DRIVE;
+const prefsOf = JSON.parse(process.env.LOOK_PREFS ?? '{}') as Record<string, Record<string, unknown>>;
 const query = new Map((process.env.LOOK_QUERY ?? '').split(',').filter(Boolean).map((q) => { const i = q.indexOf(':'); return [q.slice(0, i), q.slice(i + 1)] as const; }));
 const WARM = 40, FRAMES = 120;
 
@@ -53,7 +55,7 @@ async function open(browser: Browser, build: { name: string; url: string }, scen
   // A real controller on this machine must not press anything.
   await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, writable: true, value: () => [null, null, null, null] }); });
   const [map, level] = scene.split('@');
-  await page.addInitScript((prefs) => { localStorage.setItem('axis.prefs.v1', JSON.stringify(prefs)); }, { effects, realistic: realistic.has(build.name), ...(level ? { ringsStartLevel: Number(level) } : {}) });
+  await page.addInitScript((prefs) => { localStorage.setItem('axis.prefs.v1', JSON.stringify(prefs)); }, { effects, realistic: realistic.has(build.name), ...(level ? { ringsStartLevel: Number(level) } : {}), ...prefsOf[build.name] });
   const extra = query.get(build.name);
   await page.goto(url + (diag ? '/?diag=fixres' : '/') + (extra ? (diag ? '&' : '?') + extra : ''));
   await page.locator('#menu').waitFor({ state: 'visible' });

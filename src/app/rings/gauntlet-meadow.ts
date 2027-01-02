@@ -350,7 +350,7 @@ export function rock(f: Form, x: number, y: number, z: number, s: number, color:
 const SHROOMS = [RED_SHROOM, GOLD_SHROOM, TEAL_SHROOM];
 const PETALS: RGB[] = [rgb(0xffffff), rgb(0xff8ac0), rgb(0xffd23a)];
 const BUTTON = rgb(0xffc21a);
-const HILL: [RGB, RGB] = [rgb(0x3fae3c), rgb(0x8ee05a)];
+export const HILL: [RGB, RGB] = [rgb(0x3fae3c), rgb(0x8ee05a)];
 const CLOUD: [RGB, RGB] = [rgb(0xf6f8ff), rgb(0xc9c6fa)];
 const GOLD = rgb(0xffc41a);
 const STAR = rgb(0xffdc2e);
