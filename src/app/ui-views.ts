@@ -10,6 +10,8 @@ import pkg from '../../package.json';
 import { controller, bindingLabel, keyLabel } from './controller.ts';
 import { html } from './dom.ts';
 import { ICONS } from './ui/icons.ts';
+import { PICTURE_LEVELS, advised, device, levelOf, pictureOf } from './picture.ts';
+import { SCENERY_DETAILS } from './rings/scenery-detail.ts';
 import { store, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, SCREEN_ROLLS, isDefaultCam, type ActionId, type RunKind } from './store.ts';
 import { t, fmt, getLang, type Key } from './i18n.ts';
 import { RING_CAM_MODES } from '../core/rings/camera.ts';
@@ -146,11 +148,16 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field"><label>${t('set.briefDelay')}</label><div class="ctl"><input type="number" min="0.5" max="5" step="0.5" value="${p.briefDelaySec}" data-in="brief"></div></div>
     <div class="field field-check"><label for="set-auto">${t('set.auto')}</label><div class="ctl">${check('auto', p.autoAdvance)}</div></div>
     <div class="row mt-8"><button class="btn small danger" data-act="reset-stats">${t('set.resetStats')}</button></div>`;
+  const pic = pictureOf(p), level = levelOf(p);
   const iface = () => html`
     <div class="field"><label>${t('set.language')}</label><div class="ctl"><button class="btn small" data-act="lang">${t('set.langSwitch')}</button></div></div>
     <div class="field"><label>${t('set.guidePos')}</label><div class="ctl">${GUIDE_POS.map((v) => html`<button class="btn small${p.guidePos === v ? ' sel' : ''}" data-act="guide-pos" data-v="${v}" aria-pressed="${p.guidePos === v}">${t(`set.guidePos.${v}` as Key)}</button>`)}</div></div>
     <div class="field field-check"><label for="set-zone">${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
     <div class="field field-check"><label for="set-hitbox">${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
+    <div class="field"><label>${t('set.picture')}</label><div class="ctl">${PICTURE_LEVELS.map((v) => html`<button class="btn small${level === v ? ' sel' : ''}" data-act="picture-level" data-v="${v}" aria-pressed="${level === v}">${t(`set.picture.${v}` as Key)}</button>`)}</div></div>
+    <p class="msg" id="picture-note">${t(`set.picture.for.${device()}` as Key)} <strong>${t(`set.picture.${advised(device())}` as Key)}</strong>${level === advised(device()) ? ` (${t('set.picture.inUse')})` : ''}</p>
+    <div class="field"><label>${t('set.scenery')}</label><div class="ctl">${SCENERY_DETAILS.map((v) => html`<button class="btn small${pic.scenery === v ? ' sel' : ''}" data-act="scenery" data-v="${v}" aria-pressed="${pic.scenery === v}">${t(`set.scenery.${v}` as Key)}</button>`)}</div></div>
+    <div class="field field-check"><label for="set-mist">${t('set.mist')}</label><div class="ctl">${check('mist', pic.mist)}</div></div>
     <div class="field field-check"><label for="set-effects">${t('set.effects')}</label><div class="ctl">${check('effects', p.effects)}</div></div>
     <div class="field field-check"><label for="set-realistic">${t('set.realistic')}</label><div class="ctl">${check('realistic', p.realistic)}</div></div>
     <div class="field field-check"><label for="set-landscape">${t('set.landscape')}</label><div class="ctl">${check('landscape', p.landscape)}</div></div>

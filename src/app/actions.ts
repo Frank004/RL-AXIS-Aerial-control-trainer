@@ -12,6 +12,8 @@ import { startPractice, setTarget, startDemo, exportCalibration } from './modes/
 import { openReview, branchFromHere, closeReview, stepReview } from './modes/review.ts';
 import { openRingsSetup, startRings } from './modes/rings.ts';
 import { setScreen, openOverlay, closeOverlay, pause } from './nav/screens.ts';
+import { PICTURES, PICTURE_LEVELS } from './picture.ts';
+import { SCENERY_DETAILS } from './rings/scenery-detail.ts';
 import { defaultSizes, layoutKey } from './screen-layout.ts';
 import { S } from './state.ts';
 import { store, BALL_SKINS, ACTIONS, CAM_KEYS, CAM_LIMITS, GUIDE_POS, SCREEN_ROLLS, defaultCamPrefs, isDefaultCam } from './store.ts';
@@ -103,6 +105,14 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   },
   'set-car': (el) => { const v = choice(el, CAR_KINDS); if (!v) return; store.prefs.car = v; store.savePrefs(); renderOverlay(); }, // round and score are untouched
   'set-skin': (el) => { const v = choice(el, BALL_SKINS); if (!v) return; store.prefs.ballSkin = v; store.savePrefs(); renderOverlay(); },
+  'picture-level': (el) => {
+    const v = choice(el, PICTURE_LEVELS);
+    if (!v) return;
+    Object.assign(store.prefs, PICTURES[v]); store.savePrefs();
+    S.scene.effects = store.prefs.effects;
+    renderOverlay();
+  },
+  scenery: (el) => { const v = choice(el, SCENERY_DETAILS); if (!v) return; store.prefs.scenery = v; store.savePrefs(); renderOverlay(); }, // taken up by the next run
   'guide-pos': (el) => { const v = choice(el, GUIDE_POS); if (!v) return; store.prefs.guidePos = v; store.savePrefs(); placeGuide(); renderOverlay(); },
   'screen-roll': (el) => { const v = choice(el, SCREEN_ROLLS); if (!v) return; store.prefs.screenRoll = v; store.savePrefs(); applyRolls(); if (S.screen === 'practice') estimate(); renderOverlay(); },
   'layout-edit': () => {
@@ -223,9 +233,10 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   'screen-mirror': (el) => { store.prefs.screenMirror = el.checked; store.savePrefs(); },
   'layout-size': (el) => sizeLayoutItem(+el.value),
   hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
-  effects: (el) => { store.prefs.effects = el.checked; store.savePrefs(); S.scene.effects = el.checked; },
+  effects: (el) => { store.prefs.effects = el.checked; store.savePrefs(); S.scene.effects = el.checked; renderOverlay(); },
   realistic: (el) => { store.prefs.realistic = el.checked; store.savePrefs(); S.scene.realistic = el.checked; },
   landscape: (el) => { store.prefs.landscape = el.checked; store.savePrefs(); }, // the Rings world reads it every frame
+  mist: (el) => { store.prefs.mist = el.checked; store.savePrefs(); renderOverlay(); }, // and this too
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },
   sound: (el) => { store.prefs.sound = el.checked; store.savePrefs(); S.audio.setEnabled(el.checked); if (el.checked) S.audio.unlock(); },

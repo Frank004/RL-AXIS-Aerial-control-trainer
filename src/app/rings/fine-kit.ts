@@ -10,6 +10,14 @@ import { iceKit } from './fine-ice.ts';
 import { beachKit } from './fine-beach.ts';
 import { fireKit } from './fine-fire.ts';
 import { jungleKit } from './fine-jungle.ts';
+import { midBeachKit } from './mid-beach.ts';
+import { midCavesKit } from './mid-caves.ts';
+import { midFireKit } from './mid-fire.ts';
+import { midForestKit } from './mid-forest.ts';
+import { midIceKit } from './mid-ice.ts';
+import { midJungleKit } from './mid-jungle.ts';
+import { sceneryDetail } from './scenery-detail.ts';
+import type { Isles } from './rings-isles.ts';
 
 /**
  * The generated maps' models made again with the Gauntlet's tools (gauntlet-forms.ts): still few
@@ -324,11 +332,20 @@ const BUILDERS: Partial<Record<RingsMapId, () => KitSpec>> = {
 /** The maps whose models are made again. */
 export const FINE_MAPS = Object.keys(BUILDERS) as RingsMapId[];
 
-const kits = new Map<RingsMapId, WorldKit>();
-const making = new Map<RingsMapId, Slices>();
+/** The maps some of whose models are made in mid poly too, in the places of the ones above. */
+const MID: Partial<Record<RingsMapId, () => KitSpec>> = {
+  beach: midBeachKit, ice: midIceKit, fire: midFireKit, caves: midCavesKit, jungle: midJungleKit,
+  forest: () => midForestKit(BUILDERS.forest!()),
+};
+
+/** Kept by map and by how finely the scenery is made: a person may change it between two runs. */
+const kits = new Map<string, WorldKit>();
+const making = new Map<string, Slices>();
+const midOf = (mapId: RingsMapId): (() => KitSpec) | undefined => (sceneryDetail() === 'mid' ? MID[mapId] : undefined);
+const keyOf = (mapId: RingsMapId): string => `${mapId}:${midOf(mapId) ? 'mid' : 'low'}`;
 
 /** Makes a map's kit a model at a time: each is a few milliseconds of work, and a level is made while the game runs. */
-function* make(mapId: RingsMapId, spec: KitSpec): Slices {
+function* make(mapId: RingsMapId, key: string, spec: KitSpec): Slices {
   const kit: WorldKit = { props: [], scatter: spec.scatter(), obstacles: [], hangerOver: spec.hangerOver, ropes: spec.ropes, material: spec.material?.() ?? fineMaterial(mapId) };
   yield;
   for (const p of spec.props) { kit.props.push({ geometry: p.make(), spread: p.spread, aspect: p.aspect, upTo: p.upTo }); yield; }
@@ -346,7 +363,12 @@ function* make(mapId: RingsMapId, spec: KitSpec): Slices {
     for (const m of spec.heads) { kit.heads.push(m()); yield; }
   }
   if (spec.hanger) kit.hanger = spec.hanger();
-  kits.set(mapId, kit);
+  if (spec.isles) {
+    const pieces: Isles['pieces'] = [];
+    for (const p of spec.isles.pieces) { pieces.push({ ...p, geometry: p.make ? p.make() : kit.props[p.prop ?? 0].geometry }); yield; }
+    kit.isles = { ...spec.isles, pieces };
+  }
+  kits.set(key, kit);
 }
 
 /**
@@ -354,20 +376,20 @@ function* make(mapId: RingsMapId, spec: KitSpec): Slices {
  * are to be drawn or the new are already made. `fineKit` finishes whatever of it is left.
  */
 export function* fineKitSlices(mapId: RingsMapId): Slices {
-  const spec = on ? BUILDERS[mapId] : undefined;
-  if (!spec || kits.has(mapId)) return;
-  let work = making.get(mapId);
-  if (!work) making.set(mapId, work = make(mapId, spec()));
+  const spec = on ? midOf(mapId) ?? BUILDERS[mapId] : undefined, key = keyOf(mapId);
+  if (!spec || kits.has(key)) return;
+  let work = making.get(key);
+  if (!work) making.set(key, work = make(mapId, key, spec()));
   while (!work.next().done) yield;
 }
 
 /**
  * Makes a map's new models ahead of the level that needs them, one in each idle moment of the browser (a short timer
  * where it has none to give). For the screen where a map is chosen: a run's first level is built whole, and the models
- * made by then are not part of that wait. Returns how to call it off; what is made so far is kept.
+ * made by then are not part of that wait. `then` is more of the same kind to go on with. Returns how to call it off; what is made so far is kept.
  */
-export function makeKitAhead(mapId: RingsMapId): () => void {
-  const work = fineKitSlices(mapId);
+export function makeKitAhead(mapId: RingsMapId, then?: () => Slices): () => void {
+  const work = (function* (): Slices { yield* fineKitSlices(mapId); if (then) yield* then(); })();
   const idle = typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function';
   let id: number | ReturnType<typeof setTimeout> | undefined, off = false;
   const plan = (): void => { id = idle ? requestIdleCallback(step, { timeout: 500 }) : setTimeout(step, 30); };
@@ -388,5 +410,5 @@ export function makeKitAhead(mapId: RingsMapId): () => void {
 export function fineKit(mapId: RingsMapId): WorldKit | null {
   if (!on || !BUILDERS[mapId]) return null;
   for (const _ of fineKitSlices(mapId)) { /* to its end */ }
-  return kits.get(mapId) ?? null;
+  return kits.get(keyOf(mapId)) ?? null;
 }

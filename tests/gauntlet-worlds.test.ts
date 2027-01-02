@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { distToSegment, getEndlessCourse, getRingsCourse } from '../src/core/rings/index.ts';
 import { GAUNTLET_WORLDS, atmosphereAt, worldAt, worldIndexOf, worldMixAt } from '../src/app/rings/gauntlet-worlds.ts';
 import { buildGauntletScenery } from '../src/app/rings/gauntlet-scenery.ts';
+import { setSceneryDetail } from '../src/app/rings/scenery-detail.ts';
 import { themeOf, RINGS_THEMES } from '../src/app/rings/rings-themes.ts';
 
 describe('Gauntlet worlds: four of them, five levels each, one turning into the next', () => {
@@ -43,8 +44,14 @@ describe('Gauntlet worlds: four of them, five levels each, one turning into the 
 /** The scenery's own meshes: everything but the flat shadows on the floor. */
 const solidMeshes = (g: THREE.Group): THREE.Mesh[] => (g.children as THREE.Mesh[]).filter((o) => !(o.material as THREE.Material).transparent);
 
+/** What a level may cost in each, in triangles and in meshes. */
+const BUDGET = { low: [220_000, 48], mid: [330_000, 64] } as const;
+
 describe('Gauntlet scenery', () => {
-  it('dresses every level, keeps clear of the line, and stays within a budget', () => {
+  afterEach(() => setSceneryDetail('mid'));
+
+  it.each(['low', 'mid'] as const)('dresses every level, keeps clear of the line, and stays within a budget (%s poly)', (detail) => {
+    setSceneryDetail(detail);
     const p = new THREE.Vector3();
     const m = new THREE.Matrix4();
     for (const level of getRingsCourse('gauntlet')) {
@@ -77,12 +84,13 @@ describe('Gauntlet scenery', () => {
         }
       }
       expect(tris, `L${level.number} triangles`).toBeGreaterThan(20_000);
-      expect(tris, `L${level.number} triangles`).toBeLessThan(220_000);
-      expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(48);
+      expect(tris, `L${level.number} triangles`).toBeLessThan(BUDGET[detail][0]);
+      expect(group.children.length, `L${level.number} draws`).toBeLessThanOrEqual(BUDGET[detail][1]);
     }
   }, 60_000);
 
-  it('keeps clear of the levels a level is joined to on Endless, where they stand end to end', () => {
+  it.each(['low', 'mid'] as const)('keeps clear of the levels a level is joined to on Endless, where they stand end to end (%s poly)', (detail) => {
+    setSceneryDetail(detail);
     const course = getEndlessCourse('gauntlet');
     const p = new THREE.Vector3();
     const m = new THREE.Matrix4();
@@ -112,7 +120,7 @@ describe('Gauntlet scenery', () => {
           }
         }
       }
-      expect(tris, `L${level.number} triangles`).toBeLessThan(220_000);
+      expect(tris, `L${level.number} triangles`).toBeLessThan(BUDGET[detail][0]);
     }
   }, 60_000);
 

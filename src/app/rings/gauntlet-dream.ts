@@ -32,7 +32,7 @@ export const DREAM_LILAC: WoodsLook = {
 export const DREAM_SKY: WoodsLook = { ...DREAM_LILAC, leaf: rgb(0x6fd0ff), leafHi: rgb(0xc4efff), leafLo: rgb(0x3f9fe0) };
 
 export const STAR_GOLD = rgb(0xffdc2e);
-const CREAM = rgb(0xfff6dc);
+export const CREAM = rgb(0xfff6dc);
 const WHITE = rgb(0xffffff);
 
 export interface SweetLook { stemA: RGB; stemB: RGB; headA: RGB; headB: RGB }
@@ -41,7 +41,7 @@ export const SWEET_SKY: SweetLook = { stemA: rgb(0xffffff), stemB: rgb(0x5cc8ff)
 export const SWEET_MINT: SweetLook = { stemA: rgb(0xfff6dc), stemB: rgb(0x38c8a0), headA: rgb(0x5fe0b8), headB: rgb(0xffffff) };
 
 /** A ball wound in two colours like a boiled sweet, darker underneath. */
-function woundBall(f: Form, c: V3, rx: number, ry: number, a: RGB, b: RGB, seed: number, sides = 16, stacks = 10, twist = 1): void {
+export function woundBall(f: Form, c: V3, rx: number, ry: number, a: RGB, b: RGB, seed: number, sides = 16, stacks = 10, twist = 1): void {
   const outline: Turn[] = [];
   for (let j = 0; j <= stacks; j++) {
     const t = -Math.PI / 2 + (Math.PI * j) / stacks;
@@ -210,7 +210,7 @@ export function bubble(f: Form, c: V3, r: number, tint: RGB): void {
 }
 
 /** A castle for the skyline: a mound, round towers of several heights under pointed roofs, a pennant on each. */
-export function castle(f: Form, o: V3, s: number, wall: RGB, roofs: readonly RGB[], seed: number): void {
+export function castle(f: Form, o: V3, s: number, wall: RGB, roofs: readonly RGB[], seed: number, sides = 8): void {
   lathe(f, [{ r: s * 1.5, y: 0, c: darken(DREAM_CHUNK.side, 0.2) }, { r: s * 1.2, y: s * 0.5, c: DREAM_CHUNK.top }, { r: s * 0.6, y: s * 0.8, c: DREAM_CHUNK.topHi }, { r: 0, y: s * 0.86, c: DREAM_CHUNK.topHi }], 10, { o, turn: seed, faceted: true });
   const towers: [number, number, number, number][] = [[0, 0, 0.34, 2.6], [-0.62, 0.1, 0.24, 1.7], [0.62, -0.1, 0.24, 1.9], [-0.3, -0.45, 0.2, 1.3], [0.34, 0.42, 0.2, 1.45]];
   towers.forEach(([x, z, r, h], i) => {
@@ -219,7 +219,7 @@ export function castle(f: Form, o: V3, s: number, wall: RGB, roofs: readonly RGB
       { r: R * 1.1, y: 0, c: darken(wall, 0.22) }, { r: R, y: T * 0.15, c: wall }, { r: R, y: T * 0.74, c: lighten(wall, 0.06), hard: true },
       { r: R * 1.2, y: T * 0.78, c: WHITE, hard: true }, { r: R * 1.2, y: T * 0.84, c: WHITE, hard: true },
       { r: R * 1.32, y: T * 0.84, c: darken(roof, 0.25), hard: true }, { r: R * 0.6, y: T * 1.06, c: roof }, { r: 0, y: T * 1.36, c: lighten(roof, 0.3) },
-    ], 8, { o: b, turn: seed + i, face: (c, side, row) => (row < 2 ? vary(c, 0.04, side + i * 9) : c) });
+    ], sides, { o: b, turn: seed + i, face: (c, side, row) => (row < 2 ? vary(c, 0.04, side + i * 9) : c) });
     const tip: V3 = [b[0], b[1] + T * 1.36, b[2]];
     tube(f, [tip, [tip[0], tip[1] + R * 0.9, tip[2]]], R * 0.05, 3, WHITE, { faceted: true });
     f.sheet([tip[0], tip[1] + R * 0.9, tip[2]], [tip[0] + R * 0.8, tip[1] + R * 0.72, tip[2]], [tip[0], tip[1] + R * 0.5, tip[2]], [tip[0], tip[1] + R * 0.7, tip[2]], STAR_GOLD);
@@ -247,7 +247,7 @@ export function candyPost(f: Form, o: V3, H: number, r: number, look: SweetLook,
 // ---------------------------------------------------------------------------------------------
 
 const SWEETS = [SWEET_LILAC, SWEET_SKY, SWEET_MINT];
-const ROOFS: RGB[] = [rgb(0x9c8cff), rgb(0x5cc8ff), rgb(0xff9ad0)];
+export const ROOFS: RGB[] = [rgb(0x9c8cff), rgb(0x5cc8ff), rgb(0xff9ad0)];
 const PINK = rgb(0xff9ad0), UNDER = rgb(0xd8ccff);
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 

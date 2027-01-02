@@ -39,6 +39,10 @@ import { buildCoursePieces, type PiecesHandle } from './rings-pieces.ts';
 import { GAUNTLET_WORLDS, atmosphereAt, lightAt, worldMixAt } from './gauntlet-worlds.ts';
 import { ROOM_LIGHT, type LightRig } from '../light-rig.ts';
 import { buildBackdrop, lastRow, placeBackdrop, type HorizonId } from './rings-backdrop.ts';
+import { sceneryDetail } from './scenery-detail.ts';
+import { GroundMist } from './ground-mist.ts';
+import { showCavernHaze } from './rings-cavern.ts';
+import { buildRanges, hasRanges } from './rings-ranges.ts';
 import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
   LANDSCAPE,
@@ -291,6 +295,8 @@ export class RingsWorld {
   /** The Gauntlet's blended sky, fog and ground this frame. */
   /** The far rows on the horizon of each Gauntlet world met so far. */
   private readonly backdrops = new Map<HorizonId, THREE.Mesh>();
+  /** The range between the horizon and the land, where a map has one (the Fire, in mid poly). */
+  private ranges: THREE.Mesh | null = null;
   private readonly atmo = { sky: new THREE.Color(), floor: new THREE.Color(), floorEmissive: new THREE.Color(), particle: new THREE.Color(), fogNear: 0, fogFar: 0 };
   /**
    * The flash that says which ring is next: when one is passed, a thin ring opens out from the one after it and
@@ -321,6 +327,8 @@ export class RingsWorld {
   /** Left out of this frame's picture, as the fog or the far rows hide them. */
   private readonly fogged: THREE.Object3D[] = [];
   private landscape = true;
+  private misty = false;
+  private readonly mist = new GroundMist();
 
   // Rocket League-style car-locked camera state + reusable scratch vectors (zero per-frame GC allocations)
   /** Time a frame may give to a level being made in the background (ms); at 0 it is one whole step a frame, however long. */
@@ -407,7 +415,7 @@ export class RingsWorld {
     this.flash.visible = false;
     this.flash.userData.warm = true; // its shader is made ready on the way into Rings, not at the first ring (scene.ts)
     this.flash.renderOrder = 3;
-    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact, this.flash);
+    this.root.add(this.floorGroup, this.levelGroup, this.particles, this.contact, this.flash, this.mist.mesh);
     this.scene.add(this.root);
   }
 
@@ -514,8 +522,11 @@ export class RingsWorld {
     if (on === this.landscape) return;
     this.landscape = on;
     for (const seg of this.segments.values()) this.dress(seg.group.children);
-    if (!on) for (const m of this.backdrops.values()) m.visible = false;
+    if (!on) for (const m of [...this.backdrops.values(), ...(this.ranges ? [this.ranges] : [])]) m.visible = false;
   }
+
+  /** Shows or hides the mist on the floor and under the Caves' roof, by the player's setting, in the maps that have it. */
+  setMist(on: boolean): void { this.misty = on; showCavernHaze(on); }
 
   /** What of a level's dressing is drawn: not the trim in low detail, not the landscape when it is off. */
   private dress(objects: readonly THREE.Object3D[]): void {
@@ -542,7 +553,8 @@ export class RingsWorld {
 
   /** Levels of the two routes never share a key: a joined level sits elsewhere than the original. */
   private static keyOf(route: RingsRoute, level: RingsLevel): string {
-    return `${route}:${level.mapId}:${level.number}`;
+    // Low and mid poly are two worlds: a level built one way is not taken for the other.
+    return `${route}:${level.mapId}:${level.number}:${sceneryDetail()}`;
   }
 
   /** The levels in the scene by number, how many of them are complete, and the pads. For tests and tuning. */
@@ -596,6 +608,7 @@ export class RingsWorld {
    */
   private paintHorizon(level: RingsLevel, ringIndex: number, x: number, y: number, z: number): void {
     for (const m of this.backdrops.values()) m.visible = false;
+    if (this.ranges) this.ranges.visible = false;
     if (!this.landscape) return;
     // The Gauntlet's fog changes along a level; a generated map's is its theme's.
     const th = themeOf(level);
@@ -614,7 +627,15 @@ export class RingsWorld {
       // The Gauntlet's rows stand on the floor, as they were drawn for it; a generated map's rise with the car.
       placeBackdrop(m, x, z, fogNear, fogFar, level.mapId === 'gauntlet' ? 0 : y);
     };
-    if (level.mapId !== 'gauntlet') { show(`map-${level.mapId}`, 1); return; }
+    if (level.mapId !== 'gauntlet') {
+      show(`map-${level.mapId}`, 1);
+      if (sceneryDetail() === 'mid' && hasRanges(level.mapId)) {
+        if (!this.ranges) this.root.add(this.ranges = buildRanges(level.mapId));
+        this.ranges.visible = true;
+        placeBackdrop(this.ranges, x, z, fogNear, fogFar, y);
+      }
+      return;
+    }
     const mix = worldMixAt(level.number, ringIndex / Math.max(1, level.rings.length));
     show(mix.from.id, mix.to === mix.from ? 1 : 1 - mix.k);
     if (mix.to !== mix.from) show(mix.to.id, mix.k);
@@ -1358,6 +1379,8 @@ export class RingsWorld {
 
     this.floorGroup.position.set(Math.round(px / 25) * 25, 0, Math.round(pz / 25) * 25);
 
+    this.mist.update(lvl.mapId, this.misty, timeSec);
+
     // Subtle ambient particles wrapped in a box around the car (1 draw call)
     const pAttr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
     const pArr = pAttr.array as Float32Array;
@@ -1669,6 +1692,8 @@ export class RingsWorld {
       (m.material as THREE.Material).dispose();
     }
     this.backdrops.clear();
+    if (this.ranges) { this.root.remove(this.ranges); this.ranges.geometry.dispose(); (this.ranges.material as THREE.Material).dispose(); this.ranges = null; }
+    this.mist.dispose();
     disposeObject(this.root);
     this.wallDiscMat.dispose();
     this.wallBoltMat.dispose();
