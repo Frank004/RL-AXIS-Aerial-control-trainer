@@ -98,9 +98,10 @@ function check(level: RingsLevel, levels: RingsLevel[], beside: { before?: Rings
 describe('The country round the generated maps', () => {
   afterEach(() => setSceneryDetail('mid'));
 
-  it.each(SCENERY_DETAILS)('lies round every level, clear of its rings, for little (%s poly)', (detail) => {
+  // One test a map: all six together run past a minute on a slow machine.
+  it.each(SCENERY_DETAILS.flatMap((detail) => MAPS.map((map) => [map, detail] as const)))('lies round every level of %s, clear of its rings, for little (%s poly)', (map, detail) => {
     setSceneryDetail(detail);
-    for (const map of MAPS) for (const level of getRingsCourse(map)) check(level, [level], null);
+    for (const level of getRingsCourse(map)) check(level, [level], null);
   }, 60_000);
 
   it.each(SCENERY_DETAILS)('follows the levels a level is joined to on Endless and keeps clear of their rings too (%s poly)', (detail) => {

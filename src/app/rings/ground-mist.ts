@@ -6,13 +6,13 @@ import { roundNoise } from './mid-shapes.ts';
  * Mist lying on the floor in banks, in the maps that have it: low heaps of faint flat faces,
  * solid in the middle and soft at the edge, in one draw. Each bank has a place of its own in the world, repeated every `SPAN`, so the mist stays
  * where it is as the car passes and there is always some ahead; a bank is gone before it is far
- * enough to be moved to the other side, and before the eye gets into it.
+ * enough to be moved to the other side, and clears ahead of the car as mist does.
  */
 
 /** How many banks, and the side of the square of world they are spread over (u). */
-const BANKS = 64, SPAN = 620;
-/** Where a bank fades out with distance, and how near the eye it begins to (u). */
-const FAR = [190, 300] as const, NEAR = [16, 46] as const;
+const BANKS = 96, SPAN = 860;
+/** Where a bank fades out with distance, and where it clears as the car comes to it (u): it lies out at the middle distance, among the islets and along the land, and the floor by the course is clear. */
+const FAR = [310, 420] as const, NEAR = [110, 205] as const;
 /** The highest a bank gets (u): under the lowest pad, so none comes up through one. */
 export const MIST_TOP = 6.5;
 
@@ -77,7 +77,7 @@ void main() {
   float turn = place.w * 6.2832, c = cos( turn ), s = sin( turn );
   mat3 about = mat3( c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c );
   float breath = 1.0 + 0.08 * sin( time * 0.5 + place.z * 40.0 + position.x * 3.0 );
-  vec3 size = vec3( 20.0 + 16.0 * place.z, ${f(MIST_TOP)} * ( 0.6 + 0.32 * place.w ) * breath, 11.0 + 8.0 * fract( place.w * 7.3 ) );
+  vec3 size = vec3( 30.0 + 26.0 * place.z, ${f(MIST_TOP)} * ( 0.6 + 0.32 * place.w ) * breath, 13.0 + 11.0 * fract( place.w * 7.3 ) );
   size *= vec3( 0.5 + 0.5 * gather, gather, 0.5 + 0.5 * gather );
   vec3 here = middle + about * ( position * size );
   vec3 face = normalize( about * ( normal / max( size, 0.01 ) ) );

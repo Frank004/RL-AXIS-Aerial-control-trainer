@@ -1531,6 +1531,8 @@ export interface WorldKit {
   hanger?: THREE.BufferGeometry;
   /** How wide the hanger over a hanging obstacle is, in the obstacle's radii (0.8 when not given). */
   hangerOver?: number;
+  /** How wide the hanger gets on its way up, in the radius it is given (`HANGER.girth` when not given). */
+  hangerGirth?: number;
   /** Heads for the obstacles that stand, set on their tops where no car's way passes (see TRUNK_HEAD). */
   heads?: THREE.BufferGeometry[];
   /** Ropes strung from one hanging thing to another, a level's in one mesh. */

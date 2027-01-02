@@ -78,6 +78,7 @@ export interface KitSpec {
   hangingObstacles?: Make[];
   hanger?: Make;
   hangerOver?: number;
+  hangerGirth?: number;
   heads?: Make[];
   ropes?: WorldKit['ropes'];
   isles?: IsleSpec;

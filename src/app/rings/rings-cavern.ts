@@ -9,8 +9,8 @@ import { sceneryDetail } from './scenery-detail.ts';
 
 /**
  * The roof over the Caves: too high to be seen. Over the course there is the black of the sky and nothing else;
- * out of it come spikes in clusters, black at the root and lighter down to the tip, and haze lies among them in
- * patches. Nothing lights it: it is all painted in, in two draws a cell.
+ * out of it, here and there, come spikes in patches, black at the root and lighter down to the tip, with haze
+ * about their roots. Between one patch and the next there is only the dark. Nothing lights it: it is all painted in, in two draws a cell.
  */
 
 const CELL = 62;
@@ -23,8 +23,22 @@ export const CAVERN_DARK = 0x030207;
 
 const C = { dark: rgb(CAVERN_DARK), rock: rgb(0x4a3d6c), lit: rgb(0x8d7bb8), haze: [rgb(0x5d4d92), rgb(0x3f4c8c), rgb(0x74499a)] };
 
+/** Where the patches are: 0 between them, 1 in the middle of one. It goes by the world, so the levels of Endless agree. */
+const PATCH = 250;
+function patch(x: number, z: number): number {
+  const a = Math.floor(x / PATCH), b = Math.floor(z / PATCH);
+  let k = 0;
+  for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) {
+    const n = i * 17.9 + j * 43.3;
+    if (hash(n) < 0.3) continue;
+    const r = 70 + hash(n + 3) * 70, d = Math.hypot(x - (i + 0.2 + hash(n + 1) * 0.6) * PATCH, z - (j + 0.2 + hash(n + 2) * 0.6) * PATCH);
+    k = Math.max(k, 1 - d / r);
+  }
+  return k;
+}
+
 /** How high the way is round (`x`, `z`): mostly that of the highest rings near it. And how far off the nearest ring is, and whose. */
-function way(levels: readonly RingsLevel[], x: number, z: number): { top: number; d: number; of: RingsLevel } {
+export function way(levels: readonly RingsLevel[], x: number, z: number): { top: number; d: number; of: RingsLevel } {
   let d = Infinity, of = levels[0], best = -Infinity;
   const all: [number, number][] = [];
   for (const l of levels) for (const r of l.rings) {
@@ -80,17 +94,17 @@ export function* cavernRoofSlices(level: RingsLevel, target: THREE.Group, beside
     for (let j = j0; j < j1; j++) {
       const n = i * 31.7 + j * 11.1, x = (i + hash(n + 1)) * CELL, z = (j + hash(n + 2)) * CELL, w = way(levels, x, z);
       if (w.of !== level || w.d > ROOF.out) continue;
-      const near = w.d < 250;
-      if (hash(n + 3) < (mid ? (near ? 0.5 : 0.26) : near ? 0.4 : 0.22)) {
-        const root = w.top + ROOF.over + hash(n + 4) * ROOF.rise, many = 2 + Math.floor(hash(n + 5) * (mid && near ? 4 : 3));
+      const near = w.d < 250, k = patch(x, z);
+      if (k > 0 && hash(n + 3) < (mid ? 0.85 : 0.65)) {
+        const root = w.top + ROOF.over + hash(n + 4) * ROOF.rise, many = 2 + Math.floor(hash(n + 5) * (mid && near ? 3.4 : 2.4));
         for (let t = 0; t < many; t++) {
-          const k = n + t * 7.7, a = hash(k + 6) * Math.PI * 2, e = t ? 9 + hash(k + 7) * 26 : 0, sx = x + Math.cos(a) * e, sz = z + Math.sin(a) * e, y = root + (t ? hash(k + 8) * 14 : 0);
-          // The longest of a cluster in the middle of it, and none nearer the rings than it may.
-          const h = Math.min(y - way(levels, sx, sz).top - ROOF.teeth, t ? 34 + hash(k + 9) * 62 : 80 + hash(k + 9) ** 1.5 * 110);
-          if (h > 14) spike(sx, y, sz, h * (t ? 0.1 + hash(k + 10) * 0.07 : 0.1 + hash(k + 10) * 0.08), h, k, !t && w.d < 170);
+          const m = n + t * 7.7, a = hash(m + 6) * Math.PI * 2, e = t ? 9 + hash(m + 7) * 26 : 0, sx = x + Math.cos(a) * e, sz = z + Math.sin(a) * e, y = root + (t ? hash(m + 8) * 14 : 0);
+          // The longest of a cluster in the middle of it, the longest clusters in the middle of a patch, and none nearer the rings than it may.
+          const h = Math.min(y - way(levels, sx, sz).top - ROOF.teeth, (t ? 34 + hash(m + 9) * 62 : 80 + hash(m + 9) ** 1.5 * 110) * (0.65 + 0.5 * k));
+          if (h > 14) spike(sx, y, sz, h * (t ? 0.1 + hash(m + 10) * 0.07 : 0.1 + hash(m + 10) * 0.08), h, m, !t && w.d < 170);
         }
       }
-      if (hash(n + 40) < (mid ? 0.26 : 0.12)) bank(x, w.top + 92 + hash(n + 41) * 95, z, 62 + hash(n + 42) * 78, n);
+      if (hash(n + 40) < (k > 0 ? (mid ? 0.5 : 0.25) : mid ? 0.07 : 0.03)) bank(x, w.top + 92 + hash(n + 41) * 95, z, 62 + hash(n + 42) * 78, n);
     }
   }
   const add = (name: string, p: number[], c: number[], size: number, material: THREE.Material): void => {

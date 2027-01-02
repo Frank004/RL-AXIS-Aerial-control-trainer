@@ -21,11 +21,11 @@ const C = {
 const GEMS: RGB[] = [C.violet, C.cyan, C.gold];
 const S = 50;
 
-interface Drip { o: V3; r: number; h: number; sides: number; beds: number; seed: number; down?: boolean; slim: (y: number) => number; top?: number }
+interface Drip { o: V3; r: number; h: number; sides: number; beds: number; seed: number; slim: (y: number) => number; top?: number }
 /**
  * Dripstone: skirts of stone that ran down and set one over the other, no two as tall, each with a hem that hangs
  * uneven over the one below, and flutes that run from skirt to skirt. `slim` is how wide it is from its root (0) to
- * its tip (1). One that is `down` hangs; the hems hang all the same.
+ * its tip (1).
  */
 function drip(f: Form, L: Drip): Skin {
   const { beds, sides, seed } = L, tip = L.top ?? 1, rows = beds * 2, marks = [0];
@@ -34,18 +34,17 @@ function drip(f: Form, L: Drip): Skin {
   const flute = (i: number): number => (i % 2 ? 0.84 : 1) * (0.9 + 0.1 * hash(seed + i * 5.1));
   const skin = new Skin(rows, sides, (u, _t, row) => {
     // From the ground up: the hem of a skirt, then the line where it comes out from under the next.
-    const i = col(u), a = ((i + (hash(seed + i * 2.9) - 0.5) * 0.3) / sides) * TAU, end = row === (L.down ? 0 : rows), hem = row % 2 === (L.down ? 1 : 0), b = row >> 1;
-    const level = (n: number): number => (L.down ? 1 - marks[beds - n] / all : marks[n] / all);
-    // Measured up the piece, whichever way it grows.
+    const i = col(u), a = ((i + (hash(seed + i * 2.9) - 0.5) * 0.3) / sides) * TAU, end = row === rows, hem = row % 2 === 0, b = row >> 1;
+    const level = (n: number): number => marks[n] / all;
     const span = (level(Math.min(beds, b + 1)) - level(b)) || 0.1, y = row % 2 ? level(b + 1) - span * 0.07 : level(b), sag = end || row === 0 || row === rows ? 0 : (hash(seed + i * 1.9 + b * 3.3) - 0.5) * span * (hem ? 0.34 : 0.16);
-    const up = Math.max(0, Math.min(1, y + sag)), g = L.down ? 1 - up : up;
+    const g = Math.max(0, Math.min(1, y + sag));
     const r = end ? 0 : L.r * L.slim(g) * (hem ? 1 : 0.8) * flute(i), at = end ? tip : g;
-    return [L.o[0] + Math.cos(a) * r, L.o[1] + (L.down ? -at * L.h : at * L.h - (row ? 0 : 1.5)), L.o[2] + Math.sin(a) * r];
+    return [L.o[0] + Math.cos(a) * r, L.o[1] + at * L.h - (row ? 0 : 1.5), L.o[2] + Math.sin(a) * r];
   }, false);
   skin.draw(f, (u, t, n) => {
-    const y = L.down ? 1 - t : t, i = col(u), row = Math.round(t * rows), hem = row % 2 === (L.down ? 1 : 0);
-    const stone = mix(mix(C.rock, C.mid, hash(seed + i * 3.3)), i % 2 ? C.dark : C.warm, i % 2 ? 0.45 : 0.25 + 0.35 * y);
-    return vary(mix(C.dark, hem ? mix(stone, C.pale, i % 2 ? 0.1 : 0.45) : mix(stone, C.dark, 0.5), smooth(y * 6 + 0.45)), 0.05, seed + n);
+    const i = col(u), hem = Math.round(t * rows) % 2 === 0;
+    const stone = mix(mix(C.rock, C.mid, hash(seed + i * 3.3)), i % 2 ? C.dark : C.warm, i % 2 ? 0.45 : 0.25 + 0.35 * t);
+    return vary(mix(C.dark, hem ? mix(stone, C.pale, i % 2 ? 0.1 : 0.45) : mix(stone, C.dark, 0.5), smooth(t * 6 + 0.45)), 0.05, seed + n);
   });
   return skin;
 }
@@ -58,34 +57,33 @@ const needle = (y: number): number => (1 - y) ** 0.85 * 0.72 + 0.28 * (1 - y) **
 const gem = (f: Form, a: V3, b: V3, r: number, col: RGB, sides = 5): void => crystal(f, a, b, r, darken(col, 0.35), col, sides);
 
 /** A cluster of crystals growing out of the side of a spike at `y` of its height, along `a`. */
-function cluster(f: Form, a: number, y: number, H: number, dir: 1 | -1, col: RGB, seed: number): void {
+function cluster(f: Form, a: number, y: number, H: number, col: RGB, seed: number): void {
   const r = S * cone(y) * 0.72;
   for (let i = 0; i < 3; i++) {
     const b = a + (i - 1) * 0.34, l = S * (i === 1 ? 0.34 : 0.2 + 0.06 * hash(seed + i)), up = i === 1 ? 1.5 : 1;
-    gem(f, [Math.cos(b) * r, dir * y * H, Math.sin(b) * r], [Math.cos(b) * (r + l), dir * (y * H + l * up), Math.sin(b) * (r + l)], S * (i === 1 ? 0.1 : 0.07), col);
+    gem(f, [Math.cos(b) * r, y * H, Math.sin(b) * r], [Math.cos(b) * (r + l), y * H + l * up, Math.sin(b) * (r + l)], S * (i === 1 ? 0.1 : 0.07), col);
   }
 }
 
 /** The spike a car is stopped by, on its cone: poured stone, a thin seam of crystal winding down a flute, lesser ones grown into its foot. */
-function spike(seed: number, down: boolean): THREE.BufferGeometry {
-  const H = S * 14, dir = down ? -1 : 1;
+function spike(seed: number): THREE.BufferGeometry {
+  const H = S * 14;
   let skin: Skin;
   return model(S, H, 4, (f) => {
-    skin = drip(f, { o: [0, 0, 0], r: S * 0.99, h: H, sides: 12, beds: 8, seed, down, slim: cone, top: 1.035 });
+    skin = drip(f, { o: [0, 0, 0], r: S * 0.99, h: H, sides: 12, beds: 8, seed, slim: cone, top: 1.035 });
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU + hash(seed + i) * 0.9, r = S * (0.3 + hash(seed + i * 3) * 0.12), h = H * (0.07 + hash(seed + i * 5) * 0.14);
-      drip(f, { o: [Math.cos(a) * S * 0.84, 0, Math.sin(a) * S * 0.84], r, h, sides: 6, beds: 3, seed: seed + 11 + i, down, slim: needle });
+      drip(f, { o: [Math.cos(a) * S * 0.84, 0, Math.sin(a) * S * 0.84], r, h, sides: 6, beds: 3, seed: seed + 11 + i, slim: needle });
     }
   }, {
-    hang: down,
     glow: (f) => {
-      const main = GEMS[seed % 2], end = 0.5 + 0.2 * hash(seed + 3), way = wander(hash(seed + 2), down ? 0.97 : 0.03, down ? 1 - end : end, 9, 0.07, seed);
+      const main = GEMS[seed % 2], end = 0.5 + 0.2 * hash(seed + 3), way = wander(hash(seed + 2), 0.03, end, 9, 0.07, seed);
       skin.ribbon(f, way, (k) => 0.013 * (1 - k) + 0.003, () => main, 1.03);
-      cluster(f, seed + 1, 0.11, H, dir, main, seed);
-      cluster(f, seed + 3.4, 0.15, H, dir, GEMS[(seed + 1) % 2], seed + 5);
+      cluster(f, seed + 1, 0.11, H, main, seed);
+      cluster(f, seed + 3.4, 0.15, H, GEMS[(seed + 1) % 2], seed + 5);
       for (let i = 0; i < 3; i++) {
         const a = seed + 0.6 + i * 2.2, h = S * (0.7 + hash(seed + i * 7) * 0.8);
-        if (!down) gem(f, [Math.cos(a) * S * 1.02, -2, Math.sin(a) * S * 1.02], [Math.cos(a) * S * 1.16, h, Math.sin(a) * S * 1.16], S * 0.08, i % 2 ? C.cyan : C.violet);
+        gem(f, [Math.cos(a) * S * 1.02, -2, Math.sin(a) * S * 1.02], [Math.cos(a) * S * 1.16, h, Math.sin(a) * S * 1.16], S * 0.08, i % 2 ? C.cyan : C.violet);
       }
     },
   });
@@ -138,7 +136,7 @@ export function midCavesKit(): KitSpec {
   const kit = cavesKit(), [a, b, c, d] = kit.props;
   return {
     ...kit, isles: ISLES, props: [{ ...a, make: () => crag(13) }, b, c, { ...d, make: () => stalagmites(47) }],
-    obstacles: [() => spike(11, false), () => spike(30, false)], hangingObstacles: [() => spike(17, true), () => spike(44, true)],
+    obstacles: [() => spike(11), () => spike(30)],
   };
 }
 
@@ -221,15 +219,23 @@ const ISLES: IsleSpec = {
     { prop: 0, tall: 80 / 50 },
   ],
   scenes: [
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 1], d: [0, 8], size: [46, 68] }, { of: [3, 4], n: [1, 2], d: [16, 27], size: [18, 32] }, { of: [7], n: [0, 1], d: [18, 28], size: [22, 34] }, { of: [9], n: [1, 2], d: [12, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [5, 6], n: [2, 3], d: [4, 25], size: [24, 50] }, { of: [3, 4], n: [0, 1], d: [18, 28], size: [16, 26] }, { of: [8, 9], n: [1, 3], d: [12, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [7], n: [2, 4], d: [3, 27], size: [26, 62] }, { of: [3, 4, 8], n: [1, 2], d: [16, 30], size: [10, 20] }] },
-    { ground: [2], parts: [{ of: [5, 6], n: [1, 2], d: [3, 18], size: [24, 42] }, { of: [7, 3], n: [1, 2], d: [10, 22], size: [18, 32] }] },
-    { ground: [2], parts: [{ of: [3, 4], n: [1, 2], d: [2, 16], size: [28, 50] }, { of: [7], n: [1, 1], d: [12, 21], size: [22, 34] }] },
-    { parts: [{ of: [10], n: [1, 2], d: [8, 20], size: [22, 32] }, { of: [7], n: [1, 2], d: [26, 38], size: [26, 46] }, { of: [3, 4], n: [1, 1], d: [26, 38], size: [22, 36] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4, 5, 6, 7], n: [1, 2], d: [3, 18], size: [38, 62] }, { of: [8, 9], n: [1, 1], d: [16, 30], size: [7, 10] }] },
-    { ground: [2], parts: [{ of: [5, 3, 7, 4], n: [1, 2], d: [2, 15], size: [30, 50] }] },
+    // A great crystal and its lesser ones.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [2, 4], d: [2, 20], size: [18, 66] }, { of: [9], n: [1, 1], d: [22, 29], size: [6, 9] }] },
+    // Mushrooms, the tallest in the middle.
+    { ground: [0, 1], parts: [{ of: [5, 6], n: [3, 4], d: [3, 22], size: [20, 52] }, { of: [8], n: [1, 1], d: [23, 29], size: [6, 9] }] },
+    // Stalagmites.
+    { ground: [0, 1], parts: [{ of: [7], n: [3, 4], d: [2, 22], size: [22, 64] }, { of: [3, 4], n: [1, 1], d: [18, 25], size: [12, 20] }] },
+    // A rock with mushrooms on it.
+    { ground: [2], parts: [{ of: [5, 6], n: [2, 3], d: [2, 16], size: [20, 44] }] },
+    // A rock with crystals on it.
+    { ground: [2], parts: [{ of: [3, 4], n: [2, 3], d: [2, 16], size: [18, 52] }] },
+    // A column and what has dripped by it.
+    { parts: [{ of: [10], n: [1, 2], d: [4, 20], size: [20, 34] }, { of: [7], n: [1, 2], d: [26, 35], size: [26, 44] }] },
+    // Great: a rock with crystals on it over a wood of mushrooms.
+    { ground: [0, 1], upper: { size: 54, d: 14, scene: { ground: [2], parts: [{ of: [3, 4], n: [2, 4], d: [2, 18], size: [30, 92] }] } }, parts: [{ of: [5, 6], n: [4, 5], d: [8, 28], size: [18, 42] }, { of: [7], n: [1, 2], d: [20, 28], size: [20, 34] }, { of: [8], n: [1, 2], d: [26, 31], size: [5, 8] }] },
+    // Great: stalagmites round a crystal.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 3], d: [2, 14], size: [24, 62] }, { of: [7], n: [4, 5], d: [14, 29], size: [20, 52] }, { of: [9], n: [1, 2], d: [25, 31], size: [6, 9] }] },
   ],
   places: [{ scenes: [5, 2], own: 0.4 }, { scenes: [0, 4], own: 0.15 }, { scenes: [1, 3], own: 0.15 }, { scenes: [2, 4, 3], own: 0.25 }],
-  small: [6, 6, 7, 2],
+  grand: [6, 7], low: 'shore',
 };

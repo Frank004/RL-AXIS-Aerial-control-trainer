@@ -346,7 +346,7 @@ const keyOf = (mapId: RingsMapId): string => `${mapId}:${midOf(mapId) ? 'mid' : 
 
 /** Makes a map's kit a model at a time: each is a few milliseconds of work, and a level is made while the game runs. */
 function* make(mapId: RingsMapId, key: string, spec: KitSpec): Slices {
-  const kit: WorldKit = { props: [], scatter: spec.scatter(), obstacles: [], hangerOver: spec.hangerOver, ropes: spec.ropes, material: spec.material?.() ?? fineMaterial(mapId) };
+  const kit: WorldKit = { props: [], scatter: spec.scatter(), obstacles: [], hangerOver: spec.hangerOver, hangerGirth: spec.hangerGirth, ropes: spec.ropes, material: spec.material?.() ?? fineMaterial(mapId) };
   yield;
   for (const p of spec.props) { kit.props.push({ geometry: p.make(), spread: p.spread, aspect: p.aspect, upTo: p.upTo }); yield; }
   if (spec.ceilingProps) {

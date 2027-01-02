@@ -9,13 +9,13 @@ import { highGround, lowGround, type GroundLook, type IsleSpec } from './rings-i
 
 /**
  * The Forest in mid poly: hills under grass and moss with bare earth where they are steep, firs with whole skirts,
- * round trees, crags of grey stone with moss on their ledges, and brooks. It stays a little dark, as the owner likes it.
+ * round trees, crags of grey stone with moss on their ledges. It stays a little dark, as the owner likes it.
  */
 
 const G = {
   turf: rgb(0x2f7438), turfHi: rgb(0x4f9442), moss: rgb(0x5f8f3a), litter: rgb(0x3c4a28), earth: rgb(0x4a3826), deep: rgb(0x17402a),
   stone: rgb(0x7c847e), stoneLo: rgb(0x414a45), bark: rgb(0x5d3d25), wood: rgb(0x8a6844), cut: rgb(0xcfb084),
-  water: rgb(0x2c6f78), waterHi: rgb(0x5aa9a8), cap: rgb(0xd8503c), pale: rgb(0xe6dcc6), bloom: rgb(0xe9d36a),
+  cap: rgb(0xd8503c), pale: rgb(0xe6dcc6), bloom: rgb(0xe9d36a),
 };
 const FIR: NeedleLook = { lo: rgb(0x0f4426), hi: rgb(0x2a7a40), top: rgb(0x5cae58), bark: rgb(0x4a2f1c) };
 const DARK: NeedleLook = { lo: rgb(0x0c3a2a), hi: rgb(0x1f6644), top: rgb(0x458f5c), bark: rgb(0x3e2816) };
@@ -109,7 +109,7 @@ const FIRS = [keep('forest-fir-1', () => farModel((f) => conifer(f, FIR, 1, { ti
 const ROUNDS = keep('forest-round', () => farModel((f) => broadleaf(f, ROUND, 4))), SNAG = keep('forest-snag', () => snag(6)), CRAG = keep('forest-crag', () => hillCrag(5));
 const GRASSY = keep('forest-grass', () => cover(3, true)), LOGS = keep('forest-logs', () => cover(8, false));
 
-/** The Forest's country: grass and moss over the hills, leaf litter in the hollows, earth showing where they are steep, and brooks. */
+/** The Forest's country: grass and moss over the hills, leaf litter in the hollows and earth showing where they are steep. */
 export function* midForestLand(base: LandLook): Generator<void, LandLook> {
   const plants: THREE.BufferGeometry[] = [], models: THREE.BufferGeometry[] = [];
   for (const make of [FIRS[0], FIRS[1], () => farModel((f) => conifer(f, FIR, 9, { tiers: 3, wide: 26 })), ROUNDS, SNAG, CRAG]) { plants.push(make()); yield; }
@@ -127,7 +127,6 @@ export function* midForestLand(base: LandLook): Generator<void, LandLook> {
       },
       swell: (x, z) => 4 * Math.sin(x / 31 + 1.2 * Math.sin(z / 47)) * Math.sin(z / 26 + 0.4),
       cover: { models, share: 0.2, size: [9, 19] },
-      stream: { share: 0.03, width: [2, 5], middle: (k) => mix(G.waterHi, G.water, 0.3 + 0.7 * k), bank: mix(G.stoneLo, G.earth, 0.5) },
     },
   };
 }
@@ -145,15 +144,23 @@ const ISLES: IsleSpec = {
     ...[FIRS[0], FIRS[1], ROUNDS, SNAG, CRAG, GRASSY, LOGS].map((make) => ({ make })),
   ],
   scenes: [
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [3, 5], d: [3, 29], size: [26, 56] }, { of: [8, 9], n: [2, 4], d: [10, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [5], n: [2, 3], d: [4, 24], size: [26, 46] }, { of: [7], n: [0, 1], d: [18, 27], size: [16, 26] }, { of: [8, 9], n: [2, 4], d: [10, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 2], d: [3, 16], size: [40, 58] }, { of: [5, 6], n: [1, 2], d: [16, 28], size: [24, 38] }, { of: [8, 9], n: [2, 4], d: [10, 32], size: [5, 8] }] },
-    { ground: [2], parts: [{ of: [3, 4], n: [2, 4], d: [3, 22], size: [22, 42] }, { of: [8], n: [1, 2], d: [8, 22], size: [5, 7] }] },
-    { ground: [2], parts: [{ of: [5], n: [1, 2], d: [2, 14], size: [26, 40] }, { of: [7], n: [0, 1], d: [12, 20], size: [16, 26] }, { of: [9, 8], n: [1, 2], d: [10, 22], size: [5, 7] }] },
-    { ground: [0, 1], parts: [{ of: [7], n: [1, 3], d: [2, 20], size: [28, 54] }, { of: [3, 6], n: [1, 2], d: [18, 30], size: [22, 36] }, { of: [8, 9], n: [1, 3], d: [14, 32], size: [5, 8] }] },
-    { ground: [0, 1], parts: [{ of: [3, 4, 3, 5], n: [1, 2], d: [3, 18], size: [44, 66] }, { of: [8, 9], n: [1, 2], d: [16, 30], size: [7, 10] }] },
-    { ground: [2], parts: [{ of: [3, 4, 5], n: [1, 2], d: [2, 14], size: [32, 52] }, { of: [8], n: [1, 1], d: [10, 22], size: [6, 9] }] },
+    // A stand of firs, the tallest in the middle.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [3, 6], d: [3, 24], size: [28, 64] }, { of: [8], n: [1, 1], d: [25, 31], size: [6, 9] }] },
+    // Round trees over a mossy stone.
+    { ground: [0, 1], parts: [{ of: [5], n: [2, 3], d: [4, 18], size: [30, 52] }, { of: [7], n: [1, 1], d: [16, 22], size: [16, 26] }, { of: [9], n: [1, 1], d: [24, 30], size: [7, 9] }] },
+    // One great fir, a round tree and a fallen trunk.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [1, 2], d: [3, 15], size: [36, 66] }, { of: [5], n: [1, 1], d: [16, 22], size: [28, 38] }, { of: [9], n: [1, 1], d: [23, 29], size: [8, 11] }] },
+    // A rock with firs on it.
+    { ground: [2], parts: [{ of: [3, 4], n: [2, 4], d: [2, 18], size: [24, 48] }] },
+    // A rock with a round tree on it.
+    { ground: [2], parts: [{ of: [5], n: [1, 2], d: [2, 13], size: [30, 44] }, { of: [7], n: [0, 1], d: [14, 20], size: [15, 22] }] },
+    // A crag with a dead tree and a young fir by it.
+    { ground: [0, 1], parts: [{ of: [7], n: [1, 3], d: [2, 19], size: [20, 56] }, { of: [6], n: [0, 1], d: [18, 24], size: [28, 38] }, { of: [3], n: [1, 2], d: [18, 28], size: [20, 32] }] },
+    // Great: a rock with firs on it over a wood of round trees.
+    { ground: [0, 1], upper: { size: 56, d: 13, scene: { ground: [2], parts: [{ of: [3, 4], n: [3, 5], d: [2, 20], size: [40, 86] }] } }, parts: [{ of: [5], n: [3, 4], d: [10, 27], size: [20, 36] }, { of: [3, 4], n: [2, 3], d: [18, 29], size: [20, 34] }, { of: [9], n: [1, 1], d: [28, 31], size: [7, 9] }] },
+    // Great: a wood of firs with a crag in it.
+    { ground: [0, 1], parts: [{ of: [3, 4], n: [6, 9], d: [4, 30], size: [22, 56] }, { of: [7], n: [1, 2], d: [15, 25], size: [18, 36] }, { of: [9, 8], n: [1, 2], d: [26, 31], size: [6, 8] }] },
   ],
   places: [{ scenes: [0, 2, 3], own: 0.1 }, { scenes: [0, 3, 2, 5], own: 0.1 }, { scenes: [1, 4, 2], own: 0.1 }, { scenes: [5, 4], own: 0.35 }],
-  small: [6, 6, 7, 5, 1],
+  grand: [6, 7],
 };

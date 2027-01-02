@@ -140,12 +140,19 @@ const ISLES: IsleSpec = {
     { make: () => plain(crown()) }, { make: () => plain(palm(1)) }, { make: () => plain(fern(4)) }, { make: () => plain(crag(5)) }, { make: () => plain(cover(3, true)) },
   ],
   scenes: [
-    { ground: [0], parts: [{ of: [2], n: [1, 2], d: [3, 18], size: [36, 54] }, { of: [3], n: [0, 2], d: [16, 27], size: [28, 44] }, { of: [4, 6], n: [2, 4], d: [12, 32], size: [8, 15] }] },
-    { ground: [0], parts: [{ of: [3], n: [2, 4], d: [3, 25], size: [32, 54] }, { of: [4, 6], n: [2, 4], d: [10, 32], size: [8, 15] }] },
-    { ground: [1], parts: [{ of: [2, 3], n: [1, 3], d: [2, 18], size: [26, 42] }, { of: [4], n: [1, 3], d: [10, 23], size: [9, 15] }] },
-    { ground: [0], parts: [{ of: [5], n: [1, 2], d: [3, 20], size: [32, 54] }, { of: [4, 6], n: [2, 4], d: [14, 32], size: [9, 16] }, { of: [3], n: [0, 1], d: [18, 28], size: [28, 42] }] },
-    { ground: [0], parts: [{ of: [2, 3, 3], n: [1, 1], d: [2, 12], size: [44, 62] }, { of: [4, 6], n: [1, 3], d: [12, 30], size: [12, 20] }] },
+    // A tree with a wide crown, palms by it and ferns at its foot.
+    { ground: [0], parts: [{ of: [2], n: [1, 1], d: [3, 9], size: [44, 58] }, { of: [3], n: [1, 2], d: [14, 24], size: [28, 44] }, { of: [4], n: [1, 2], d: [19, 29], size: [10, 15] }] },
+    // A stand of palms.
+    { ground: [0], parts: [{ of: [3], n: [3, 5], d: [3, 23], size: [28, 58] }, { of: [4], n: [1, 2], d: [20, 29], size: [10, 16] }] },
+    // A rock with trees on it.
+    { ground: [1], parts: [{ of: [2, 3], n: [1, 3], d: [2, 15], size: [26, 46] }, { of: [4], n: [1, 2], d: [13, 21], size: [9, 14] }] },
+    // A crag with ferns at its foot.
+    { ground: [0], parts: [{ of: [5], n: [1, 2], d: [3, 18], size: [26, 56] }, { of: [3], n: [1, 1], d: [15, 23], size: [30, 42] }, { of: [4], n: [2, 3], d: [20, 30], size: [9, 16] }] },
+    // Great: a rock with a wide crown on it over a stand of palms.
+    { ground: [0], upper: { size: 54, d: 13, scene: { ground: [1], parts: [{ of: [2, 3], n: [2, 3], d: [2, 15], size: [44, 80] }] } }, parts: [{ of: [3], n: [4, 5], d: [9, 28], size: [22, 42] }, { of: [2], n: [1, 1], d: [19, 24], size: [26, 34] }, { of: [4], n: [2, 3], d: [24, 31], size: [8, 12] }] },
+    // Great: wide crowns together, a crag under them.
+    { ground: [0], parts: [{ of: [2], n: [3, 4], d: [4, 23], size: [28, 54] }, { of: [5], n: [1, 2], d: [17, 25], size: [18, 34] }, { of: [3], n: [1, 2], d: [20, 28], size: [24, 36] }, { of: [4], n: [2, 3], d: [25, 31], size: [8, 13] }] },
   ],
   places: [{ scenes: [3, 2], own: 0.35 }, { scenes: [0, 1, 2], own: 0.15 }, { scenes: [3, 1, 0], own: 0.2 }],
-  small: [4, 4, 2, 3],
+  grand: [4, 5], low: 'mats',
 };

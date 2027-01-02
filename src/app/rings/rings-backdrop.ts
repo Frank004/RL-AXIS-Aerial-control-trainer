@@ -22,6 +22,8 @@ interface Row {
   shade?: number;
   /** A row that hangs from this height instead of standing on the floor: a cavern's roof. */
   roof?: number;
+  /** In how many bunches its shapes stand, with nothing between one and the next, in place of evenly all round. */
+  bunches?: number;
   /** A wall right round, this high, in place of shapes that stand apart: a cavern has no horizon. It is lost in the dark toward its top. */
   wall?: number;
   /** How high its shapes are lost in the dark: they have no top. */
@@ -76,12 +78,12 @@ const ROWS: Record<HorizonId, { shade: number; glow?: number; low?: boolean; row
     // Inside the rock: a wall behind everything, pillars from floor to roof before it, and teeth above and below.
     { r: 1560, dark: 0.72, count: 0, shapes: [], w: [0, 0], h: [0, 0], ridge: 0, shade: 0x46386f, wall: 620 },
     { r: 1400, dark: 0.82, count: 26, shapes: ['pillar'], w: [70, 190], h: [900, 1000], ridge: 170, shade: 0x2c2249, lost: 560 },
-    { r: 1240, dark: 0.86, count: 84, shapes: ['spire'], w: [36, 84], h: [260, 560], ridge: 250, shade: 0x1d1634, roof: 760 },
+    { r: 1240, dark: 0.86, count: 84, shapes: ['spire'], w: [36, 84], h: [260, 560], ridge: 250, shade: 0x1d1634, roof: 760, bunches: 9 },
     { r: 1120, dark: 0.94, count: 80, shapes: ['spire'], w: [30, 60], h: [200, 400], ridge: 190 },
   ] },
   'map-jungle': { shade: 0x06140a, low: true, rows: [
-    { r: 1560, dark: 0.5, count: 13, shapes: ['mesa', 'peak'], w: [240, 420], h: [480, 900], ridge: 340, shade: 0x356a3a },
-    { r: 1330, dark: 0.75, count: 56, shapes: ['round', 'palm'], w: [84, 150], h: [380, 640], ridge: 310, shade: 0x1c4a26 },
+    { r: 1560, dark: 0.5, count: 13, shapes: ['mesa', 'peak'], w: [240, 420], h: [480, 900], ridge: 340, shade: 0x22492b },
+    { r: 1330, dark: 0.75, count: 56, shapes: ['round', 'palm'], w: [84, 150], h: [380, 640], ridge: 310, shade: 0x15391f },
     { r: 1120, dark: 0.93, count: 90, shapes: ['palm', 'palm', 'round'], w: [48, 86], h: [300, 500], ridge: 260 },
   ] },
 };
@@ -168,17 +170,24 @@ export function buildBackdrop(world: HorizonId): THREE.Mesh {
     };
     const around = Math.PI * 2 * row.r;
     if (row.wall) { wall(row, ri, shade, foot, rise, pos, col); return; }
+    /** How much of the row there is at a turn: all of it unless it stands in bunches, then 1 in the middle of one and 0 between two. */
+    const full = (turn: number): number => {
+      if (!row.bunches) return 1;
+      const k = (((turn % 1) + 1) % 1) * row.bunches, i = Math.floor(k), half = 0.2 + hash(ri * 30 + i) * 0.22;
+      return Math.max(0, Math.min(1, (1 - Math.abs(k - i - 0.5) / half) * 2));
+    };
     // An unbroken line of growth along the foot of the row.
     const steps = Math.round(around / 40);
     for (let i = 0; i < steps; i++) {
       const u0 = (i / steps) * around, u1 = ((i + 1) / steps) * around;
-      const h0 = row.ridge * tall * (0.6 + hash(ri * 100 + i) * 0.6), h1 = row.ridge * tall * (0.6 + hash(ri * 100 + ((i + 1) % steps)) * 0.6);
+      const h0 = row.ridge * tall * (0.6 + hash(ri * 100 + i) * 0.6) * (0.4 + 0.6 * full(i / steps)), h1 = row.ridge * tall * (0.6 + hash(ri * 100 + ((i + 1) % steps)) * 0.6) * (0.4 + 0.6 * full((i + 1) / steps));
       tri(u0, -4, u1, -4, u1, h1, 1); tri(u0, -4, u1, h1, u0, h0, 1);
     }
     for (let i = 0; i < row.count; i++) {
       const n = ri * 1000 + i;
-      const u = ((i + hash(n) * 0.8) / row.count) * around;
-      const w = row.w[0] + hash(n + 1) * (row.w[1] - row.w[0]), h = (row.h[0] + hash(n + 2) * (row.h[1] - row.h[0])) * tall;
+      const turn = (i + hash(n) * 0.8) / row.count, u = turn * around, here = full(turn);
+      if (!here) continue;
+      const w = row.w[0] + hash(n + 1) * (row.w[1] - row.w[0]), h = (row.h[0] + hash(n + 2) * (row.h[1] - row.h[0])) * tall * (0.6 + 0.4 * here);
       const shape = row.shapes[Math.floor(hash(n + 3) * row.shapes.length)];
       if (shape === 'peak') {
         const top = u + (hash(n + 4) - 0.5) * w * 0.5;
