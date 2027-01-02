@@ -31,6 +31,8 @@ Además, según lo que toques, conviene correr la suite que lo cubre (CI corre l
 | `vercel.json`, recursos que carga la página, estilos o plantillas HTML | `npm run test:e2e:headers` |
 | Carga de recursos, el bundle, la escena o Rings | `npm run perf` mide; no es una prueba de aceptación. Método y cifras en [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
+Si te piden enseñar un cambio visual antes de aprobarlo (capturas, antes y después), el método está en [docs/COMPARATIVAS.md](docs/COMPARATIVAS.md).
+
 Las tres reconstruyen `dist/`: no las corras a la vez en la misma copia. Un mando real conectado al equipo llega también a los navegadores sin interfaz; las suites lo sustituyen por uno simulado, pero desconéctalo si haces comprobaciones a mano con Playwright.
 
 Hoy CI no bloquea nada por sí solo: `main` no tiene protección de rama y los workflows aún no se han ejecutado en GitHub (ver [docs/CI.md](docs/CI.md#activación-externa)). Pasar los controles en local es responsabilidad de quien abre el PR.

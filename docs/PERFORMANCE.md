@@ -397,7 +397,9 @@ Para la versión de referencia sirve una copia hecha con `git archive` (véase �
 | `LOOK_ROUNDS` | `3` | Corridas por escenario y versión. |
 | `LOOK_DRIVE` | apagado | `1` mantiene gas y boost mientras se mide: el coche sale de la plataforma, vuela, cae y reaparece, con su llama, su estela y sus destellos. |
 | `LOOK_SIZE` / `LOOK_DPR` | `1280x800` / `1` | Tamaño de la ventana y su densidad de píxeles. |
-| `LOOK_SHOTS` | — | Carpeta donde guardar una imagen por escenario y versión. |
+| `LOOK_REALISTIC` | — | Versiones (por nombre, separadas por comas) que se abren con «Imagen realista en Rings» encendido. |
+| `LOOK_QUERY` | — | Algo más en la dirección de una versión, como `antes:kit=old`. |
+| `LOOK_SHOTS` | — | Carpeta donde guardar una imagen por escenario y versión. Para una galería de antes y después, véase [COMPARATIVAS.md](COMPARATIVAS.md). |
 | `LOOK_OUT` | — | Archivo JSON con los números. |
 
 En un equipo con gráfica rápida un frame cuesta unos 2 ms y el reloj del navegador avanza de 0,1 en 0,1 ms: ahí lo que decide son los contadores, que no dependen de la carga del equipo. Una imagen con el coche quieto no enseña lo que solo ocurre al volar (un destello, una estela): para eso hay que avanzar el reloj de la página a mano con `page.clock` de Playwright y capturar frame a frame.

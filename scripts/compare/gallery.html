@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Plantilla de galería de antes y después (docs/COMPARATIVAS.md). Cópiala como index.html junto a las imágenes
+     y cambia solo el bloque «LO QUE SE EDITA» del final. No carga nada de fuera: las imágenes van a su lado. -->
+<title>Antes y después</title>
+<style>
+:root {
+  /* Un cuarto oscuro, como el del juego: una columna de imágenes anchas, cada una con una barra que se arrastra. */
+  --room: #0a0e1c;
+  --panel: #131a30;
+  --line: #26304f;
+  --ink: #eef1ff;
+  --soft: #a9b3d6;
+  --left: #ffb238;
+  --right: #4fe3ff;
+  --display: 'Avenir Next Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--room); }
+body { color: var(--ink); font: 400 17px/1.55 var(--body); }
+main { max-width: 1180px; margin: 0 auto; padding: 40px 20px 72px; display: grid; gap: 44px; }
+header, section { display: grid; gap: 14px; }
+h1 { font: 700 clamp(34px, 6vw, 58px)/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+h2 { font: 700 26px/1.1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; margin: 0; }
+p { margin: 0; max-width: 66ch; color: var(--soft); }
+.key { display: flex; flex-wrap: wrap; gap: 10px 22px; font: 500 14px var(--mono); }
+.key span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--left); }
+.key .r::before { background: var(--right); }
+nav { display: flex; flex-wrap: wrap; gap: 8px; }
+nav a { font: 500 14px var(--mono); color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; background: var(--panel); }
+nav a:hover, nav a:focus-visible { border-color: var(--right); outline: none; }
+.part { scroll-margin-top: 16px; padding-top: 28px; border-top: 1px solid var(--line); }
+.pairs { display: grid; gap: 36px; }
+figure { margin: 0; display: grid; gap: 10px; }
+figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+figcaption b { font: 700 22px/1 var(--display); letter-spacing: 0.05em; text-transform: uppercase; }
+figcaption span { font-size: 15px; color: var(--soft); }
+.cmp { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); --at: 50%; }
+.cmp img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.cmp .top { clip-path: inset(0 0 0 var(--at)); }
+.cmp .bar { position: absolute; top: 0; bottom: 0; left: var(--at); width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.cmp .bar::after { content: '◂ ▸'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--ink); color: var(--room); font: 600 13px var(--mono); padding: 6px 9px; border-radius: 999px; white-space: nowrap; }
+.cmp .tag { position: absolute; top: 12px; font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 5px 9px; border-radius: 6px; background: rgba(10, 14, 28, 0.78); pointer-events: none; }
+.cmp .tag.l { left: 12px; color: var(--left); }
+.cmp .tag.r { right: 12px; color: var(--right); }
+.cmp input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.cmp:focus-within { outline: 2px solid var(--right); outline-offset: 3px; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 15px; width: 100%; min-width: 640px; }
+th, td { text-align: left; padding: 9px 14px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.facts div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 6px; align-content: start; }
+.facts b { font: 600 15px var(--body); }
+.facts span { font-size: 15px; color: var(--soft); line-height: 1.45; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <p id="intro"></p>
+    <div class="key"><span id="key-left"></span><span class="r" id="key-right"></span></div>
+    <nav id="nav" aria-label="Secciones"></nav>
+  </header>
+  <div id="parts" style="display: contents"></div>
+  <section class="part" id="cost" hidden>
+    <h2>Lo que cuesta</h2>
+    <p id="cost-intro"></p>
+    <div class="wide"><table><thead><tr id="cost-head"></tr></thead><tbody id="cost-rows"></tbody></table></div>
+  </section>
+  <section class="part" id="open" hidden>
+    <h2>Lo que falta y lo que decides tú</h2>
+    <div class="facts" id="facts"></div>
+  </section>
+</main>
+<script>
+// ───────────── LO QUE SE EDITA ─────────────
+const PAGE = {
+  title: 'Antes y después',
+  intro: 'Qué se compara y cómo leerlo, en dos o tres frases. Arrastra la barra de cada imagen.',
+  // El sufijo de los archivos de cada lado (el nombre que se dio a cada lado en shoot.ts) y cómo se le llama en la página.
+  left: { suffix: 'before', label: 'Hoy' },
+  right: { suffix: 'after', label: 'Nuevo' },
+  // Una sección por mapa o por tema. Cada par son dos imágenes: <archivo>-<sufijo>.jpg
+  parts: [
+    { id: 'beach', title: 'Playa', text: 'Qué cambió aquí, en una o dos frases.', pairs: [
+      { file: 'beach-fly', title: 'En el juego', note: 'En vuelo, sin efectos' },
+      { file: 'beach-rest', title: 'En la salida', note: 'El coche en su plataforma' },
+    ] },
+  ],
+  // Opcional: las cifras (scripts/perf/look.ts). En cada celda, primero el lado izquierdo y después el derecho.
+  cost: { intro: '', head: [], rows: [] },
+  // Opcional: lo que no se comprobó y las decisiones que quedan. Cada una: [título, texto].
+  open: [],
+};
+// ───────────── HASTA AQUÍ ─────────────
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const byId = (id) => document.getElementById(id);
+document.title = PAGE.title;
+byId('title').textContent = PAGE.title;
+byId('intro').textContent = PAGE.intro;
+byId('key-left').textContent = PAGE.left.label;
+byId('key-right').textContent = PAGE.right.label;
+const link = (id, text) => { const a = el('a', '', text); a.href = '#' + id; byId('nav').append(a); };
+let n = 0;
+for (const part of PAGE.parts) {
+  const section = el('section', 'part');
+  section.id = part.id;
+  section.append(el('h2', '', part.title));
+  if (part.text) section.append(el('p', '', part.text));
+  const pairs = el('div', 'pairs');
+  for (const pair of part.pairs) {
+    const left = pair.left ?? PAGE.left, right = pair.right ?? PAGE.right; // a pair may name its own two sides
+    const what = `${part.title}, ${pair.title.toLowerCase()}`;
+    const fig = el('figure'), cap = el('figcaption'), cmp = el('div', 'cmp');
+    cap.append(el('b', '', pair.title), el('span', '', pair.note ?? ''));
+    const under = el('img'), over = el('img', 'top');
+    under.src = `${pair.file}-${left.suffix}.jpg`; under.alt = `${what}: ${left.label.toLowerCase()}`; under.loading = 'lazy';
+    over.src = `${pair.file}-${right.suffix}.jpg`; over.alt = `${what}: ${right.label.toLowerCase()}`; over.loading = 'lazy';
+    const range = el('input');
+    range.type = 'range'; range.min = '0'; range.max = '100'; range.value = '50'; range.id = `cmp-${n++}`;
+    range.setAttribute('aria-label', `Comparar ${what}: ${left.label.toLowerCase()} a la izquierda, ${right.label.toLowerCase()} a la derecha`);
+    range.addEventListener('input', () => cmp.style.setProperty('--at', range.value + '%'));
+    cmp.append(under, over, el('span', 'tag l', left.label), el('span', 'tag r', right.label), el('div', 'bar'), range);
+    fig.append(cap, cmp);
+    pairs.append(fig);
+  }
+  section.append(pairs);
+  byId('parts').append(section);
+  link(part.id, part.title);
+}
+if (PAGE.cost.rows.length) {
+  byId('cost').hidden = false;
+  byId('cost-intro').textContent = PAGE.cost.intro;
+  for (const h of PAGE.cost.head) byId('cost-head').append(el('th', '', h));
+  for (const row of PAGE.cost.rows) {
+    const tr = el('tr');
+    row.forEach((cell, i) => { const c = el(i ? 'td' : 'th', '', cell); if (!i) c.scope = 'row'; tr.append(c); });
+    byId('cost-rows').append(tr);
+  }
+  link('cost', 'Coste');
+}
+if (PAGE.open.length) {
+  byId('open').hidden = false;
+  for (const [title, text] of PAGE.open) { const d = el('div'); d.append(el('b', '', title), el('span', '', text)); byId('facts').append(d); }
+  link('open', 'Pendiente');
+}
+</script>
+</body>
+</html>
