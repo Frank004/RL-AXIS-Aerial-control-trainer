@@ -87,3 +87,23 @@ export class LowDetail {
     else if (resting) this.on = false;
   }
 }
+
+/**
+ * The realistic picture (realistic.ts) is the first thing a machine short of time goes without: the moment the
+ * resolution has to come down while it is drawn, it is shed, before any pixel is. Like the lighter drawing it must
+ * not come and go in the middle of a flight: once shed it stays shed while something is played, and is tried afresh
+ * when nothing is (a menu, a summary).
+ */
+export class HeavyLook {
+  private off = false;
+
+  get shed(): boolean {
+    return this.off;
+  }
+
+  /** Feed the resolution of the frame, whether the realistic picture was drawn in the last one, and whether nothing is being played. */
+  update(scale: number, drawn: boolean, resting: boolean): void {
+    if (drawn && scale < 1) this.off = true;
+    else if (resting) this.off = false;
+  }
+}

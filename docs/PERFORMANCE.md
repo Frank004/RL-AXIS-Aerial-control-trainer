@@ -548,3 +548,49 @@ Beach, primer tramo, WebGL por software, mediana de tres corridas intercaladas, 
 | Llamadas de dibujo | 49 | 83 | 70 |
 
 Lo que falta por recuperar es sobre todo el nivel siguiente, que ahora se ve desde lejos a propósito. El suelo es lo más caro que queda (unos 8 ms por software), pero abaratarlo cambia su aspecto. No se ha medido con GPU ni en un móvil.
+
+## Modelos rehechos de los seis mapas e «Imagen realista» (rama `feat/realistic-look`, 2027-01-01)
+
+Los modelos de Beach, Ice, Forest, Fire, Caves y Jungle se hicieron de nuevo con las herramientas de Retro (`Form`, en `gauntlet-forms.ts`). Siguen siendo low poly de caras planas, pero cada pieza está cerrada y lleva su sombra pintada en el color. Están en `src/app/rings/fine-*.ts` y son lo que el juego dibuja. Los primeros modelos siguen en `rings-props.ts`: `?kit=old` en la dirección los vuelve a dibujar, para comparar o medir. En Jungle solo se rehicieron el risco, el pie del árbol grande, el montículo de helechos y las lianas de las que cuelgan las cosas; el resto son las piezas de antes.
+
+Reglas que se mantienen:
+
+- **Una llamada de dibujo por modelo y un material por mapa,** como antes. Ningún mapa dibuja más llamadas.
+- **Lo que brilla se distingue por el color del vértice,** igual que en los primeros modelos (lava de Fire, cristales de Caves), así que no hay material aparte para el brillo.
+- **En Jungle las piezas nuevas llevan el mismo formato de vértice que las de antes** (`plain()` en `fine-jungle.ts`). Mezclar los dos formatos bajo un material costaba dos shaders más.
+
+Con el coche en la salida de cada mapa, Chromium, M5 Pro, 1280×800, la misma compilación con `?kit=old` y sin él, mediana de tres corridas intercaladas (primero los modelos de antes, después los nuevos):
+
+| Mapa | Llamadas | Triángulos | Shaders | Frame con GPU | Frame por software |
+| --- | --- | --- | --- | --- | --- |
+| Beach | 98 → 98 | 59 780 → 60 579 | 22 → 21 | 1,8 → 1,8 ms | 41,4 → 40,7 ms |
+| Ice | 108 → 108 | 45 760 → 46 461 | 22 → 21 | 1,9 → 1,8 ms | 35,8 → 36,5 ms |
+| Forest | 117 → 117 | 55 611 → 69 151 | 23 → 21 | 1,8 → 1,9 ms | 38,8 → 42,0 ms |
+| Fire | 106 → 106 | 48 195 → 52 035 | 23 → 23 | 1,9 → 1,9 ms | 35,9 → 36,3 ms |
+| Caves | 103 → 103 | 52 782 → 58 610 | 23 → 23 | 1,8 → 1,9 ms | 37,7 → 39,8 ms |
+| Jungle | 126 → 124 | 65 729 → 65 819 | 23 → 23 | 2,0 → 2,0 ms | 40,7 → 40,4 ms |
+
+Con GPU el frame no cambia. Por software Forest sube un 8 % y Caves un 6 %: es el coste de cerrar las piezas (hasta un 24 % más de triángulos en Forest). El primer nivel de Jungle tiene las mismas 38 mallas con unos modelos y con otros; las dos llamadas de menos son piezas que quedan fuera de la imagen.
+
+### Crear los modelos
+
+Crear los modelos nuevos de un mapa cuesta de 9 a 25 ms en este equipo, contra 3 a 5 ms de los de antes, una vez por mapa y sesión. El primer nivel de una partida se construye entero, así que ese trabajo caía en el frame de entrada. Ahora se adelanta: mientras la pantalla de Rings muestra el mapa elegido, sus modelos se crean de uno en uno en los ratos libres del navegador (`makeKitAhead`; un temporizador corto donde no hay `requestIdleCallback`). Lo que falte al pulsar Jugar se crea con el nivel.
+
+Frame más largo desde que se pulsa Jugar hasta 3 s después, con el procesador frenado 6× (CDP) y 1,5 s en la pantalla de Rings, mediana de cinco corridas:
+
+| Mapa | Modelos de antes | Modelos nuevos |
+| --- | --- | --- |
+| Beach | 200 ms | 150 ms |
+| Ice | 217 ms | 183 ms |
+| Forest | 217 ms | 200 ms |
+| Fire | 233 ms | 200 ms |
+| Caves | 267 ms | 233 ms |
+| Jungle | 317 ms | 283 ms |
+
+Si se pulsa Jugar antes de que terminen (medido sin adelantar nada), ese frame es de 33 a 83 ms más largo que con los modelos de antes, también a 6×.
+
+### «Imagen realista en Rings»
+
+Ajuste opcional, apagado de fábrica (Ajustes › Interfaz). Añade sombras del mundo, sombra de contacto y resplandor. Solo se dibuja en el frame de conducción de Rings, nunca en bajo detalle (efectos apagados o WebGL por software), y se suelta para el resto de la partida en cuanto la resolución tiene que bajar. Con el ajuste apagado, las llamadas, los triángulos y los shaders de los seis mapas son los mismos que antes de añadirlo.
+
+No se ha medido nada de esta sección en un móvil.

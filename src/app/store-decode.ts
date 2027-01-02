@@ -95,6 +95,8 @@ export interface Prefs {
   showHitbox: boolean;
   /** Cast shadow, surface roughness and fine scenery detail. Off draws the lighter version a struggling machine falls back to. */
   effects: boolean;
+  /** Rings: ambient occlusion, bloom and the scenery's shadows over the picture. For a machine with a graphics card; off by default. */
+  realistic: boolean;
   /** The far landscape of the Rings maps: the land round a course and the rows on the horizon. Off for a lighter picture. */
   landscape: boolean;
   /** Where the stick guide sits while playing. An upright phone always uses the bottom; a sideways one always uses a side. */
@@ -178,7 +180,7 @@ export const defaultPrefs = (): Prefs => ({
   lang: 'en', car: 'rally', level: 'easy', guideMode: 'learn',
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   sound: true, autoAdvance: false, briefDelaySec: 1.5, practiceArrivalSec: 3,
-  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', screenMirror: false, screenLayout: {}, screenSizes: defaultSizes(), showHitbox: false, effects: true, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
+  rolls: { left: true, right: true, mod: true }, zoneBox: false, touchGhost: true, timerSec: 0, guidePos: 'right', screenControls: false, screenRoll: 'left', screenMirror: false, screenLayout: {}, screenSizes: defaultSizes(), showHitbox: false, effects: true, realistic: false, landscape: true, ballSkin: 'classic', endlessLives: ENDLESS_LIVES,
   ringsMap: 'beach', ringsMode: 'normal', ringsRoute: 'course', ringsCamera: 'chase', ringsStartLevel: 1, ringsBoostTank: false,
   ...defaultCamPrefs(),
 });
@@ -307,6 +309,7 @@ export function decodePrefs(raw: unknown, d: Prefs = defaultPrefs()): Prefs {
     timerSec: pick(TIMER_VALUES, get(raw, 'timerSec'), d.timerSec),
     showHitbox: bool(get(raw, 'showHitbox'), d.showHitbox),
     effects: bool(get(raw, 'effects'), d.effects),
+    realistic: bool(get(raw, 'realistic'), d.realistic),
     landscape: bool(get(raw, 'landscape'), d.landscape),
     guidePos: pick(GUIDE_POS, get(raw, 'guidePos'), d.guidePos),
     screenControls: bool(get(raw, 'screenControls'), d.screenControls),

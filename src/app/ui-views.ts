@@ -152,6 +152,7 @@ export function settingsView(o: SettingsOpts): DocumentFragment {
     <div class="field field-check"><label for="set-zone">${t('set.zone')}</label><div class="ctl">${check('zone', p.zoneBox)}</div></div>
     <div class="field field-check"><label for="set-hitbox">${t('set.hitbox')}</label><div class="ctl">${check('hitbox', p.showHitbox)}</div></div>
     <div class="field field-check"><label for="set-effects">${t('set.effects')}</label><div class="ctl">${check('effects', p.effects)}</div></div>
+    <div class="field field-check"><label for="set-realistic">${t('set.realistic')}</label><div class="ctl">${check('realistic', p.realistic)}</div></div>
     <div class="field field-check"><label for="set-landscape">${t('set.landscape')}</label><div class="ctl">${check('landscape', p.landscape)}</div></div>
     <div class="field field-check"><label for="set-sound">${t('set.sound')}</label><div class="ctl">${check('sound', p.sound)}</div></div>
     <div class="field field-check"><label for="set-reduced">${t('set.reduced')}</label><div class="ctl">${check('reduced', p.reducedMotion)}</div></div>`;

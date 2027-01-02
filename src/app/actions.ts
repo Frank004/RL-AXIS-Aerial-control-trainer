@@ -224,6 +224,7 @@ const inputs: Record<string, (el: HTMLInputElement) => void> = {
   'layout-size': (el) => sizeLayoutItem(+el.value),
   hitbox: (el) => { store.prefs.showHitbox = el.checked; store.savePrefs(); },
   effects: (el) => { store.prefs.effects = el.checked; store.savePrefs(); S.scene.effects = el.checked; },
+  realistic: (el) => { store.prefs.realistic = el.checked; store.savePrefs(); S.scene.realistic = el.checked; },
   landscape: (el) => { store.prefs.landscape = el.checked; store.savePrefs(); }, // the Rings world reads it every frame
   zone: (el) => { store.prefs.zoneBox = el.checked; store.savePrefs(); },
   auto: (el) => { store.prefs.autoAdvance = el.checked; store.savePrefs(); },

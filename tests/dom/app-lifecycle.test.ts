@@ -39,6 +39,7 @@ function fakeScene() {
       effects: true,
       landscape: true,
       lowDetail: false,
+      realisticOn: false,
       load: (onProgress: (done: number, total: number, label: 'cars' | 'arena') => void) => new Promise<void>((resolve, reject) => {
         loads.push({ finish: () => { onProgress(3, 3, 'arena'); resolve(); }, fail: () => reject(new Error('models unavailable')) });
       }),
@@ -58,6 +59,7 @@ function fakeWorld() {
     setActive: (on) => { calls.active.push(on); },
     setLowDetail: () => {},
     setLandscape: () => {},
+    setRealistic: () => {},
     sync: () => FRAME,
     dispose: () => { calls.dispose++; },
   };

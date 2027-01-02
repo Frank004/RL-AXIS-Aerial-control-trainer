@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RING_GEOM, type RingsLevel, type RingsMapId, type WorldProp } from '../../core/rings/index.ts';
-import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, TRUNK_HEAD, ropePoint, worldKit, type PropModel, type RopeSpan } from './rings-props.ts';
+import { REDWOOD_TOP, ROPE_FRINGE, TRUNK_CROWN, TRUNK_HEAD, ropePoint, worldKit, type PropModel, type RopeSpan, type WorldKit } from './rings-props.ts';
+import { fineKit, fineKitSlices, makeKitAhead } from './fine-kit.ts';
 import { GAUNTLET_WORLDS, worldIndexOf } from './gauntlet-worlds.ts';
 import { gauntletScenerySteps, type Beside } from './gauntlet-scenery.ts';
 import { countrySlices } from './rings-country.ts';
@@ -273,7 +274,17 @@ export function themeOf(level: { mapId: RingsMapId; number: number }): RingsWorl
 }
 
 /** Name of the ground-clutter mesh: the first thing dropped when a machine struggles. */
+/** A map's models: the new ones where there are new ones and they are asked for (fine-kit.ts), else the first ones. */
+const kitOf = (mapId: RingsMapId): WorldKit => fineKit(mapId) ?? worldKit(mapId);
+
+/** The making of a map's models, for a level made ready over several frames: new models are made one a slice. */
+export const worldKitStep = (mapId: RingsMapId): Step => () => fineKitSlices(mapId);
+/** Makes a map's models in the browser's idle moments, before a run asks for them. Returns how to call it off. */
+export const worldKitAhead = (mapId: RingsMapId): (() => void) => makeKitAhead(mapId);
+
 export const GROUND_CLUTTER = 'ground-clutter';
+/** Marks what lies too low on the floor to throw a shadow worth drawing (`RingsWorld.shade`). */
+export const LOW = 'low';
 
 /** Stable 0..1 value from two numbers: scenery variation never touches the course generator. */
 function hash2(a: number, b: number): number {
@@ -460,14 +471,14 @@ export function worldScenerySteps(level: RingsLevel, target: THREE.Group, beside
       for (const o of target.children.slice(from)) o.userData[LANDSCAPE] = true;
     },
     function* (): Slices {
-      const kit = worldKit(level.mapId);
+      const kit = kitOf(level.mapId);
       if (kit.ropes) yield* ropeSlices(level, kit.ropes, kit.material, target, beside);
     },
   ];
 }
 
 function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside | null): void {
-  const kit = worldKit(level.mapId);
+  const kit = kitOf(level.mapId);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
 
@@ -510,6 +521,7 @@ function generatedScenery(level: RingsLevel, target: THREE.Group, beside: Beside
     });
     inst.instanceMatrix.needsUpdate = true;
     inst.name = GROUND_CLUTTER;
+    inst.userData[LOW] = true;
     target.add(inst);
   }
 }
@@ -534,7 +546,7 @@ export interface CameraOccluder {
  */
 export function buildWorldObstacles(level: RingsLevel, target: THREE.Group, occluders: CameraOccluder[], beside: Beside | null = null): void {
   if (!level.obstacles.length) return;
-  const kit = worldKit(level.mapId);
+  const kit = kitOf(level.mapId);
   const forest = level.mapId === 'forest';
   if (kit.hanger) {
     addHangers(level.obstacles.filter((ob) => ob.hanging).map((ob) => ({ top: ob.base, radius: ob.baseRadius * (kit.hangerOver ?? 0.8), yaw: hash2(ob.base[0], ob.base[2]) * Math.PI * 2 })), kit.hanger, kit.material, target, level, beside);

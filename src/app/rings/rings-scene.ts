@@ -43,9 +43,11 @@ import { contactMap, repeatUv, roughnessMap } from '../surface-maps.ts';
 import {
   LANDSCAPE,
   TRIM,
+  LOW,
   RINGS_THEMES,
   themeOf,
   buildWorldObstacles,
+  worldKitStep,
   worldScenerySteps,
   type CameraOccluder,
   type RingsWorldTheme,
@@ -133,6 +135,10 @@ const PARTICLE_COUNT = 140;
 const PARTICLE_SPAN = 180;
 const PARTICLE_HEIGHT = 95;
 
+/** Where a mesh keeps whether it took a shadow before the realistic picture was turned on. */
+const OWN_SHADOW = 'ownShadow';
+/** Frames between two looks for newly made pieces that have yet to join the shadows. */
+const SHADE_EVERY = 15;
 /** Rings built per step when a level is prepared in the background, so no frame builds a whole level. */
 const RING_BATCH = 6;
 /**
@@ -310,6 +316,8 @@ export class RingsWorld {
     new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false }),
   );
   private lowDetail = false;
+  private realistic = false;
+  private shadeIn = 0;
   /** Left out of this frame's picture, as the fog or the far rows hide them. */
   private readonly fogged: THREE.Object3D[] = [];
   private landscape = true;
@@ -471,6 +479,30 @@ export class RingsWorld {
     this.lowDetail = low;
     for (const pad of this.pads.values()) this.setRoughnessMap(pad.deckMat);
     for (const seg of this.segments.values()) this.dress(seg.group.children);
+  }
+
+  /**
+   * The realistic picture (realistic.ts): everything solid in the world casts a shadow and takes the shadows of the rest,
+   * where without it only the decks take one, the car's. Scene3D widens the shadow map at the same point. The flags cost
+   * nothing by themselves: every lit shader already reads the map, and each object says in a number whether it looks.
+   */
+  setRealistic(on: boolean): void {
+    if (on === this.realistic) return;
+    this.realistic = on;
+    this.shade();
+  }
+
+  private shade(): void {
+    const on = this.realistic;
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m: THREE.Material = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) || m.transparent || !m.depthWrite) return;
+      // What it takes without the setting: kept the first time, given back when the setting goes.
+      if (o.userData[OWN_SHADOW] === undefined) o.userData[OWN_SHADOW] = o.receiveShadow;
+      o.receiveShadow = on || o.userData[OWN_SHADOW] === true;
+      o.castShadow = on && o.parent !== this.floorGroup && o.userData[LOW] !== true; // the floor is under everything; the low clutter is too small to be worth the pass
+    });
   }
 
   /**
@@ -674,6 +706,7 @@ export class RingsWorld {
 
     // 4. Themed hazard pillars & instanced world landmarks
     let scenery = 0;
+    seg.steps.push(worldKitStep(level.mapId));
     seg.steps.push(() => {
       scenery = seg.group.children.length;
       buildWorldObstacles(level, seg.group, seg.occluders, beside);
@@ -1271,6 +1304,8 @@ export class RingsWorld {
     stick: { x: number; y: number } = { x: 0, y: 0 },
   ): { playerPos: Vec3; playerQuat: Quat; susp: SuspensionView; camPos: Vec3; camLook: Vec3; fov: number; building: boolean; light: LightRig } {
     this.now = timeSec;
+    // A level is made piece by piece while another is flown: what has arrived since the last look joins in.
+    if (this.realistic && --this.shadeIn <= 0) { this.shadeIn = SHADE_EVERY; this.shade(); }
     const lvl = sim.currentLevel;
     this.boostWalls = sim.boostTank;
     const cur = this.syncSegments(sim);
